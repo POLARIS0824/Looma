@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -221,32 +222,43 @@ fun TrashScreen(
             )
         },
     ) { innerPadding ->
-        Box(Modifier.fillMaxSize().padding(innerPadding)) {
+        Box(Modifier.fillMaxSize()) {
             when {
-                state.isLoading && state.items.isEmpty() -> LoadingPage()
+                state.isLoading && state.items.isEmpty() -> LoadingPage(Modifier.padding(innerPadding))
 
                 state.loadFailed -> MessagePage(
                     title = stringResource(R.string.trash_load_failed),
                     isError = true,
                     actionLabel = stringResource(R.string.trash_retry),
                     onAction = onRetryClick,
+                    modifier = Modifier.padding(innerPadding),
                 )
 
                 state.isEmpty -> MessagePage(
                     title = stringResource(R.string.trash_empty),
                     supportingText = stringResource(R.string.trash_empty_hint),
+                    modifier = Modifier.padding(innerPadding),
                 )
 
                 else -> Column(
-                    Modifier.fillMaxSize(),
+                    Modifier
+                        .fillMaxSize()
+                        .padding(top = innerPadding.calculateTopPadding())
+                        .consumeWindowInsets(innerPadding),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     if (state.busy == TrashBusy.Bulk) {
                         LinearWavyProgressIndicator(Modifier.fillMaxWidth())
                     }
+                    val motion = MaterialTheme.motionScheme
                     LazyColumn(
                         modifier = Modifier.weight(1f).widthIn(max = PageMaxWidth).fillMaxWidth(),
-                        contentPadding = PaddingValues(horizontal = pageMargin(), vertical = 8.dp),
+                        contentPadding = PaddingValues(
+                            start = pageMargin(),
+                            end = pageMargin(),
+                            top = 8.dp,
+                            bottom = innerPadding.calculateBottomPadding() + 8.dp,
+                        ),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         items(state.items, key = { it.trashId }) { item ->
@@ -256,6 +268,11 @@ fun TrashScreen(
                                 actionsEnabled = state.busy == TrashBusy.None,
                                 onRestoreClick = { onRestoreClick(item.trashId) },
                                 onDeleteClick = { confirm = TrashConfirm.DeleteOne(item) },
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = motion.defaultEffectsSpec(),
+                                    placementSpec = motion.defaultSpatialSpec(),
+                                    fadeOutSpec = motion.fastEffectsSpec(),
+                                ),
                             )
                         }
                     }
@@ -342,9 +359,10 @@ private fun TrashRow(
     actionsEnabled: Boolean,
     onRestoreClick: () -> Unit,
     onDeleteClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.largeIncreased,
         colors = CardDefaults.cardColors(containerColor = LoomaTokens.colors.card),
     ) {

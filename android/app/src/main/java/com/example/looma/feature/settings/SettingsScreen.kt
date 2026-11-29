@@ -4,6 +4,7 @@ import androidx.compose.material3.MaterialTheme
 import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -166,13 +167,17 @@ internal fun SettingsScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
+                .padding(top = innerPadding.calculateTopPadding())
+                .consumeWindowInsets(innerPadding)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = pageMargin(), vertical = 8.dp),
+                .padding(horizontal = pageMargin()),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Column(
-                modifier = Modifier.widthIn(max = PageMaxWidth).fillMaxWidth().padding(bottom = 24.dp),
+                modifier = Modifier
+                    .widthIn(max = PageMaxWidth)
+                    .fillMaxWidth()
+                    .padding(top = 8.dp, bottom = innerPadding.calculateBottomPadding() + 24.dp),
                 verticalArrangement = Arrangement.spacedBy(SettingsGroupGap),
             ) {
                 SettingsGroup(stringResource(R.string.settings_section_vault)) {

@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -37,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.semantics
@@ -62,17 +66,23 @@ fun FeaturePage(
         containerColor = MaterialTheme.colorScheme.surface,
         topBar = { topBar?.invoke(scrollBehavior) },
     ) { innerPadding ->
+        val layoutDirection = LocalLayoutDirection.current
         Column(
             Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
+                .padding(
+                    top = innerPadding.calculateTopPadding(),
+                    start = innerPadding.calculateStartPadding(layoutDirection),
+                    end = innerPadding.calculateEndPadding(layoutDirection),
+                    bottom = if (actions != null) innerPadding.calculateBottomPadding() + 24.dp else 0.dp,
+                )
+                .consumeWindowInsets(innerPadding)
                 .wrapContentWidth(Alignment.CenterHorizontally)
                 .widthIn(max = PageMaxWidth)
                 .fillMaxWidth()
                 .padding(
                     start = pageMargin(),
                     end = pageMargin(),
-                    bottom = 24.dp,
                 ),
         ) {
             Column(
@@ -80,7 +90,10 @@ fun FeaturePage(
                     .weight(1f)
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(top = if (topBar == null) 24.dp else 8.dp),
+                    .padding(
+                        top = if (topBar == null) 24.dp else 8.dp,
+                        bottom = if (actions == null) innerPadding.calculateBottomPadding() + 24.dp else 0.dp,
+                    ),
             ) {
                 FeatureHeader(iconRes = iconRes, title = title, subtitle = subtitle)
                 Spacer(Modifier.height(32.dp))

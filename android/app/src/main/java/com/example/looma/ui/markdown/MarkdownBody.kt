@@ -29,6 +29,7 @@ internal fun MarkdownBody(
     wiki: WikiContext? = null,
     onWikiLinkClick: (target: String) -> Unit = {},
     scrollState: LazyListState = rememberLazyListState(),
+    contentPadding: PaddingValues = PaddingValues(horizontal = pageMargin(), vertical = 8.dp),
     header: (@Composable () -> Unit)? = null,
     footer: (@Composable () -> Unit)? = null,
 ) {
@@ -108,7 +109,7 @@ internal fun MarkdownBody(
                 LazyColumn(
                     modifier = bodyModifier,
                     state = scrollState,
-                    contentPadding = PaddingValues(horizontal = pageMargin(), vertical = 8.dp),
+                    contentPadding = contentPadding,
                 ) {
                     if (header != null) item(key = "header", contentType = "header") { header() }
                     itemsIndexed(
