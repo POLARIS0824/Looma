@@ -3,9 +3,14 @@ package com.example.looma.feature.home.components
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.staggeredgrid.items as gridItems
@@ -39,10 +44,11 @@ internal fun HomeSearchResults(
     semanticSearch: Boolean = false,
 ) {
     val margin = noteGridMargin()
+    val bottomInset = WindowInsets.navigationBars.union(WindowInsets.ime).asPaddingValues().calculateBottomPadding()
     when {
         query.isBlank() && recentSearches.isNotEmpty() -> LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 24.dp),
+            contentPadding = PaddingValues(bottom = 24.dp + bottomInset),
         ) {
             item(key = "recent-searches-header") {
                 SectionHeader(
@@ -80,8 +86,7 @@ internal fun HomeSearchResults(
         }
         else -> HomeNoteGrid(
             isGridMode = isGridMode,
-            contentPadding = homeGridPadding(bottom = 24.dp),
-
+            contentPadding = homeGridPadding(bottom = 24.dp + bottomInset),
         ) {
             gridItems(results, key = { "search:${it.listKey}" }) { result ->
                 HomeNoteCard(

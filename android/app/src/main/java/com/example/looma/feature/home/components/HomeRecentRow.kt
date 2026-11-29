@@ -37,6 +37,7 @@ internal fun HomeRecentRow(
     modifier: Modifier = Modifier,
 ) {
     if (items.isEmpty()) return
+    val motion = MaterialTheme.motionScheme
     LazyRow(
         state = listState,
         modifier = modifier.fillMaxWidth(),
@@ -48,6 +49,11 @@ internal fun HomeRecentRow(
                 isSelected = item.note.listKey in selection,
                 onClick = { onNoteClick(item.note) },
                 onLongClick = { onNoteLongClick(item.note) },
+                modifier = Modifier.animateItem(
+                    fadeInSpec = motion.defaultEffectsSpec(),
+                    placementSpec = motion.defaultSpatialSpec(),
+                    fadeOutSpec = motion.fastEffectsSpec(),
+                ),
             )
         }
     }

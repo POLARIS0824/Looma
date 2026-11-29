@@ -6,6 +6,7 @@ package com.example.looma.feature.home.components
 
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -40,6 +41,7 @@ internal fun HomeRootTopBar(
     val pageColor = LoomaTokens.colors.page
     AppBarWithSearch(
         state = searchBarState,
+        modifier = Modifier.background(pageColor),
         scrollBehavior = scrollBehavior,
         colors = SearchBarDefaults.appBarWithSearchColors(
             searchBarColors = homeSearchBarColors(),

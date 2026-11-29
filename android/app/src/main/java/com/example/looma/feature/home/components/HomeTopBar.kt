@@ -1,8 +1,13 @@
 package com.example.looma.feature.home.components
 
-import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SearchBarScrollBehavior
 import androidx.compose.material3.SearchBarState
 import androidx.compose.material3.TopAppBarScrollBehavior
@@ -35,31 +40,40 @@ internal fun HomeTopBarHost(
     onSortClick: () -> Unit,
     selectionActions: HomeSelectionActions,
 ) {
-    when (mode) {
-        HomeTopBarMode.Selection -> HomeSelectionBar(
-            selection = selection,
-            selectedNoteCount = selectedNoteCount,
-            actions = selectionActions,
-        )
+    val motion = MaterialTheme.motionScheme
+    AnimatedContent(
+        targetState = mode,
+        transitionSpec = {
+            fadeIn(motion.fastEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
+        },
+        label = "homeTopBar",
+    ) { currentMode ->
+        when (currentMode) {
+            HomeTopBarMode.Selection -> HomeSelectionBar(
+                selection = selection,
+                selectedNoteCount = selectedNoteCount,
+                actions = selectionActions,
+            )
 
-        HomeTopBarMode.Root -> HomeRootTopBar(
-            searchBarState = searchBarState,
-            inputField = inputField,
-            scrollBehavior = rootScrollBehavior,
-            onMenuClick = onMenuClick,
-            onAvatarClick = onAvatarClick,
-        )
+            HomeTopBarMode.Root -> HomeRootTopBar(
+                searchBarState = searchBarState,
+                inputField = inputField,
+                scrollBehavior = rootScrollBehavior,
+                onMenuClick = onMenuClick,
+                onAvatarClick = onAvatarClick,
+            )
 
-        HomeTopBarMode.Folder -> HomeFolderTopBar(
-            crumbs = crumbs,
-            searchBarState = searchBarState,
-            scrollBehavior = folderScrollBehavior,
-            vaultName = vaultName,
-            isGridMode = isGridMode,
-            onNavigateUp = onNavigateUp,
-            onToggleLayout = onToggleLayout,
-            onSortClick = onSortClick,
-        )
+            HomeTopBarMode.Folder -> HomeFolderTopBar(
+                crumbs = crumbs,
+                searchBarState = searchBarState,
+                scrollBehavior = folderScrollBehavior,
+                vaultName = vaultName,
+                isGridMode = isGridMode,
+                onNavigateUp = onNavigateUp,
+                onToggleLayout = onToggleLayout,
+                onSortClick = onSortClick,
+            )
+        }
     }
 }
 

@@ -1,5 +1,6 @@
 package com.example.looma.feature.home.components
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -18,6 +19,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
@@ -248,21 +250,37 @@ internal data class HomeCardColors(
 internal fun homeCardColors(isSelected: Boolean): HomeCardColors {
     val scheme = MaterialTheme.colorScheme
     val colors = LoomaTokens.colors
-    return if (isSelected) {
-        HomeCardColors(
-            container = scheme.secondaryContainer,
-            title = scheme.onSecondaryContainer,
-            body = scheme.onSecondaryContainer,
-            icon = scheme.onSecondaryContainer,
-            selectedCheck = scheme.onSecondaryContainer,
-        )
-    } else {
-        HomeCardColors(
-            container = colors.card,
-            title = scheme.onSurface,
-            body = scheme.onSurfaceVariant,
-            icon = scheme.onSurfaceVariant,
-            selectedCheck = scheme.onSurfaceVariant,
-        )
-    }
+    val spec = MaterialTheme.motionScheme.defaultEffectsSpec<Color>()
+    val container by animateColorAsState(
+        targetValue = if (isSelected) scheme.secondaryContainer else colors.card,
+        animationSpec = spec,
+        label = "cardContainer",
+    )
+    val title by animateColorAsState(
+        targetValue = if (isSelected) scheme.onSecondaryContainer else scheme.onSurface,
+        animationSpec = spec,
+        label = "cardTitle",
+    )
+    val body by animateColorAsState(
+        targetValue = if (isSelected) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+        animationSpec = spec,
+        label = "cardBody",
+    )
+    val icon by animateColorAsState(
+        targetValue = if (isSelected) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+        animationSpec = spec,
+        label = "cardIcon",
+    )
+    val selectedCheck by animateColorAsState(
+        targetValue = if (isSelected) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+        animationSpec = spec,
+        label = "cardSelectedCheck",
+    )
+    return HomeCardColors(
+        container = container,
+        title = title,
+        body = body,
+        icon = icon,
+        selectedCheck = selectedCheck,
+    )
 }
