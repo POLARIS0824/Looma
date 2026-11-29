@@ -1,6 +1,5 @@
 package com.example.looma.feature.ask.components
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -84,6 +83,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import com.example.looma.R
 import com.example.looma.data.assistant.AnswerModel
 import com.example.looma.data.assistant.GeneratorAvailability
@@ -139,7 +141,10 @@ internal fun AskModelSheet(
         dragHandle = null,
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = !isEffort),
     ) {
-        BackHandler(enabled = isEffort) { page = AskSheetPage.Model }
+        NavigationBackHandler(
+            state = rememberNavigationEventState(NavigationEventInfo.None),
+            isBackEnabled = isEffort,
+        ) { page = AskSheetPage.Model }
         Box(
             Modifier
                 .fillMaxWidth()

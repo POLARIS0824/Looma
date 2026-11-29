@@ -1,6 +1,5 @@
 package com.example.looma.feature.ask
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
@@ -37,6 +36,9 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import com.example.looma.R
 import com.example.looma.data.assistant.GeneratorAvailability
 import com.example.looma.domain.model.NoteId
@@ -61,7 +63,10 @@ internal fun AskScreen(
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     LaunchedEffect(model) { model.refreshModels() }
-    BackHandler(enabled = state.saving) { }
+    NavigationBackHandler(
+        state = rememberNavigationEventState(NavigationEventInfo.None),
+        isBackEnabled = state.saving,
+    ) { }
 
     val input = rememberTextFieldState()
     val focus = LocalFocusManager.current
