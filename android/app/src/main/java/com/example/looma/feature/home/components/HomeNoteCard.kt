@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
@@ -56,10 +57,14 @@ internal fun HomeNoteCard(
 ) {
     val selectLabel = stringResource(R.string.home_select_note_label)
     val colors = homeCardColors(isSelected)
-    val highlight = SpanStyle(
-        color = MaterialTheme.colorScheme.onPrimaryContainer,
-        background = MaterialTheme.colorScheme.primaryContainer,
-    )
+    val primaryContainer = MaterialTheme.colorScheme.primaryContainer
+    val onPrimaryContainer = MaterialTheme.colorScheme.onPrimaryContainer
+    val highlight = remember(onPrimaryContainer, primaryContainer) {
+        SpanStyle(
+            color = onPrimaryContainer,
+            background = primaryContainer,
+        )
+    }
     Card(
         modifier = modifier
             .fillMaxWidth()
@@ -201,13 +206,14 @@ internal fun HomeFadedMarkdownPreview(
                 textColor = bodyColor,
                 onSelectedContainer = onSelectedContainer,
             )
+            val fadeBrush = remember(containerColor) {
+                Brush.verticalGradient(
+                    0.72f to Color.Transparent,
+                    1f to containerColor,
+                )
+            }
             Box(
-                Modifier.matchParentSize().background(
-                    Brush.verticalGradient(
-                        0.72f to Color.Transparent,
-                        1f to containerColor,
-                    ),
-                ),
+                Modifier.matchParentSize().background(fadeBrush),
             )
         }
     }
@@ -242,9 +248,10 @@ internal data class HomeCardColors(
     val container: Color,
     val title: Color,
     val body: Color,
-    val icon: Color,
-    val selectedCheck: Color,
-)
+) {
+    val icon: Color get() = body
+    val selectedCheck: Color get() = body
+}
 
 @Composable
 internal fun homeCardColors(isSelected: Boolean): HomeCardColors {
@@ -266,21 +273,9 @@ internal fun homeCardColors(isSelected: Boolean): HomeCardColors {
         animationSpec = spec,
         label = "cardBody",
     )
-    val icon by animateColorAsState(
-        targetValue = if (isSelected) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
-        animationSpec = spec,
-        label = "cardIcon",
-    )
-    val selectedCheck by animateColorAsState(
-        targetValue = if (isSelected) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
-        animationSpec = spec,
-        label = "cardSelectedCheck",
-    )
     return HomeCardColors(
         container = container,
         title = title,
         body = body,
-        icon = icon,
-        selectedCheck = selectedCheck,
     )
 }

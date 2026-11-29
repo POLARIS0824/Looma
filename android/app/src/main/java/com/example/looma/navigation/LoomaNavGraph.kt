@@ -7,6 +7,7 @@ import com.example.looma.feature.note.components.WeaveAction
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -70,6 +71,7 @@ import com.example.looma.feature.models.ApiConnectionsRoute
 import com.example.looma.feature.models.LocalModelsRoute
 import com.example.looma.feature.models.ModelSettingsRoute
 import com.example.looma.feature.models.ModelSettingsViewModel
+import com.example.looma.feature.note.NoteLeave
 import com.example.looma.feature.note.NoteRoute
 import com.example.looma.feature.note.NoteViewModel
 import com.example.looma.feature.note.titleEditFor
@@ -180,6 +182,23 @@ internal fun LoomaNavGraph(
             }
             put(NavDisplay.PredictivePopTransitionKey) {
                 fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.defaultEffectsSpec())
+            }
+        }
+        val noteMetadata = metadata {
+            put(NavDisplay.TransitionKey) {
+                fadeIn(motion.defaultEffectsSpec()) togetherWith
+                    fadeOut(motion.slowEffectsSpec(), targetAlpha = 0.85f)
+            }
+            put(NavDisplay.PopTransitionKey) {
+                fadeIn(motion.fastEffectsSpec(), initialAlpha = 0.85f) togetherWith
+                    fadeOut(motion.defaultEffectsSpec())
+            }
+            put(NavDisplay.PredictivePopTransitionKey) {
+                fadeIn(motion.defaultEffectsSpec(), initialAlpha = 0.85f) togetherWith
+                    (scaleOut(
+                        targetScale = 0.90f,
+                        animationSpec = motion.defaultSpatialSpec(),
+                    ) + fadeOut(motion.defaultEffectsSpec()))
             }
         }
         val entries = rememberDecoratedNavEntries(
@@ -409,7 +428,7 @@ internal fun LoomaNavGraph(
 
                 entry<LoomaRoute.Note>(
                     clazzContentKey = { it.visitId },
-                    metadata = fadeMetadata,
+                    metadata = noteMetadata,
                 ) { route ->
                     val noteId = NoteId(
                         vaultId = VaultId(route.vaultId),
@@ -438,8 +457,6 @@ internal fun LoomaNavGraph(
                     if (isActive()) {
                         NoteBackHandler(
                             viewModel = noteViewModel,
-                            titleBuffer = titleBuffer,
-                            titleFocused = titleFocused,
                             enabled = backStack.size > 1 && !modalRailOpen,
                             vaultBusy = setupState.isBusy,
                             canLeave = { isActive() && !vaultSetupViewModel.uiState.value.isBusy },
@@ -488,7 +505,7 @@ internal fun LoomaNavGraph(
             onBack = onBack,
         )
         val noteVisitId = (current as? LoomaRoute.Note)?.visitId
-        val sceneBackState = key(noteVisitId) { rememberNavigationEventState(sceneState) }
+        val sceneBackState = rememberNavigationEventState(sceneState)
         if (noteVisitId == null) {
             NavigationBackHandler(
                 state = sceneBackState,
@@ -508,16 +525,42 @@ internal fun LoomaNavGraph(
                         .fillMaxSize()
                         .background(LoomaTokens.colors.page),
                     transitionSpec = {
-                        slideInHorizontally(initialOffsetX = { directionMultiplier * it }) togetherWith
-                            (slideOutHorizontally(targetOffsetX = { directionMultiplier * -it / 4 }) + fadeOut())
+                        slideInHorizontally(
+                            animationSpec = motion.defaultSpatialSpec(),
+                            initialOffsetX = { directionMultiplier * it },
+                        ) togetherWith (
+                            slideOutHorizontally(
+                                animationSpec = motion.defaultSpatialSpec(),
+                                targetOffsetX = { directionMultiplier * -it / 4 },
+                            ) + fadeOut(motion.defaultEffectsSpec())
+                        )
                     },
                     popTransitionSpec = {
-                        (slideInHorizontally(initialOffsetX = { directionMultiplier * -it / 4 }) + fadeIn()) togetherWith
-                            slideOutHorizontally(targetOffsetX = { directionMultiplier * it })
+                        (
+                            slideInHorizontally(
+                                animationSpec = motion.defaultSpatialSpec(),
+                                initialOffsetX = { directionMultiplier * -it / 4 },
+                            ) + fadeIn(motion.defaultEffectsSpec())
+                        ) togetherWith slideOutHorizontally(
+                            animationSpec = motion.defaultSpatialSpec(),
+                            targetOffsetX = { directionMultiplier * it },
+                        )
                     },
                     predictivePopTransitionSpec = {
-                        (slideInHorizontally(initialOffsetX = { directionMultiplier * -it / 4 }) + fadeIn()) togetherWith
-                            slideOutHorizontally(targetOffsetX = { directionMultiplier * it })
+                        (
+                            slideInHorizontally(
+                                animationSpec = motion.defaultSpatialSpec(),
+                                initialOffsetX = { directionMultiplier * -it / 4 },
+                            ) + fadeIn(motion.defaultEffectsSpec())
+                        ) togetherWith (
+                            slideOutHorizontally(
+                                animationSpec = motion.defaultSpatialSpec(),
+                                targetOffsetX = { directionMultiplier * it },
+                            ) + scaleOut(
+                                targetScale = 0.92f,
+                                animationSpec = motion.defaultSpatialSpec(),
+                            )
+                        )
                     },
                 )
             }
@@ -528,8 +571,6 @@ internal fun LoomaNavGraph(
 @Composable
 private fun NoteBackHandler(
     viewModel: NoteViewModel,
-    titleBuffer: TextFieldState,
-    titleFocused: State<Boolean>,
     enabled: Boolean,
     vaultBusy: Boolean,
     canLeave: () -> Boolean,
@@ -537,26 +578,16 @@ private fun NoteBackHandler(
 ) {
     val focusManager = LocalFocusManager.current
     val sceneBackState = LocalSceneBackState.current
-    val saveBackState = rememberNavigationEventState(NavigationEventInfo.None)
+    val blockBackState = rememberNavigationEventState(NavigationEventInfo.None)
     val noteState by viewModel.uiState.collectAsStateWithLifecycle()
-    val needsSave by remember(viewModel, noteState, titleBuffer, titleFocused) {
-        derivedStateOf(structuralEqualityPolicy()) {
-            viewModel.requiresSaveBeforeLeaving(noteState) ||
-                (titleFocused.value && !noteState.isLoading && !noteState.loadFailed &&
-                    titleEditFor(titleBuffer.text.toString(), noteState.fileName, lastCommitted = null)
-                        .renameTo != null)
-        }
+    val backBlocked = vaultBusy || noteState.leave == NoteLeave.Blocked
+    val backState = if (sceneBackState.transitionState is InProgress) {
+        sceneBackState
+    } else if (backBlocked) {
+        blockBackState
+    } else {
+        sceneBackState
     }
-    val gestureState by remember(sceneBackState, saveBackState) {
-        derivedStateOf(structuralEqualityPolicy()) {
-            when {
-                sceneBackState.transitionState is InProgress -> sceneBackState
-                saveBackState.transitionState is InProgress -> saveBackState
-                else -> null
-            }
-        }
-    }
-    val backState = gestureState ?: if (needsSave || vaultBusy) saveBackState else sceneBackState
     NavigationBackHandler(state = backState, isBackEnabled = enabled) {
         if (!canLeave()) return@NavigationBackHandler
         viewModel.requestLeave(

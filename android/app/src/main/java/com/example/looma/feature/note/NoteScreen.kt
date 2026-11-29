@@ -2,6 +2,7 @@ package com.example.looma.feature.note
 
 import com.example.looma.domain.markdown.FenceIndex
 import com.example.looma.domain.markdown.MarkdownFormatState
+import com.example.looma.domain.markdown.ToolbarItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import android.content.res.Resources
@@ -12,6 +13,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -45,6 +47,7 @@ import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -140,7 +143,8 @@ fun NoteRoute(
             navigateUp()
         }
     }
-    val editorActive = LocalNavAnimatedContentScope.current.transition.targetState == EnterExitState.Visible
+    val navTransition = LocalNavAnimatedContentScope.current.transition
+    val editorActive = !navTransition.isRunning && navTransition.currentState == EnterExitState.Visible
     val imagePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia(),
     ) { uri -> uri?.let(viewModel::uploadImage) }
@@ -157,77 +161,84 @@ fun NoteRoute(
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.onEnterBackground() }
 
     val sharedModifier = modifier.noteSharedBounds(
-        noteSharedBoundsKey(noteId.vaultId.value, noteId.path.relativePath),
+        key = noteSharedBoundsKey(noteId.vaultId.value, noteId.path.relativePath),
+        isExpanded = true,
     )
 
-    when {
-        state.isLoading -> NoteLoadingScreen(
-            onNavigateUp = onNavigateUp,
-            modifier = sharedModifier,
-        )
+    Box(
+        modifier = sharedModifier
+            .fillMaxSize()
+            .background(LoomaTokens.colors.noteCanvas),
+    ) {
+        when {
+            state.isLoading -> NoteLoadingScreen(
+                onNavigateUp = onNavigateUp,
+                modifier = Modifier.fillMaxSize(),
+            )
 
-        state.readOnlyPreview != null -> NoteStatusScaffold(onNavigateUp, sharedModifier) { padding ->
-            Column(Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = pageMargin())) {
-                Text(stringResource(R.string.editor_encoding_readonly), style = MaterialTheme.typography.titleMedium)
-                androidx.compose.foundation.text.selection.SelectionContainer {
-                    Text(state.readOnlyPreview.orEmpty())
-                }
-            }
-        }
-
-        state.loadFailed -> NoteLoadErrorScreen(
-            onNavigateUp = onNavigateUp,
-            onRetry = viewModel::load,
-            modifier = sharedModifier,
-        )
-
-        else -> {
-            val imageContext = state.imageContext
-            val resolver = remember(imageContext) {
-                if (imageContext == null) {
-                    { _: String -> null }
-                } else {
-                    { link: String ->
-                        resolveImageSource(imageContext.vaultRoot, imageContext.noteFile, link)
+            state.readOnlyPreview != null -> NoteStatusScaffold(onNavigateUp, Modifier.fillMaxSize()) { padding ->
+                Column(Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = pageMargin())) {
+                    Text(stringResource(R.string.editor_encoding_readonly), style = MaterialTheme.typography.titleMedium)
+                    androidx.compose.foundation.text.selection.SelectionContainer {
+                        Text(state.readOnlyPreview.orEmpty())
                     }
                 }
             }
-            val retryResolver = remember(imageContext) {
-                imageContext?.let { context ->
-                    { link: String ->
-                        resolveImageSource(context.vaultRoot, context.noteFile, link, refreshAttachments = true)
+
+            state.loadFailed -> NoteLoadErrorScreen(
+                onNavigateUp = onNavigateUp,
+                onRetry = viewModel::load,
+                modifier = Modifier.fillMaxSize(),
+            )
+
+            else -> {
+                val imageContext = state.imageContext
+                val resolver = remember(imageContext) {
+                    if (imageContext == null) {
+                        { _: String -> null }
+                    } else {
+                        { link: String ->
+                            resolveImageSource(imageContext.vaultRoot, imageContext.noteFile, link)
+                        }
                     }
                 }
-            }
-            CompositionLocalProvider(
-                LocalImageSourceResolver provides resolver,
-                LocalImageSourceRetryResolver provides retryResolver,
-            ) {
-                NoteWorkspace(
-                    state = state,
-                    contentBuffer = viewModel.editor,
-                    titleBuffer = titleBuffer,
-                    onTitleFocusChange = onTitleFocusChange,
-                    onCommitTitle = viewModel::commitTitle,
-                    onTitleErrorShown = viewModel::onTitleErrorShown,
-                    onRenameNoticeShown = viewModel::onRenameNoticeShown,
-                    onRequestLeave = { clearFocus -> viewModel.requestLeave(clearFocus) },
-                    onRetrySave = viewModel::retrySave,
-                    onOverwrite = viewModel::overwrite,
-                    onReloadFromDisk = viewModel::reloadFromDisk,
-                    onOpenNote = { id ->
-                        if (viewModel.prepareToOpenLinkedNote()) onOpenNote(id)
-                    },
-                    weaveAction = weaveAction,
-                    onPickImage = pickImage,
-                    onImageInserted = viewModel::onImageInserted,
-                    onImageErrorShown = viewModel::onImageErrorShown,
-                    onExport = { export(state.fileName, viewModel.editor.snapshot()) },
-                    editorActive = editorActive,
-                    passage = passage,
-                    matchesPassage = viewModel::matchesPassage,
-                    modifier = sharedModifier,
-                )
+                val retryResolver = remember(imageContext) {
+                    imageContext?.let { context ->
+                        { link: String ->
+                            resolveImageSource(context.vaultRoot, context.noteFile, link, refreshAttachments = true)
+                        }
+                    }
+                }
+                CompositionLocalProvider(
+                    LocalImageSourceResolver provides resolver,
+                    LocalImageSourceRetryResolver provides retryResolver,
+                ) {
+                    NoteWorkspace(
+                        state = state,
+                        contentBuffer = viewModel.editor,
+                        titleBuffer = titleBuffer,
+                        onTitleFocusChange = onTitleFocusChange,
+                        onCommitTitle = viewModel::commitTitle,
+                        onTitleErrorShown = viewModel::onTitleErrorShown,
+                        onRenameNoticeShown = viewModel::onRenameNoticeShown,
+                        onRequestLeave = { clearFocus -> viewModel.requestLeave(clearFocus) },
+                        onRetrySave = viewModel::retrySave,
+                        onOverwrite = viewModel::overwrite,
+                        onReloadFromDisk = viewModel::reloadFromDisk,
+                        onOpenNote = { id ->
+                            if (viewModel.prepareToOpenLinkedNote()) onOpenNote(id)
+                        },
+                        weaveAction = weaveAction,
+                        onPickImage = pickImage,
+                        onImageInserted = viewModel::onImageInserted,
+                        onImageErrorShown = viewModel::onImageErrorShown,
+                        onExport = { export(state.fileName, viewModel.editor.snapshot()) },
+                        editorActive = editorActive,
+                        passage = passage,
+                        matchesPassage = viewModel::matchesPassage,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
         }
     }
@@ -270,7 +281,7 @@ private fun NoteWorkspace(
     passage: PassageAnchor? = null,
     matchesPassage: (PassageAnchor) -> Boolean = { false },
 ) {
-    var formatState by remember(contentBuffer) { mutableStateOf(MarkdownFormatState()) }
+    val formatState = remember(contentBuffer) { mutableStateOf(MarkdownFormatState()) }
     var mode by rememberSaveable {
         mutableStateOf(
             if (passage != null) NoteMode.Read else NoteMode.Edit,
@@ -282,7 +293,7 @@ private fun NoteWorkspace(
         snapshotFlow { contentBuffer.contentVersion to contentBuffer.selection }.collectLatest { (_, selection) ->
             kotlinx.coroutines.delay(48)
             val text = contentBuffer.snapshot()
-            formatState = withContext(Dispatchers.Default) {
+            formatState.value = withContext(Dispatchers.Default) {
                 MarkdownEditing.formatState(text, TextSelection(selection.start, selection.end), fences)
             }
         }
@@ -618,25 +629,12 @@ private fun NoteWorkspace(
                                 },
                             )
                         }
-                        NoteFormatBar(
+                        NoteEditFormatBar(
                             formatState = formatState,
                             toolbarOrder = state.toolbarOrder,
-                            canUndo = contentBuffer.canUndo,
-                            canRedo = contentBuffer.canRedo,
+                            contentBuffer = contentBuffer,
                             isUploadingImage = state.isUploadingImage,
                             wikiLinkOpen = linkPanelOpen,
-                            onCommand = { command ->
-                                applyMarkdownCommand(contentBuffer, command)
-                                contentBuffer.requestFocus()
-                            },
-                            onUndo = {
-                                contentBuffer.undo()
-                                contentBuffer.requestFocus()
-                            },
-                            onRedo = {
-                                contentBuffer.redo()
-                                contentBuffer.requestFocus()
-                            },
                             onWikiLink = {
                                 linkPanelOpen = !linkPanelOpen
                                 if (linkPanelOpen) {
@@ -833,6 +831,40 @@ private fun NoteLoadErrorScreen(
             modifier = Modifier.padding(innerPadding),
         )
     }
+}
+
+@Composable
+private fun NoteEditFormatBar(
+    formatState: State<MarkdownFormatState>,
+    toolbarOrder: List<ToolbarItem>,
+    contentBuffer: NoteEditorState,
+    isUploadingImage: Boolean,
+    wikiLinkOpen: Boolean,
+    onWikiLink: () -> Unit,
+    onInsertImage: () -> Unit,
+) {
+    NoteFormatBar(
+        formatState = formatState.value,
+        toolbarOrder = toolbarOrder,
+        canUndo = contentBuffer.canUndo,
+        canRedo = contentBuffer.canRedo,
+        isUploadingImage = isUploadingImage,
+        wikiLinkOpen = wikiLinkOpen,
+        onCommand = { command ->
+            applyMarkdownCommand(contentBuffer, command)
+            contentBuffer.requestFocus()
+        },
+        onUndo = {
+            contentBuffer.undo()
+            contentBuffer.requestFocus()
+        },
+        onRedo = {
+            contentBuffer.redo()
+            contentBuffer.requestFocus()
+        },
+        onWikiLink = onWikiLink,
+        onInsertImage = onInsertImage,
+    )
 }
 
 @Preview(showBackground = true, heightDp = 780)

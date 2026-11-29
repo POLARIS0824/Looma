@@ -1,9 +1,11 @@
 package com.example.looma.feature.home
 
+import androidx.compose.runtime.Immutable
 import com.example.looma.domain.model.FolderPath
 import com.example.looma.domain.model.NotePath
 import com.example.looma.domain.model.VaultFolder
 
+@Immutable
 data class HomeFilesState(
     val path: FolderPath = FolderPath.Root,
     val crumbs: List<HomeCrumb> = emptyList(),
@@ -15,13 +17,16 @@ data class HomeFilesState(
     val isEmpty: Boolean get() = folders.isEmpty() && notes.isEmpty()
 }
 
+@Immutable
 data class HomeCrumb(val path: FolderPath, val label: String?)
 
+@Immutable
 data class HomeFolderItem(
     val path: FolderPath,
     val name: String,
 )
 
+@Immutable
 data class HomeRecentItem(
     val note: HomeNoteItem,
     val markdown: String,

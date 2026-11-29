@@ -416,17 +416,19 @@ internal fun NoteBodyEditor(
     }
     val colorScheme = MaterialTheme.colorScheme
     val noteCanvas = LoomaTokens.colors.noteCanvas
-    val colors = SoraColors(
-        isDark = noteCanvas.luminance() < 0.5f,
-        background = noteCanvas.toArgb(),
-        text = colorScheme.onSurface.toArgb(),
-        cursor = colorScheme.primary.toArgb(),
-        selectionBg = colorScheme.primaryContainer.toArgb(),
-        thumb = colorScheme.outlineVariant.toArgb(),
-        thumbPressed = colorScheme.onSurfaceVariant.toArgb(),
-        actionBg = colorScheme.surfaceContainerHigh.toArgb(),
-        actionIcon = colorScheme.onSurface.toArgb(),
-    )
+    val colors = remember(noteCanvas, colorScheme) {
+        SoraColors(
+            isDark = noteCanvas.luminance() < 0.5f,
+            background = noteCanvas.toArgb(),
+            text = colorScheme.onSurface.toArgb(),
+            cursor = colorScheme.primary.toArgb(),
+            selectionBg = colorScheme.primaryContainer.toArgb(),
+            thumb = colorScheme.outlineVariant.toArgb(),
+            thumbPressed = colorScheme.onSurfaceVariant.toArgb(),
+            actionBg = colorScheme.surfaceContainerHigh.toArgb(),
+            actionIcon = colorScheme.onSurface.toArgb(),
+        )
+    }
     val latestOnScroll by rememberUpdatedState(onScrollChanged)
     var firstRowBaselinePx by remember { mutableIntStateOf(0) }
 
