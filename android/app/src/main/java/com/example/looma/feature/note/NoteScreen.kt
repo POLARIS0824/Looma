@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -23,7 +25,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyListState
@@ -54,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
@@ -94,6 +99,8 @@ import com.example.looma.feature.note.components.wikiReferenceFor
 import com.example.looma.ui.components.LoadingPage
 import com.example.looma.ui.components.MessagePage
 import com.example.looma.ui.components.PageMaxWidth
+import com.example.looma.ui.components.noteSharedBounds
+import com.example.looma.ui.components.noteSharedBoundsKey
 import com.example.looma.ui.components.pageMargin
 import com.example.looma.ui.markdown.LocalImageSourceResolver
 import com.example.looma.ui.markdown.LocalImageSourceRetryResolver
@@ -149,13 +156,17 @@ fun NoteRoute(
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { viewModel.onEnterBackground() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.onEnterBackground() }
 
+    val sharedModifier = modifier.noteSharedBounds(
+        noteSharedBoundsKey(noteId.vaultId.value, noteId.path.relativePath),
+    )
+
     when {
         state.isLoading -> NoteLoadingScreen(
             onNavigateUp = onNavigateUp,
-            modifier = modifier,
+            modifier = sharedModifier,
         )
 
-        state.readOnlyPreview != null -> NoteStatusScaffold(onNavigateUp, modifier) { padding ->
+        state.readOnlyPreview != null -> NoteStatusScaffold(onNavigateUp, sharedModifier) { padding ->
             Column(Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = pageMargin())) {
                 Text(stringResource(R.string.editor_encoding_readonly), style = MaterialTheme.typography.titleMedium)
                 androidx.compose.foundation.text.selection.SelectionContainer {
@@ -167,7 +178,7 @@ fun NoteRoute(
         state.loadFailed -> NoteLoadErrorScreen(
             onNavigateUp = onNavigateUp,
             onRetry = viewModel::load,
-            modifier = modifier,
+            modifier = sharedModifier,
         )
 
         else -> {
@@ -215,7 +226,7 @@ fun NoteRoute(
                     editorActive = editorActive,
                     passage = passage,
                     matchesPassage = viewModel::matchesPassage,
-                    modifier = modifier,
+                    modifier = sharedModifier,
                 )
             }
         }
@@ -463,12 +474,17 @@ private fun NoteWorkspace(
             )
         },
     ) { innerPadding ->
+        val layoutDirection = LocalLayoutDirection.current
+        val topHorizontalPadding = PaddingValues(
+            top = innerPadding.calculateTopPadding(),
+            start = innerPadding.calculateStartPadding(layoutDirection),
+            end = innerPadding.calculateEndPadding(layoutDirection),
+        )
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .consumeWindowInsets(innerPadding)
-                .imePadding(),
+                .padding(topHorizontalPadding)
+                .consumeWindowInsets(topHorizontalPadding),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             NoteSaveBanner(
@@ -532,12 +548,20 @@ private fun NoteWorkspace(
                                     )
                                 }
                             },
+                            contentPadding = PaddingValues(
+                                start = pageMargin(),
+                                end = pageMargin(),
+                                top = 8.dp,
+                                bottom = innerPadding.calculateBottomPadding() + 16.dp,
+                            ),
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
 
                     NoteMode.Edit -> Column(
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         NoteBodyEditor(
@@ -642,6 +666,7 @@ private fun NoteReadBody(
     onMissingLink: (String) -> Unit,
     title: (@Composable () -> Unit)?,
     onCheckboxToggle: (PreparedMarkdown.Ready, position: Int, checked: Boolean) -> Unit,
+    contentPadding: PaddingValues = PaddingValues(horizontal = pageMargin(), vertical = 8.dp),
     modifier: Modifier = Modifier,
 ) {
     val ready = when (preview) {
@@ -704,6 +729,7 @@ private fun NoteReadBody(
                     }
                 },
                 scrollState = scrollState,
+                contentPadding = contentPadding,
                 header = title,
                 footer = if (preview is PreparedMarkdown.Opening || wiki.backlinks.isEmpty()) null else {
                     {
