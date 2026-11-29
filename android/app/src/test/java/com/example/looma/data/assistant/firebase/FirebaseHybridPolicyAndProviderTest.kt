@@ -20,8 +20,8 @@ import org.junit.Test
 class FirebaseHybridPolicyAndProviderTest {
 
     @Test
-    fun cloudFallbackModelIsGemini25Flash() {
-        assertEquals("gemini-2.5-flash", HybridRoutingPolicy.CLOUD_FALLBACK_MODEL)
+    fun cloudFallbackModelIsGemini4Hydrogen() {
+        assertEquals("gemini-4-hydrogen", HybridRoutingPolicy.CLOUD_FALLBACK_MODEL)
     }
 
     @Test

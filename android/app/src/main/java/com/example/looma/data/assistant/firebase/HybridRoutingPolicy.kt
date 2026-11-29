@@ -4,7 +4,7 @@ import com.example.looma.data.assistant.InferenceOrigin
 import com.example.looma.data.assistant.InferenceRoute
 
 internal object HybridRoutingPolicy {
-    const val CLOUD_FALLBACK_MODEL = "gemini-2.5-flash"
+    const val CLOUD_FALLBACK_MODEL = "gemini-4-hydrogen"
     const val ON_DEVICE_CHAR_BUDGET = 10_000
     const val CLOUD_CHAR_BUDGET = 24_000
 
