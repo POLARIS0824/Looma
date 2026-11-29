@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -9,6 +11,14 @@ if (file("google-services.json").exists()) {
     apply(plugin = "com.google.gms.google-services")
 }
 
+val localProps = Properties().apply {
+    val f = rootProject.file("local.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+fun signingProp(key: String): String? =
+    localProps.getProperty(key)?.takeIf { it.isNotBlank() }
+        ?: System.getenv(key)?.takeIf { it.isNotBlank() }
+
 android {
     namespace = "com.example.looma"
     compileSdk {
@@ -18,7 +28,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.example.looma"
+        applicationId = "io.github.polaris0824.looma"
         minSdk = 26
         targetSdk = 37
         versionCode = 1
@@ -26,20 +36,40 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        val storePath = signingProp("LOOMA_STORE_FILE")
+        val storePw = signingProp("LOOMA_STORE_PASSWORD")
+        val alias = signingProp("LOOMA_KEY_ALIAS")
+        val keyPw = signingProp("LOOMA_KEY_PASSWORD")
+        if (storePath != null && storePw != null && alias != null && keyPw != null && file(storePath).exists()) {
+            create("release") {
+                storeFile = file(storePath)
+                storePassword = storePw
+                keyAlias = alias
+                keyPassword = keyPw
+            }
+        }
+    }
+
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("debug")
-            optimization {
-                enable = true
-                packageScope = setOf("androidx.**")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+            ndk {
+                debugSymbolLevel = "SYMBOL_TABLE"
             }
         }
         create("devRelease") {
             initWith(getByName("release"))
             matchingFallbacks += listOf("release")
-            optimization {
-                enable = false
-            }
+            signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = false
+            isShrinkResources = false
         }
     }
     compileOptions {
@@ -56,8 +86,8 @@ android {
     }
     sourceSets {
         named("devRelease") {
-            java.srcDir("src/release/java")
-            kotlin.srcDir("src/release/java")
+            java.srcDir("src/debug/java")
+            kotlin.srcDir("src/debug/java")
         }
     }
 }
@@ -123,7 +153,7 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.firebase.appcheck.debug)
     releaseImplementation(libs.firebase.appcheck.playintegrity)
-    "devReleaseImplementation"(libs.firebase.appcheck.playintegrity)
+    "devReleaseImplementation"(libs.firebase.appcheck.debug)
 }
 
 val verifyTypography = tasks.register("verifyTypography") {

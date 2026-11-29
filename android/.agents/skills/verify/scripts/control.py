@@ -14,8 +14,8 @@ import time
 import xml.etree.ElementTree as ET
 
 ANDROID = Path(__file__).resolve().parents[4]
-APP = "com.example.looma"
-COMPONENT = APP + "/.MainActivity"
+APP = "io.github.polaris0824.looma"
+COMPONENT = APP + "/com.example.looma.MainActivity"
 MARKER = "/data/local/tmp/looma-verify-owner"
 
 def sdk_path():

@@ -5,7 +5,7 @@ description: Drive the real Looma Android app on an isolated emulator, verify us
 
 # Verify Looma Android
 
-Read `android/AGENTS.md` and [the feature index](features/README.md). Run commands from `android/`. This skill owns only this directory; do not modify product code to make verification pass. The app is `com.example.looma`, launcher `.MainActivity`, built by Gradle with JDK 25, SDK platform 37 and minSdk 26. It is local-first: no service, credentials, network account or migration command is required. Room creates its index after a vault is connected; Markdown files remain the content source.
+Read `android/AGENTS.md` and [the feature index](features/README.md). Run commands from `android/`. This skill owns only this directory; do not modify product code to make verification pass. The app is `io.github.polaris0824.looma`, launcher `.MainActivity`, built by Gradle with JDK 25, SDK platform 37 and minSdk 26. It is local-first: no service, credentials, network account or migration command is required. Room creates its index after a vault is connected; Markdown files remain the content source.
 
 ## Launch
 
