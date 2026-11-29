@@ -1,14 +1,20 @@
 package com.example.looma.navigation
 
-import androidx.activity.compose.BackHandler
 import com.example.looma.LoomaApp
 import com.example.looma.feature.ask.AskScreen
 import com.example.looma.feature.ask.AskViewModel
 import com.example.looma.feature.note.components.WeaveAction
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.WideNavigationRailValue
 import androidx.compose.material3.rememberWideNavigationRailState
 import androidx.compose.runtime.Composable
@@ -28,6 +34,8 @@ import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -36,6 +44,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.metadata
 import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
@@ -79,7 +88,9 @@ import com.example.looma.feature.vault.VaultSetupRoute
 import com.example.looma.feature.vault.VaultSetupViewModel
 import com.example.looma.feature.vault.VaultState
 import com.example.looma.ui.components.LoadingPage
+import com.example.looma.ui.components.LocalSharedTransitionScope
 import com.example.looma.ui.components.isCompactWindow
+import com.example.looma.ui.theme.LoomaTokens
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -140,9 +151,12 @@ internal fun LoomaNavGraph(
         if (compact) railState.snapTo(WideNavigationRailValue.Collapsed)
     }
 
-    BackHandler(enabled = modalRailOpen) {
-        scope.launch { railState.collapse() }
-    }
+    val railBackState = rememberNavigationEventState(NavigationEventInfo.None)
+    NavigationBackHandler(
+        state = railBackState,
+        isBackEnabled = modalRailOpen,
+        onBackCompleted = { scope.launch { railState.collapse() } },
+    )
 
     LoomaNavigationRail(
         state = railState,
@@ -155,6 +169,19 @@ internal fun LoomaNavGraph(
         },
         modifier = modifier.fillMaxSize(),
     ) {
+        val directionMultiplier = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
+        val motion = MaterialTheme.motionScheme
+        val fadeMetadata = metadata {
+            put(NavDisplay.TransitionKey) {
+                fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.defaultEffectsSpec())
+            }
+            put(NavDisplay.PopTransitionKey) {
+                fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.defaultEffectsSpec())
+            }
+            put(NavDisplay.PredictivePopTransitionKey) {
+                fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.defaultEffectsSpec())
+            }
+        }
         val entries = rememberDecoratedNavEntries(
             backStack = backStack,
             entryDecorators = listOf(
@@ -167,11 +194,14 @@ internal fun LoomaNavGraph(
                 entry<LoomaRoute.VaultSetup> {
                     VaultSetupRoute(
                         viewModel = vaultSetupViewModel,
-                        modifier = Modifier.fillMaxSize().safeDrawingPadding(),
+                        modifier = Modifier.fillMaxSize(),
                     )
                 }
 
-                entry<LoomaRoute.Home>(clazzContentKey = { "home/${vault?.id?.value.orEmpty()}" }) {
+                entry<LoomaRoute.Home>(
+                    clazzContentKey = { "home/${vault?.id?.value.orEmpty()}" },
+                    metadata = fadeMetadata,
+                ) {
                     val homeViewModel: HomeViewModel = viewModel {
                         HomeViewModel(
                             noteRepository = app.noteRepository,
@@ -214,7 +244,10 @@ internal fun LoomaNavGraph(
                     )
                 }
 
-                entry<LoomaRoute.Ask>(clazzContentKey = { "ask/${vault?.id?.value.orEmpty()}" }) {
+                entry<LoomaRoute.Ask>(
+                    clazzContentKey = { "ask/${vault?.id?.value.orEmpty()}" },
+                    metadata = fadeMetadata,
+                ) {
                     val active = vault ?: return@entry
                     val model = viewModel<AskViewModel> {
                         AskViewModel(
@@ -238,7 +271,7 @@ internal fun LoomaNavGraph(
                     )
                 }
 
-                entry<LoomaRoute.Trash> {
+                entry<LoomaRoute.Trash>(metadata = fadeMetadata) {
                     val trashViewModel: TrashViewModel = viewModel {
                         TrashViewModel(app.noteRepository)
                     }
@@ -248,7 +281,7 @@ internal fun LoomaNavGraph(
                     )
                 }
 
-                entry<LoomaRoute.Settings> {
+                entry<LoomaRoute.Settings>(metadata = fadeMetadata) {
                     val settingsViewModel: SettingsViewModel = viewModel {
                         SettingsViewModel(app.settingsRepository, app.syncRepository)
                     }
@@ -374,7 +407,10 @@ internal fun LoomaNavGraph(
                     )
                 }
 
-                entry<LoomaRoute.Note>(clazzContentKey = { it.visitId }) { route ->
+                entry<LoomaRoute.Note>(
+                    clazzContentKey = { it.visitId },
+                    metadata = fadeMetadata,
+                ) { route ->
                     val noteId = NoteId(
                         vaultId = VaultId(route.vaultId),
                         path = NotePath(route.relativePath),
@@ -460,12 +496,31 @@ internal fun LoomaNavGraph(
                 onBackCompleted = onBack,
             )
         }
-        CompositionLocalProvider(LocalSceneBackState provides sceneBackState) {
-            NavDisplay(
-                sceneState = sceneState,
-                navigationEventState = sceneBackState,
-                modifier = Modifier.fillMaxSize(),
-            )
+        SharedTransitionLayout {
+            CompositionLocalProvider(
+                LocalSceneBackState provides sceneBackState,
+                LocalSharedTransitionScope provides this,
+            ) {
+                NavDisplay(
+                    sceneState = sceneState,
+                    navigationEventState = sceneBackState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(LoomaTokens.colors.page),
+                    transitionSpec = {
+                        slideInHorizontally(initialOffsetX = { directionMultiplier * it }) togetherWith
+                            (slideOutHorizontally(targetOffsetX = { directionMultiplier * -it / 4 }) + fadeOut())
+                    },
+                    popTransitionSpec = {
+                        (slideInHorizontally(initialOffsetX = { directionMultiplier * -it / 4 }) + fadeIn()) togetherWith
+                            slideOutHorizontally(targetOffsetX = { directionMultiplier * it })
+                    },
+                    predictivePopTransitionSpec = {
+                        (slideInHorizontally(initialOffsetX = { directionMultiplier * -it / 4 }) + fadeIn()) togetherWith
+                            slideOutHorizontally(targetOffsetX = { directionMultiplier * it })
+                    },
+                )
+            }
         }
     }
 }
