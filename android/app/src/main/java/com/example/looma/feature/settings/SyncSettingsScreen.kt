@@ -307,7 +307,7 @@ private fun syncStatus(vaultName: String, status: SyncStatus?): FeatureStatus? {
             title = title,
             detail = stringResource(R.string.settings_sync_sheet_title),
             tone = FeatureStatusTone.Error,
-            note = stringResource(R.string.settings_sync_credentials_unavailable),
+            note = stringResource(R.string.settings_image_bed_credentials_unavailable),
         )
     }
     if (!status.config.isConfigured) {
@@ -450,7 +450,7 @@ private fun SyncStorageSection(
 ) {
     val description = when {
         status == null -> null
-        status.credentialsUnavailable -> stringResource(R.string.settings_sync_credentials_unavailable)
+        status.credentialsUnavailable -> stringResource(R.string.settings_image_bed_credentials_unavailable)
         status.config.isConfigured -> stringResource(
             R.string.settings_sync_configured,
             status.config.bucket,

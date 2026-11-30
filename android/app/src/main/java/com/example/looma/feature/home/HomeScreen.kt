@@ -468,7 +468,7 @@ private fun homeNoticeText(notice: HomeNotice): String = when (notice) {
     is HomeNotice.UndoPartial -> stringResource(R.string.home_undo_partial, notice.succeeded, notice.failed)
     is HomeNotice.Renamed -> when {
         notice.linksFailed > 0 -> stringResource(R.string.home_snackbar_renamed_failed, notice.linksFailed)
-        notice.linksUpdated > 0 -> stringResource(R.string.home_snackbar_renamed_links, notice.linksUpdated)
+        notice.linksUpdated > 0 -> stringResource(R.string.editor_rename_links, notice.linksUpdated)
         else -> stringResource(R.string.home_snackbar_renamed)
     }
     HomeNotice.FolderCreated -> stringResource(R.string.home_snackbar_folder_created)

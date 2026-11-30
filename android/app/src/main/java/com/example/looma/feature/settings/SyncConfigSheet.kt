@@ -109,7 +109,7 @@ internal fun SyncConfigSheet(
                 color = MaterialTheme.colorScheme.onSurface,
             )
             if (credentialsUnavailable) {
-                ErrorBanner(message = stringResource(R.string.settings_sync_credentials_unavailable))
+                ErrorBanner(message = stringResource(R.string.settings_image_bed_credentials_unavailable))
             }
             Text(
                 text = stringResource(R.string.settings_sync_credentials_hint),

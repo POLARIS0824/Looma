@@ -36,11 +36,10 @@
     <string name="home_search_no_match">没有匹配的笔记</string>
     <string name="home_semantic_search">语义搜索</string>
     <string name="home_semantic_hint">描述你要找的内容</string>
-    <string name="home_semantic_unsupported">此设备无法使用语义搜索。</string>
     <string name="home_semantic_checking">正在检查语义搜索…</string>
     <string name="home_semantic_model_required">请在设置中下载模型，然后使用语义搜索。</string>
     <string name="home_semantic_index_required">请在设置中为当前笔记库建立索引，然后使用语义搜索。</string>
-    <string name="home_semantic_manage">打开语义搜索设置</string>
+    <string name="home_semantic_manage">设置</string>
     <string name="home_semantic_search_failed">语义搜索未能完成。</string>
     <string name="home_semantic_retry">重新搜索</string>
     <string name="note_passage_changed">搜索后笔记已更改。请重新搜索以定位原文。</string>
@@ -52,10 +51,10 @@
     <string name="home_retry">重试</string>
     <string name="markdown_image">图片</string>
     <string name="markdown_image_retry">重试</string>
-    <string name="home_stalled_relocation_banner">移动或重命名未完成：%1$s → %2$s</string>
+    <string name="home_stalled_relocation_banner">移动未完成：%1$s 到 %2$s</string>
     <string name="home_stalled_relocation_abandon">放弃此操作</string>
     <string name="home_stalled_relocation_abandon_title">放弃这次移动？</string>
-    <string name="home_stalled_relocation_abandon_message">Looma 将不再尝试把 %1$s 移动到 %2$s。已经移动的文件保持现状，尚未更新的链接保持不变。移动前的笔记副本保存在 .looma/abandoned-operations/%3$s。</string>
+    <string name="home_stalled_relocation_abandon_message">Looma 将停止此次移动。已移动的文件保持现状，未更新的链接保持不变。备份在 .looma/abandoned-operations/%3$s。</string>
     <string name="home_stalled_relocation_unfinished">有未完成的移动或重命名</string>
     <string name="home_stalled_relocation_completed">移动或重命名已完成</string>
     <string name="home_stalled_relocation_abandoned">已放弃这次移动</string>
@@ -98,9 +97,9 @@
     <string name="home_snackbar_moved">已移动 %1$d 项</string>
     <string name="action_undo">撤回</string>
     <string name="action_undo_failed">撤销失败</string>
-    <string name="home_move_partial">已移动 %1$d 篇笔记，%2$d 篇未能移动</string>
-    <string name="home_delete_partial">%1$d 篇笔记已移入回收站，%2$d 篇未能删除</string>
-    <string name="home_undo_partial">已撤销 %1$d 项操作，%2$d 项未能撤销</string>
+    <string name="home_move_partial">已移动 %1$d 篇，%2$d 篇失败</string>
+    <string name="home_delete_partial">%1$d 篇已移入回收站，%2$d 篇失败</string>
+    <string name="home_undo_partial">已撤销 %1$d 项，%2$d 项失败</string>
     <string name="action_undone">已撤销</string>
     <string name="home_snackbar_restored">已恢复 %1$d 项</string>
     <string name="home_move_invalid_target">请选择笔记库内的文件夹</string>
@@ -140,12 +139,12 @@
 
     <string name="settings_title">设置</string>
     <string name="settings_section_search">搜索</string>
-    <string name="settings_semantic_desc">下载模型并管理当前笔记库的索引</string>
+    <string name="settings_semantic_desc">模型与索引</string>
     <string name="settings_semantic_title">语义搜索</string>
     <string name="settings_semantic_intro_title">按含义查找笔记</string>
-    <string name="settings_semantic_intro">描述一个想法，找到相关笔记。搜索在设备本地运行。</string>
-    <string name="settings_semantic_model_details">EmbeddingGemma 2 会提取文字的语义。即使用词不同，Looma 也能找到意思相近的笔记。</string>
-    <string name="settings_semantic_background_work">下载模型或建立索引时，可以离开此页面。</string>
+    <string name="settings_semantic_intro">描述一个想法，找到相关笔记。搜索在设备上运行。</string>
+    <string name="settings_semantic_model_details">EmbeddingGemma 2 按语义匹配笔记，用词不同也能找到。</string>
+    <string name="settings_semantic_background_work">运行期间可以离开此页面。</string>
     <string name="settings_semantic_model">EmbeddingGemma 2 模型</string>
     <string name="settings_semantic_model_size">一次性下载 · %1$s</string>
     <string name="settings_semantic_download">下载模型</string>
@@ -174,8 +173,8 @@
     <string name="settings_semantic_backend_label">计算后端</string>
     <string name="settings_semantic_backend_cpu">CPU</string>
     <string name="settings_semantic_backend_npu">NPU</string>
-    <string name="settings_semantic_backend_cpu_hint">通用兼容</string>
-    <string name="settings_semantic_backend_npu_hint">硬件加速 · 芯片专用模型</string>
+    <string name="settings_semantic_backend_cpu_hint">所有设备可用</string>
+    <string name="settings_semantic_backend_npu_hint">支持的芯片上更快</string>
     <string name="settings_semantic_delete_model">删除模型</string>
     <string name="settings_semantic_delete_confirm_title">删除 Embedding 模型？</string>
     <string name="settings_semantic_delete_confirm_message">将从设备中移除已下载的 EmbeddingGemma 2 模型（%1$s），之后可随时重新下载。</string>
@@ -277,7 +276,6 @@
     <string name="editor_rename_failed">无法重命名这篇笔记</string>
     <string name="editor_rename_links">已重命名，更新了 %1$d 处引用</string>
     <string name="editor_rename_links_failed">已重命名，%1$d 处引用未能更新</string>
-    <string name="home_snackbar_renamed_links">已重命名，更新了 %1$d 处引用</string>
     <string name="home_snackbar_renamed_failed">已重命名，%1$d 处引用未能更新</string>
     <string name="note_backlinks_title">反向链接 · %1$d</string>
     <string name="note_link_missing">没有名为「%1$s」的笔记</string>
@@ -295,7 +293,7 @@
     <plurals name="home_folder_delete_message">
         <item quantity="other">文件夹里的 %1$d 篇笔记会移入回收站。</item>
     </plurals>
-    <string name="home_folder_delete_message_empty">此文件夹中没有已索引的笔记。只移除空文件夹，附件和其他文件会保留。</string>
+    <string name="home_folder_delete_message_empty">只移除空文件夹，附件和其他文件会保留。</string>
     <string name="home_folder_delete_retains_files">附件和其他文件会保留，只移除空文件夹。</string>
     <string name="home_folder_delete_confirm">删除</string>
     <string name="home_folder_snackbar_renamed">已重命名文件夹</string>
@@ -308,9 +306,9 @@
         <item quantity="other">已保留文件夹，%1$d 篇笔记移入回收站</item>
     </plurals>
     <string name="home_folder_kept_no_notes">已保留文件夹，没有笔记移入回收站</string>
-    <string name="home_folder_kept_partial">已保留文件夹，%1$d 篇笔记移入回收站，%2$d 篇未能删除</string>
+    <string name="home_folder_kept_partial">已保留文件夹，%1$d 篇移入回收站，%2$d 篇失败</string>
     <string name="settings_toolbar_order">编辑器工具栏顺序</string>
-    <string name="settings_toolbar_order_desc">调整格式工具的排列顺序</string>
+    <string name="settings_toolbar_order_desc">调整格式按钮顺序</string>
     <string name="toolbar_move_up">上移%1$s</string>
     <string name="toolbar_move_down">下移%1$s</string>
     <string name="toolbar_reset">恢复默认顺序</string>
@@ -320,12 +318,12 @@
     <string name="settings_image_destination_local_desc">保存到笔记旁边，用 wiki 嵌入链接</string>
     <string name="settings_image_destination_bed">图床</string>
     <string name="settings_image_destination_bed_desc">上传到 S3 存储桶，用 URL 链接</string>
-    <string name="settings_image_destination_bed_unavailable">请先配置 S3 图床，再选择此项</string>
+    <string name="settings_image_destination_bed_unavailable">请先配置 S3</string>
     <string name="settings_image_bed">S3 图床</string>
     <string name="settings_image_bed_configured">%1$s · %2$s</string>
     <string name="settings_image_bed_not_configured">未配置</string>
     <string name="settings_image_bed_credentials_unavailable">已保存的凭据无法读取，请重新输入 S3 密钥。</string>
-    <string name="settings_image_bed_credentials_hint">请使用专用密钥，将上传权限限制在此存储桶和路径前缀内。使用 Cloudflare R2 公开存储桶或自定义域名时可关闭公共读 ACL。</string>
+    <string name="settings_image_bed_credentials_hint">请使用专用密钥，权限仅限此存储桶和前缀的上传。</string>
     <string name="settings_image_bed_save_failed">无法保存 S3 设置，请重试。</string>
     <string name="settings_image_bed_sheet_title">S3 图床</string>
     <string name="settings_image_bed_endpoint">Endpoint</string>
@@ -336,11 +334,11 @@
     <string name="settings_image_bed_path_prefix">路径前缀</string>
     <string name="settings_image_bed_public_url">公开访问地址</string>
     <string name="settings_image_bed_path_style">Path Style 访问</string>
-    <string name="settings_image_bed_path_style_desc">按 endpoint/bucket/key 形式请求</string>
+    <string name="settings_image_bed_path_style_desc">使用 endpoint/bucket/key 地址</string>
     <string name="settings_image_bed_public_read">公共读 ACL</string>
-    <string name="settings_image_bed_public_read_desc">上传时附带 public-read 权限；Cloudflare R2 配置公开存储桶或自定义域名时关闭即可</string>
+    <string name="settings_image_bed_public_read_desc">上传时附带 public-read。R2 公开存储桶请关闭。</string>
     <string name="settings_image_bed_intro_title">管理图片上传</string>
-    <string name="settings_image_bed_intro">选择保存到本地笔记库附件，或上传到兼容 S3 的图床，支持 PicGo 风格命名规则、压缩与链接格式。</string>
+    <string name="settings_image_bed_intro">保存到笔记旁的附件，或上传到 S3 图床。</string>
     <string name="settings_image_bed_configure">配置 S3</string>
     <string name="settings_image_bed_edit_config">编辑 S3 配置</string>
     <string name="settings_image_bed_storage_section">S3 存储</string>
@@ -352,10 +350,10 @@
     <string name="settings_image_naming_template_label">自定义模板</string>
     <string name="settings_image_naming_preview">预览：%1$s</string>
     <string name="settings_image_naming_preset_hash">内容哈希</string>
-    <string name="settings_image_naming_preset_date_hash">年 / 月 / 哈希</string>
-    <string name="settings_image_naming_preset_date_name">年月日 / 原文件名</string>
-    <string name="settings_image_naming_preset_timestamp_name">时间戳 + 原文件名</string>
-    <string name="settings_image_naming_preset_note_folder">笔记目录 / 时间戳</string>
+    <string name="settings_image_naming_preset_date_hash">日期 + 哈希</string>
+    <string name="settings_image_naming_preset_date_name">日期 + 文件名</string>
+    <string name="settings_image_naming_preset_timestamp_name">时间 + 文件名</string>
+    <string name="settings_image_naming_preset_note_folder">目录 + 时间</string>
     <string name="settings_image_link_format">链接格式</string>
     <string name="settings_image_link_format_dialog_title">链接格式</string>
     <string name="settings_image_link_format_markdown">Markdown</string>
@@ -371,11 +369,11 @@
     <string name="settings_image_compress_desc">上传前重新编码压缩 JPEG 与 WebP 图片</string>
     <string name="settings_image_compress_quality">压缩质量 · %1$d%%</string>
     <string name="settings_image_convert_webp">转换为 WebP</string>
-    <string name="settings_image_convert_webp_desc">上传前将 PNG、JPEG 和 BMP 图片转换为 WebP</string>
+    <string name="settings_image_convert_webp_desc">上传前转换为 WebP</string>
     <string name="settings_image_overwrite_existing">覆盖同名文件</string>
-    <string name="settings_image_overwrite_existing_desc">遇到同名对象时直接覆盖，否则自动追加序号后缀</string>
+    <string name="settings_image_overwrite_existing_desc">覆盖同名文件，不自动改名</string>
     <string name="settings_image_encode_url">URL 编码路径</string>
-    <string name="settings_image_encode_url_desc">对生成 URL 中的空格和非 ASCII 字符进行百分号编码</string>
+    <string name="settings_image_encode_url_desc">对 URL 中的空格和非 ASCII 字符编码</string>
     <string name="editor_insert_image">插入图片</string>
     <string name="editor_uploading_image">正在上传图片</string>
     <string name="note_image_error_not_configured">请先在设置里配置 S3 图床</string>
@@ -388,9 +386,8 @@
 
     <string name="settings_section_sync">同步</string>
     <string name="settings_sync_title">笔记库同步</string>
-    <string name="settings_sync_desc">通过 R2 或 S3 同步笔记，兼容 Obsidian Remotely Save</string>
+    <string name="settings_sync_desc">通过 R2 或 S3 同步</string>
     <string name="settings_sync_not_configured">未配置</string>
-    <string name="settings_sync_credentials_unavailable">已保存的凭据无法读取，请重新输入 S3 密钥。</string>
     <string name="settings_sync_configured">%1$s · %2$s</string>
     <string name="settings_sync_status_syncing">正在同步…</string>
     <string name="settings_sync_status_failed">上次同步失败</string>
@@ -401,22 +398,22 @@
     <string name="settings_sync_status_conflicts">冲突 · %1$d</string>
 
     <string name="settings_sync_intro_title">跨设备同步笔记库</string>
-    <string name="settings_sync_intro">与 Cloudflare R2 或 S3 双向同步原始文件，不加密存储，兼容 Obsidian Remotely Save。</string>
+    <string name="settings_sync_intro">与 R2 或 S3 同步原始文件，不加密，兼容 Obsidian Remotely Save。</string>
     <string name="settings_sync_status_section">同步状态</string>
     <string name="settings_sync_storage_section">远程存储</string>
     <string name="settings_sync_guide_section">配置指南</string>
     <string name="settings_sync_vault">笔记库：%1$s</string>
     <string name="settings_sync_prefix_value">远程前缀：%1$s</string>
     <string name="settings_sync_prefix_root">存储桶根目录（无前缀）</string>
-    <string name="settings_sync_idle_first">首次同步前，请先预览将同步的文件。</string>
-    <string name="settings_sync_idle_ready">已就绪，可与远程存储桶同步。</string>
+    <string name="settings_sync_idle_first">首次同步前请先预览。</string>
+    <string name="settings_sync_idle_ready">可以同步。</string>
     <string name="settings_sync_queued">已排队等待同步</string>
     <string name="settings_sync_phase_local">正在扫描本地笔记库…</string>
     <string name="settings_sync_phase_remote">正在检查远程文件…</string>
     <string name="settings_sync_phase_syncing">正在同步文件… %1$d / %2$d</string>
     <string name="settings_sync_phase_indexing">正在更新本地笔记索引…</string>
     <string name="settings_sync_last_synced">上次同步于 %1$s</string>
-    <string name="settings_sync_summary_counts">上传 %1$d · 下载 %2$d · 冲突 %3$d</string>
+    <string name="settings_sync_summary_counts">上传 %1$d，下载 %2$d，冲突 %3$d</string>
     <string name="settings_sync_summary_up_to_date">已是最新状态</string>
     <string name="settings_sync_summary_partial">同步部分完成 · %1$d 项失败</string>
     <string name="settings_sync_summary_cancelled">已取消同步</string>
@@ -447,7 +444,7 @@
 
     <string name="settings_sync_preview_title">首次同步预览</string>
     <string name="settings_sync_preview_loading">正在比对本地与远程文件…</string>
-    <string name="settings_sync_preview_no_delete">首次同步不会删除任何本地或远程文件。双端文件将合并，内容不同的同名文件会保留冲突副本。</string>
+    <string name="settings_sync_preview_no_delete">首次同步不会删除任何文件。内容不同的同名文件会保留为冲突副本。</string>
     <string name="settings_sync_preview_upload">待上传</string>
     <string name="settings_sync_preview_download">待下载</string>
     <string name="settings_sync_preview_matched">已一致</string>
@@ -462,7 +459,7 @@
     <string name="settings_sync_guide_title">Obsidian Remotely Save 对接核对</string>
     <string name="settings_sync_guide_toggle_show">查看指南</string>
     <string name="settings_sync_guide_toggle_hide">收起指南</string>
-    <string name="settings_sync_guide_body">• Endpoint：填写 R2 服务地址，不要包含存储桶名称。\n• 区域：Cloudflare R2 请填写「auto」。\n• Path Style 访问：Cloudflare R2 和 AWS S3 请保持关闭。\n• Obsidian Remotely Save：使用相同的远程前缀，并关闭端到端加密。\n• 排除目录：.looma/ 和 .obsidian/ 不会同步。</string>
+    <string name="settings_sync_guide_body">• 区域：Cloudflare R2 请填写「auto」。\n• Path Style 访问：R2 和 AWS S3 请保持关闭。\n• Remotely Save：使用相同的远程前缀，并关闭加密。\n• .looma/ 和 .obsidian/ 不会同步。</string>
 
     <string name="settings_sync_err_invalid_config">同步配置不完整或有误，请检查 Endpoint、区域、存储桶和密钥。</string>
     <string name="settings_sync_err_auth">身份验证失败，请检查 Access Key、Secret Key 和存储桶权限。</string>
@@ -496,4 +493,14 @@
     <string name="ask_skills_empty">暂无可用技能</string>
     <string name="ask_skill_built_in">内置</string>
     <string name="ask_skill_custom">自定义</string>
+    <string name="about_tagline">本地优先的 Markdown 笔记应用</string>
+    <string name="about_section_project">项目</string>
+    <string name="about_version">版本</string>
+    <string name="about_source">源代码</string>
+    <string name="about_issues">反馈问题</string>
+    <string name="about_issues_desc">打开 GitHub Issues</string>
+    <string name="about_license">许可证</string>
+    <string name="about_license_desc">GNU GPL v3</string>
+    <string name="about_title">关于 Looma</string>
+    <string name="about_github_action">在 GitHub 上查看</string>
 </resources>
