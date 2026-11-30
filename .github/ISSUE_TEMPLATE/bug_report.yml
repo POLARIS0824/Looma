@@ -1,0 +1,59 @@
+name: Bug report
+description: Report something in Looma that does not work as expected.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search the existing issues first. Do not attach a personal vault. Reduce the problem to one or two sample notes.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: Describe the bug and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open the note `Example.md`.
+        2. Tap **Read**.
+        3. See the error.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Looma version
+      description: Find it in Settings > About.
+      placeholder: "0.2.0"
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and Android version
+      placeholder: "Pixel 9, Android 16"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Notes and editor
+        - Links and backlinks
+        - Search
+        - Ask and models
+        - Sync and image bed
+        - Vault and files
+        - Settings and appearance
+        - Other
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Paste the relevant `adb logcat` output or attach a screenshot. Remove API keys and note content you do not want to share.
+      render: text

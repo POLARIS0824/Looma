@@ -88,14 +88,14 @@ Android 工程包含五个 Gradle 模块：`:app`、`:markdown-core`、`:embeddi
 - `app/src/debug/`：debug 网络安全配置，仅允许对 `10.0.2.2` 和 `localhost` 发起明文 HTTP 请求。
 - `app/src/test/` 与 `markdown-core/src/test/`：JVM 单测。`S3SignerIntegrationTest.signedPutIsAccepted` 仅在设置环境变量 `S3_TEST_ENDPOINT` 时运行。
 - `app/src/androidTest/`：仪器测试，覆盖 Room DAO、`VaultIndexer`、`RenameRelinkTest` 和 `WikiLinkTapTest`。
-- `app/build.gradle.kts`：`versionName` 为 `0.2.0`，配置 `devRelease` 构建类型与挂在 `check` 上的 `verifyTypography` 任务。`ui/theme/` 和 `ui/markdown/` 之外的 `.kt` 文件出现硬编码字体样式时会构建失败。
+- `app/build.gradle.kts`：`versionName` 为 `0.3.0`，配置 `devRelease` 构建类型与挂在 `check` 上的 `verifyTypography` 任务。`ui/theme/` 和 `ui/markdown/` 之外的 `.kt` 文件出现硬编码字体样式时会构建失败。
 - `tools/fetch_material_symbols.py`：下载 Material Symbols Rounded 图标并转为 vector drawable。
 - `.agents/skills/verify/`：在一次性 headless 模拟器上通过真实 UI 验证 app。用法见 `SKILL.md`，各功能步骤在 `features/`。
 
 ## Dev loop
 
 - 所有命令在 `android/` 下运行。Windows 用 `.\gradlew.bat`，其他系统用 `./gradlew`。需要 JDK 25（`gradle/gradle-daemon-jvm.properties` 中的 `toolchainVersion`）和 SDK Platform 37。
-- `.\gradlew.bat assembleDebug` 构建 debug APK，`.\gradlew.bat installDebug` 安装到已连接设备。`release` 和 `devRelease` 也使用 debug 密钥签名，`versionName` 为 `0.2.0`。
+- `.\gradlew.bat assembleDebug` 构建 debug APK，`.\gradlew.bat installDebug` 安装到已连接设备。`release` 和 `devRelease` 也使用 debug 密钥签名，`versionName` 为 `0.3.0`。`release` 只打包 `arm64-v8a` 原生库，`devRelease` 包含全部 ABI。
 - 测试命令如下。
   - `.\gradlew.bat :markdown-core:test :app:testDebugUnitTest` 运行全部 JVM 单测。加 `--tests "<全限定类名>"` 只跑单个测试类。
   - `.\gradlew.bat connectedDebugAndroidTest` 运行 `app/src/androidTest/`，需要已连接的模拟器或真机。CI 不跑这一项。
