@@ -10,3 +10,8 @@ android/.idea/
 .windows/
 
 .agents/tasks/*
+
+*.html
+*.mp4
+weave-test-vault/
+google-services.json

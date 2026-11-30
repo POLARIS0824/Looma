@@ -16,6 +16,7 @@ import com.example.looma.data.index.NoteIndexDatabase
 import com.example.looma.data.index.RoomNoteIndex
 import com.example.looma.data.note.NoteRepository
 import com.example.looma.data.search.SearchHistoryRepository
+import com.example.looma.data.search.SemanticSearchRepository
 import com.example.looma.data.vault.VaultPreferences
 import com.example.looma.data.vault.VaultRepository
 import com.example.looma.domain.model.FolderPath
@@ -64,6 +65,7 @@ class HomeVaultActionsTest {
             notes,
             FolderRepository(notes),
             SearchHistoryRepository(vaults, database.searchHistoryDao()),
+            SemanticSearchRepository(context, notes, vaults),
         )
         withContext(Dispatchers.Main) {
             home = ViewModelProvider.create(viewModels, factory)[HomeViewModel::class]
@@ -197,7 +199,7 @@ class HomeVaultActionsTest {
             home.onSelectionEvent(HomeSelectionEvent.FolderLongPressed(folder))
             home.startFolderDelete()
         }
-        val confirmation = home.uiState.value
+        val confirmation = withTimeout(10_000) { home.uiState.first { it.dialog is HomeFileDialog.DeleteFolder && !it.isBusy } }
         val deleted = act { confirmDeleteFolder() }
         assertEquals("attachment", file("Assets/photo.png").readText())
 
@@ -234,10 +236,10 @@ class HomeVaultActionsTest {
         val expectedPaths = listOf("Long.md")
         val result = withTimeout(10_000) {
             home.uiState.first { state ->
-                state.searchResults.map { it.id.path.relativePath } == expectedPaths
+                state.search.results.map { it.id.path.relativePath } == expectedPaths
             }
         }
-        assertEquals("尾", result.query)
+        assertEquals("尾", result.search.query)
     }
 
     @Test
@@ -254,8 +256,8 @@ class HomeVaultActionsTest {
     private suspend fun searchPaths(query: String): List<String> {
         withContext(Dispatchers.Main) { home.setQuery(query) }
         return withTimeout(10_000) {
-            home.uiState.first { it.query == query && !it.isSearching }
-                .searchResults.map { it.id.path.relativePath }
+            home.uiState.first { it.search.query == query && !it.search.isSearching }
+                .search.results.map { it.id.path.relativePath }
         }
     }
 

@@ -1,9 +1,11 @@
 package com.example.looma.feature.home
 
+import androidx.compose.runtime.Immutable
 import com.example.looma.domain.model.FolderPath
 import com.example.looma.domain.model.NotePath
 import com.example.looma.domain.model.VaultFolder
 
+@Immutable
 data class HomeFilesState(
     val path: FolderPath = FolderPath.Root,
     val crumbs: List<HomeCrumb> = emptyList(),
@@ -15,24 +17,31 @@ data class HomeFilesState(
     val isEmpty: Boolean get() = folders.isEmpty() && notes.isEmpty()
 }
 
+@Immutable
 data class HomeCrumb(val path: FolderPath, val label: String?)
 
+@Immutable
 data class HomeFolderItem(
     val path: FolderPath,
     val name: String,
 )
 
+@Immutable
 data class HomeRecentItem(
     val note: HomeNoteItem,
     val markdown: String,
 )
 
 internal class HomeVaultIndex private constructor(
-    private val foldersByParent: Map<FolderPath, List<VaultFolder>>,
-    private val notesByParent: Map<FolderPath, List<HomeNoteItem>>,
+    private val foldersByParent: Map<FolderPath, List<HomeFolderItem>>,
+    private val ordered: Map<HomeSort, List<HomeNoteItem>>,
+    private val notesByParent: Map<HomeSort, Map<FolderPath, List<HomeNoteItem>>>,
     private val folderNames: Map<FolderPath, String>,
     private val allNotes: List<HomeNoteItem>,
 ) {
+
+    val keys: Set<String> = allNotes.mapTo(mutableSetOf()) { it.listKey }
+    fun notes(sort: HomeSort): List<HomeNoteItem> = ordered[sort].orEmpty()
 
     fun contains(path: FolderPath): Boolean =
         path == FolderPath.Root || folderNames.containsKey(path)
@@ -47,16 +56,14 @@ internal class HomeVaultIndex private constructor(
         return HomeFilesState(
             path = target,
             crumbs = crumbs(target),
-            recents = recents(),
-            folders = foldersByParent[target].orEmpty()
-                .sortedBy { it.name.lowercase() }
-                .map { HomeFolderItem(path = it.path, name = it.name) },
-            notes = notesByParent[target].orEmpty().orderedBy(sort),
+            recents = if (target == FolderPath.Root) recents() else emptyList(),
+            folders = foldersByParent[target].orEmpty(),
+            notes = notesByParent[sort]?.get(target).orEmpty(),
         )
     }
 
     fun recents(limit: Int = RECENT_LIMIT): List<HomeRecentItem> =
-        allNotes.orderedBy(HomeSort.LAST_MODIFIED)
+        notes(HomeSort.LAST_MODIFIED)
             .take(limit)
             .map { HomeRecentItem(note = it, markdown = it.markdownSnippet) }
 
@@ -73,7 +80,7 @@ internal class HomeVaultIndex private constructor(
     }
 
     companion object {
-        val Empty: HomeVaultIndex = HomeVaultIndex(emptyMap(), emptyMap(), emptyMap(), emptyList())
+        val Empty: HomeVaultIndex = HomeVaultIndex(emptyMap(), emptyMap(), emptyMap(), emptyMap(), emptyList())
 
         fun build(folders: List<VaultFolder>, notes: List<HomeNoteItem>): HomeVaultIndex {
             val names = folders.associateTo(mutableMapOf()) { it.path to it.name }
@@ -87,9 +94,12 @@ internal class HomeVaultIndex private constructor(
                     parent = parent.parentFolder()
                 }
             }
+            val ordered = HomeSort.entries.associateWith { notes.orderedBy(it) }
             return HomeVaultIndex(
-                foldersByParent = known.groupBy { it.path.parentFolder() },
-                notesByParent = notes.groupBy { it.id.path.parentFolder() },
+                foldersByParent = known.sortedBy { it.name.lowercase() }
+                    .groupBy({ it.path.parentFolder() }, { HomeFolderItem(it.path, it.name) }),
+                ordered = ordered,
+                notesByParent = ordered.mapValues { (_, sorted) -> sorted.groupBy { it.id.path.parentFolder() } },
                 folderNames = names,
                 allNotes = notes,
             )
@@ -112,12 +122,3 @@ internal fun FolderPath.parentFolder(): FolderPath {
 }
 
 internal const val RECENT_LIMIT = 10
-
-internal enum class FolderMotion { Forward, Backward, Replace }
-
-internal fun folderMotion(from: FolderPath, to: FolderPath): FolderMotion = when {
-    from == to -> FolderMotion.Replace
-    from == FolderPath.Root || to.relativePath.startsWith(from.relativePath + "/") -> FolderMotion.Forward
-    to == FolderPath.Root || from.relativePath.startsWith(to.relativePath + "/") -> FolderMotion.Backward
-    else -> FolderMotion.Replace
-}

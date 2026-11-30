@@ -1,5 +1,6 @@
 package com.example.looma.domain.search
 
+import com.example.looma.data.index.SearchSignature
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -276,6 +277,15 @@ class NoteSearchTest {
         assertEquals(expected, searchNote("Note", emptySet(), text, "needle"))
         assertEquals(expected, searchNote("Note", emptySet(), text.reader().buffered(), "needle"))
         assertTrue(SearchSignature.mayContain(SearchSignature.fromBody(text), "needle"))
+    }
+
+    @Test
+    fun `bom and yaml dot-end frontmatter stay out of string and reader search`() {
+        val text = "\uFEFF---\ntags: hidden-token\n...\nbody only"
+
+        assertNull(searchNote("Note", emptySet(), text, "hidden-token"))
+        assertNull(searchNote("Note", emptySet(), text.reader().buffered(), "hidden-token"))
+        assertEquals("body only", searchNote("Note", emptySet(), text.reader().buffered(), "body")!!.matches.single().text)
     }
 
     private fun SearchMatch.highlightedText(): List<String> = ranges.map { text.substring(it) }

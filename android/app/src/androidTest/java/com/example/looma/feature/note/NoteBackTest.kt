@@ -126,7 +126,7 @@ class NoteBackTest {
         val source = File(root, "Source.md")
         source.writeText("external edit")
         withContext(Dispatchers.Main) {
-            viewModel.editor.edit { replace(0, length, "local draft") }
+            viewModel.editor.replaceRange(0, viewModel.editor.length, "local draft")
             viewModel.retrySave()
         }
         awaitState { it.isConflict && it.conflictCopy != null }
@@ -149,7 +149,7 @@ class NoteBackTest {
     fun backWithPendingTitleOffersRetryAfterWriteFailure() = runBlocking {
         val oversizedDraft = "x".repeat(MAX_MARKDOWN_BYTES.toInt() + 1)
         withContext(Dispatchers.Main) {
-            viewModel.editor.edit { replace(0, length, oversizedDraft) }
+            viewModel.editor.replaceRange(0, viewModel.editor.length, oversizedDraft)
             viewModel.retrySave()
         }
         awaitState { it.saveProblem == NoteSaveProblem.WriteFailed }
@@ -162,8 +162,8 @@ class NoteBackTest {
         assertEquals("source", File(root, "Source.md").readText())
         assertFalse(File(root, "Renamed.md").exists())
         withContext(Dispatchers.Main) {
-            assertEquals(oversizedDraft, viewModel.editor.text.toString())
-            viewModel.editor.edit { replace(0, length, "smaller draft") }
+            assertEquals(oversizedDraft, viewModel.editor.snapshot())
+            viewModel.editor.replaceRange(0, viewModel.editor.length, "smaller draft")
             viewModel.saveThenLeave()
         }
         awaitState { it.leave == NoteLeave.Ready }
@@ -175,11 +175,35 @@ class NoteBackTest {
         withContext(Dispatchers.Main) {
             assertFalse(viewModel.requiresSaveBeforeLeaving(viewModel.uiState.value))
             viewModel.onRouteStarted(noteId, routeVersion = 0)
+            assertFalse(viewModel.requiresSaveBeforeLeaving(viewModel.uiState.value))
+            viewModel.onRouteStarted(noteId, routeVersion = 0)
             assertTrue(viewModel.requiresSaveBeforeLeaving(viewModel.uiState.value))
             viewModel.requestLeave(clearFocus = {}, onAlreadySaved = { error("Refresh is pending") })
         }
         awaitState { it.leave == NoteLeave.Ready }
         Unit
+    }
+
+    @Test
+    fun newlyTypedWikiLinkResolvesLiveBeforeAndAfterAutosave() = runBlocking {
+        val repo = NoteRepository(vaults, RoomNoteIndex(database))
+        repo.listNotes()
+        withContext(Dispatchers.Main) {
+            viewModel.refreshWiki()
+        }
+        val ready = awaitState { it.wiki.linkables.isNotEmpty() }
+        withContext(Dispatchers.Main) {
+            viewModel.editor.replaceRange(0, viewModel.editor.length, "See [[Taken]]")
+        }
+        assertEquals("Taken.md", ready.wiki.resolve("Taken")?.path?.relativePath)
+
+        withContext(Dispatchers.Main) {
+            viewModel.retrySave()
+            viewModel.requestLeave(clearFocus = {})
+        }
+        awaitState { it.leave == NoteLeave.Ready }
+        val targetContext = repo.wikiContext(NoteId(noteId.vaultId, NotePath("Taken.md")))
+        assertTrue(targetContext.backlinks.any { it.id == noteId })
     }
 
     private suspend fun awaitState(predicate: (NoteUiState) -> Boolean): NoteUiState =

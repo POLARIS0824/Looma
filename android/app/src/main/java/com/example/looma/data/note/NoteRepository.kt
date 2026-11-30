@@ -5,9 +5,11 @@ import com.example.looma.data.index.IndexDelta
 import com.example.looma.data.index.IndexedNote
 import com.example.looma.data.index.NoteIndex
 import com.example.looma.data.index.NoteIndexUpdater
+import com.example.looma.data.index.SearchSignature
 import com.example.looma.data.index.fingerprint
 import com.example.looma.data.index.indexedNote
 import com.example.looma.data.index.toIndexedNote
+import com.example.looma.data.sync.SyncNoteAccess
 import com.example.looma.data.vault.VaultRepository
 import com.example.looma.data.vault.VaultWriteCoordinator
 import com.example.looma.domain.markdown.ImageContext
@@ -26,16 +28,12 @@ import com.example.looma.domain.model.Vault
 import com.example.looma.domain.model.VaultFolder
 import com.example.looma.domain.model.VaultId
 import com.example.looma.domain.search.NoteSearchMatch
-import com.example.looma.domain.search.SearchSignature
 import com.example.looma.domain.search.SearchableNote
 import com.example.looma.domain.search.searchNote
 import com.example.looma.domain.wiki.WikiContext
-import com.example.looma.domain.wiki.WikiGraph
-import com.example.looma.domain.wiki.WikiNote
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
-import java.nio.file.attribute.BasicFileAttributes
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.coroutineContext
@@ -43,34 +41,86 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+internal data class NoteIndexChange(
+    val vault: Vault,
+    val upserts: List<NoteListEntry>,
+    val removed: List<NotePath>,
+    val version: Long,
+)
 
 class NoteRepository internal constructor(
     private val vaultRepository: VaultRepository,
     private val index: NoteIndex,
-) {
+    onFilesChanged: suspend (Vault, IndexDelta) -> Unit = { _, _ -> },
+    private val onVaultScanned: suspend (Vault, Boolean) -> Unit = { _, _ -> },
+) : SyncNoteAccess {
     private val parser = MarkdownParser()
-    private val indexUpdater = NoteIndexUpdater(index)
+    private val _noteIndexChanges = MutableSharedFlow<NoteIndexChange>(extraBufferCapacity = 16)
+    internal val noteIndexChanges: SharedFlow<NoteIndexChange> = _noteIndexChanges.asSharedFlow()
+    private val indexUpdater = NoteIndexUpdater(index) { vault, delta ->
+        if (delta.upserts.isNotEmpty() || delta.removed.isNotEmpty()) {
+            _noteIndexChanges.tryEmit(
+                NoteIndexChange(
+                    vault = vault,
+                    upserts = delta.upserts.map { it.toListEntry() },
+                    removed = delta.removed,
+                    version = index.version(vault.id),
+                ),
+            )
+        }
+        onFilesChanged(vault, delta)
+    }
+    private data class SignatureStamp(val inode: Long, val changed: java.nio.file.attribute.FileTime, val size: Long)
+    private data class VerifiedSignature(val stamp: SignatureStamp, val bytes: ByteArray)
+    private val verifiedSignatures = object : LinkedHashMap<File, VerifiedSignature>(128, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<File, VerifiedSignature>?) = size > 4096
+    }
     private val searchDispatcher = Dispatchers.IO.limitedParallelism(SEARCH_IO_PARALLELISM)
     private val stalledRelocations = ConcurrentHashMap<VaultId, StalledRelocation>()
 
-    internal suspend fun listNotes(): NoteListResult {
-        val current = currentVault()
+    private data class RecentScan(val result: NoteListResult, val at: Long)
+    @Volatile private var recentScan: RecentScan? = null
+
+    internal suspend fun evidenceNotes(vault: Vault): NoteListResult {
+        val recent = recentScan
+        if (recent != null && recent.result.vault == vault && recent.result.complete &&
+            System.nanoTime() - recent.at < 5_000_000_000L && recent.result.version == index.version(vault.id)) {
+            return recent.result
+        }
+        return listNotes(vault)
+    }
+
+    internal suspend fun listNotes(expected: Vault? = null, force: Boolean = false): NoteListResult {
+        val current = currentVault(expected?.id)
+        if (expected != null && current.rootPath != expected.rootPath) {
+            throw VaultFileException(VaultFileFailure.NOT_FOUND)
+        }
         val stalled = VaultWriteCoordinator.write(current) {
             recoverPendingRelocations(current, retryStalled = true)
         }
         return read(current.id) { vault, _ ->
-            val scan = indexUpdater.scan(vault)
+            if (vault.rootPath != current.rootPath) throw VaultFileException(VaultFileFailure.NOT_FOUND)
+            val scan = indexUpdater.scan(vault, force)
+            if (expected == null) onVaultScanned(vault, !scan.complete || scan.unreadableCount > 0 || stalled != null)
+            val previous = recentScan?.result
+            val items = if (!force && previous != null && previous.vault == vault &&
+                scan.version != null && previous.version == scan.version) previous.items
+                else scan.notes.map { it.toListEntry() }.sortedByDescending { it.summary.modifiedAt }
             NoteListResult(
                 vault = vault,
-                items = scan.notes
-                    .map { it.toListEntry() }
-                    .sortedByDescending { it.summary.modifiedAt },
+                items = items,
                 folders = scan.folders,
                 unreadableCount = scan.unreadableCount,
                 stalledRelocation = stalled,
-            )
+                complete = scan.complete,
+                version = scan.version,
+            ).also { recentScan = RecentScan(it, System.nanoTime()) }
         }
     }
 
@@ -97,7 +147,7 @@ class NoteRepository internal constructor(
         suspend fun searchCandidate(candidate: SearchableNote): NoteSearchMatch? {
             val signature = signatures[candidate.id.path]
                 ?.takeIf { querySignature?.mayContain(it.bytes) == false }
-            return searchCandidateOnDisk(ops, candidate, keyword, signature?.fingerprint)
+            return searchCandidateOnDisk(ops, candidate, keyword, querySignature, signature?.fingerprint)
         }
 
         val workerCount = minOf(SEARCH_IO_PARALLELISM, distinctCandidates.size)
@@ -125,48 +175,105 @@ class NoteRepository internal constructor(
         ops: VaultFileOps,
         candidate: SearchableNote,
         keyword: String,
+        query: SearchSignature.Query?,
         rejectingFingerprint: FileFingerprint?,
     ): NoteSearchMatch? {
         val context = coroutineContext
         try {
             val file = ops.noteFile(candidate.id.path)
-            val signatureIsCurrent = rejectingFingerprint != null &&
-                Files.readAttributes(file.toPath(), BasicFileAttributes::class.java).let {
-                    it.isRegularFile && it.fingerprint() == rejectingFingerprint
+            if (query != null && rejectingFingerprint != null && file.fingerprint() == rejectingFingerprint) {
+                val stamp = signatureStamp(file)
+                if (stamp != null) {
+                    val known = synchronized(verifiedSignatures) { verifiedSignatures[file] }
+                    if (known?.stamp == stamp) {
+                        if (!query.mayContain(known.bytes)) return metadataMatch(candidate, keyword)
+                    } else {
+                        val text = readMarkdown(file)
+                        val verified = SearchSignature.fromBody(text)
+                        if (stamp == signatureStamp(file)) {
+                            synchronized(verifiedSignatures) { verifiedSignatures[file] = VerifiedSignature(stamp, verified) }
+                        }
+                        val hit = searchNote(candidate.title, candidate.tags, text, keyword)
+                        return hit?.let { NoteSearchMatch(candidate.id, it) }
+                    }
                 }
-            if (!signatureIsCurrent) {
-                return openMarkdownReader(file).use { reader ->
-                    searchNote(
-                        title = candidate.title,
-                        tags = candidate.tags,
-                        reader = reader,
-                        query = keyword,
-                        checkActive = context::ensureActive,
-                    )?.let { NoteSearchMatch(candidate.id, it) }
-                }
+            }
+            return openMarkdownReader(file).use { reader ->
+                searchNote(candidate.title, candidate.tags, reader, keyword, checkActive = context::ensureActive)
+                    ?.let { NoteSearchMatch(candidate.id, it) }
             }
         } catch (_: IOException) {
         }
+        return metadataMatch(candidate, keyword)
+    }
+
+    private fun signatureStamp(file: File): SignatureStamp? = try {
+        val attrs = Files.readAttributes(file.toPath(), "unix:ino,ctime,size")
+        val changed = attrs["ctime"] as java.nio.file.attribute.FileTime
+        // Coarse shared-storage clocks cannot distinguish equal-size edits within a tick.
+        if (changed.to(java.util.concurrent.TimeUnit.NANOSECONDS) % 1_000_000L == 0L) null
+        else SignatureStamp(attrs["ino"] as Long, changed, attrs["size"] as Long)
+    } catch (_: UnsupportedOperationException) {
+        null
+    } catch (_: IllegalArgumentException) {
+        null
+    } catch (_: IOException) {
+        null
+    }
+
+    private fun metadataMatch(candidate: SearchableNote, keyword: String): NoteSearchMatch? {
         val hit = searchNote(candidate.title, candidate.tags, text = "", query = keyword)
         return hit?.let { NoteSearchMatch(candidate.id, it) }
     }
 
+    internal fun lexicalReader(vault: Vault): LexicalReader = LexicalReader(vault)
+
+    internal inner class LexicalReader(vault: Vault) {
+        private val files = VaultFileOps(File(vault.rootPath))
+        private val store = NoteFileStore(vault)
+        suspend fun read(id: NoteId, tests: List<SearchSignature.Query?>, metadataMatch: Boolean): StoredMarkdown? {
+            val file = files.noteFile(id.path)
+            val stamp = signatureStamp(file)
+            val known = synchronized(verifiedSignatures) { verifiedSignatures[file] }
+            if (!metadataMatch && stamp != null && known != null && known.stamp == stamp &&
+                tests.all { it != null && !it.mayContain(known.bytes) }) return null
+            val source = store.readNote(id, requireUtf8 = true)
+            if (stamp != null && known?.stamp != stamp) {
+                val signature = SearchSignature.fromBody(source.content)
+                if (signatureStamp(file) == stamp) synchronized(verifiedSignatures) {
+                    verifiedSignatures[file] = VerifiedSignature(stamp, signature)
+                }
+            }
+            return source
+        }
+    }
+
     suspend fun readNote(id: NoteId): Note = read(id.vaultId) { _, store ->
-        parser.note(store.readNote(id))
+        parser.note(store.readNote(id, requireUtf8 = true))
+    }
+
+    internal suspend fun readSearchSource(id: NoteId, expectedRoot: String, requireUtf8: Boolean = false): StoredMarkdown = read(id.vaultId) { vault, store ->
+        if (vault.rootPath != expectedRoot) throw VaultFileException(VaultFileFailure.NOT_FOUND)
+        store.readNote(id, requireUtf8 = requireUtf8)
     }
 
     suspend fun imageContext(id: NoteId): ImageContext? = read(id.vaultId) { _, store -> store.imageContext(id) }
 
+    internal suspend fun editorDocument(id: NoteId, recover: Boolean = false): StoredMarkdown {
+        return if (recover) write(id.vaultId) { _, store -> store.readNote(id, requireUtf8 = true) }
+        else read(id.vaultId) { _, store -> store.readNote(id, requireUtf8 = true) }
+    }
+
     suspend fun openNote(id: NoteId): Note = write(id.vaultId) { _, store ->
-        parser.note(store.readNote(id))
+        parser.note(store.readNote(id, requireUtf8 = true))
     }
 
     suspend fun reloadNote(id: NoteId): Note = write(id.vaultId) { _, store ->
-        parser.note(store.readNote(id))
+        parser.note(store.readNote(id, requireUtf8 = true))
     }
 
     suspend fun wikiContext(id: NoteId): WikiContext = read(id.vaultId) { _, _ ->
-        withContext(Dispatchers.Default) { wikiGraphOf(index.load(id.vaultId)).context(id) }
+        withContext(Dispatchers.Default) { index.wikiContext(id) }
     }
 
     suspend fun createNote(
@@ -184,6 +291,17 @@ class NoteRepository internal constructor(
         record(vault, fileStore.saveNote(id, content, mode))
     }
 
+    internal suspend fun createWithContent(
+        expected: Vault,
+        title: String,
+        content: String,
+        folder: FolderPath = FolderPath.Root,
+    ): Note =
+        write(expected.id) { vault, store ->
+            if (vault.rootPath != expected.rootPath) throw VaultFileException(VaultFileFailure.NOT_FOUND)
+            record(vault, store.createWithContent(title, content, folder))
+        }
+
     internal suspend fun saveConflictCopy(
         id: NoteId,
         content: String,
@@ -191,7 +309,7 @@ class NoteRepository internal constructor(
     ): ConflictCopy = write(id.vaultId) { vault, fileStore ->
         val stored = fileStore.writeConflictCopy(id, content, previous)
         val copy = ConflictCopy(stored.id, stored.revision)
-        if (copy != previous) record(vault, stored)
+        if (copy != previous && stored.file.length() <= MAX_MARKDOWN_BYTES) record(vault, stored)
         copy
     }
 
@@ -207,10 +325,11 @@ class NoteRepository internal constructor(
     suspend fun moveNote(id: NoteId, target: FolderPath): RenameOutcome =
         relocate(id) { it.moveNote(id, target) }
 
-    internal suspend fun relocateNote(id: NoteId, target: FolderPath): NoteId = write(id.vaultId) { vault, _ ->
-        val result = runRelocation(vault) { it.moveNote(id, target) }
-        NoteId(vault.id, result.path)
-    }
+    internal suspend fun relocateNotes(ids: List<NoteId>, target: FolderPath): Map<NoteId, NotePath> =
+        write(ids.first().vaultId) { vault, _ -> runRelocation(vault) { it.moveNotes(ids, target) }.path }
+
+    internal suspend fun restoreLocations(originals: Map<NoteId, NotePath>): Int =
+        write(originals.keys.first().vaultId) { vault, _ -> runRelocation(vault) { it.restoreLocations(originals) }.path }
 
     internal suspend fun moveNoteToOriginalPath(id: NoteId, originalPath: NotePath): Unit = write(id.vaultId) { vault, _ ->
         runRelocation(vault) { it.moveNoteToOriginalPath(id, originalPath) }
@@ -231,8 +350,10 @@ class NoteRepository internal constructor(
 
     suspend fun listTrashedNotes(): List<TrashedNote> = read { _, store -> store.listTrashedNotes() }
 
-    suspend fun restoreNote(trashId: String): Note = write { vault, store ->
-        record(vault, store.restoreNote(trashId))
+    suspend fun restoreNote(trashId: String): NoteId = write { vault, store ->
+        val id = store.restoreNote(trashId)
+        reindex(vault, RelocationChanges(changedNotes = listOf(id.path)))
+        id
     }
 
     suspend fun deleteTrashedNote(trashId: String) = write { _, store -> store.deleteTrashedNote(trashId) }
@@ -240,9 +361,7 @@ class NoteRepository internal constructor(
     suspend fun restoreTrashedNotes(trashIds: List<String>, vaultId: VaultId? = null): TrashBulkOutcome =
         write(vaultId) { vault, store ->
             val (restored, outcome) = store.restoreNotes(trashIds)
-            for (stored in restored) {
-                record(vault, stored)
-            }
+            reindex(vault, RelocationChanges(changedNotes = restored.map { it.path }))
             outcome
         }
 
@@ -278,9 +397,13 @@ class NoteRepository internal constructor(
         folder(vault, runRelocation(vault) { it.moveFolder(path, destination) }.path)
     }
 
-    internal suspend fun deleteFolderWithOutcome(path: FolderPath, vaultId: VaultId): FolderDeleteOutcome =
+    internal suspend fun folderNotePaths(path: FolderPath, vaultId: VaultId) = read(vaultId) { vault, _ ->
+        VaultFileOps(File(vault.rootPath)).folderNotePaths(path)
+    }
+
+    internal suspend fun deleteFolderWithOutcome(path: FolderPath, vaultId: VaultId, expected: List<NotePath>): FolderDeleteOutcome =
         write(vaultId) { vault, _ ->
-            val result = VaultFileOps(File(vault.rootPath)).deleteFolderWithOutcome(path)
+            val result = VaultFileOps(File(vault.rootPath)).deleteFolderWithOutcome(path, expected)
             reindex(vault, RelocationChanges(removedNotes = result.records.map { it.originalPath }))
             FolderDeleteOutcome(result.records.map { it.trashId }, result.failed, result.directoryRemoved)
         }
@@ -297,6 +420,22 @@ class NoteRepository internal constructor(
         }
     }
 
+    override suspend fun prepareForSync(vault: Vault): StalledRelocation? =
+        VaultWriteCoordinator.write(vault) {
+            recoverPendingRelocations(vault, retryStalled = true)
+        }
+
+    override suspend fun applyExternalNoteChanges(
+        vault: Vault,
+        changedNotes: List<NotePath>,
+        removedNotes: List<NotePath>,
+    ) {
+        if (changedNotes.isEmpty() && removedNotes.isEmpty()) return
+        VaultWriteCoordinator.write(vault) {
+            reindex(vault, RelocationChanges(changedNotes = changedNotes, removedNotes = removedNotes))
+        }
+    }
+
     private suspend fun relocate(id: NoteId, operation: (VaultRelocation) -> RelocationResult<NotePath>): RenameOutcome =
         write(id.vaultId) { vault, store ->
             val result = runRelocation(vault, operation)
@@ -309,8 +448,9 @@ class NoteRepository internal constructor(
         operation: (VaultRelocation) -> RelocationResult<P>,
     ): RelocationResult<P> {
         recoverPendingRelocations(vault, retryStalled = true)?.let { throw RelocationStalledException(it) }
+        val indexed = index.load(vault.id).associateBy { it.id.path.relativePath }
         val result = try {
-            operation(VaultRelocation(vault))
+            operation(VaultRelocation(vault, indexedNotes = indexed))
         } catch (error: RelocationStalledException) {
             stalledRelocations[vault.id] = error.stalled
             throw error
@@ -370,7 +510,7 @@ class NoteRepository internal constructor(
                 val before = file.fingerprint()
                 val text = readMarkdown(file)
                 if (before != file.fingerprint()) continue
-                val metadata = parser.parseForIndex(text, file.nameWithoutExtension)
+                val metadata = parser.parseForIndex(text, file.nameWithoutExtension, path)
                 indexedNote(vault.id, ops.rootDir, file, text, metadata, before) to SearchSignature.fromBody(text)
             } catch (error: CancellationException) {
                 throw error
@@ -390,11 +530,6 @@ class NoteRepository internal constructor(
         vaultId = vault.id,
         path = path,
         name = path.relativePath.substringAfterLast('/'),
-    )
-
-    private fun wikiGraphOf(indexed: List<IndexedNote>): WikiGraph = WikiGraph(
-        notes = indexed.map { note -> WikiNote(note.id, note.title) },
-        linksByNote = indexed.associate { note -> note.id to note.links.map { link -> link.target } },
     )
 
     private fun IndexedNote.toListEntry(): NoteListEntry = NoteListEntry(

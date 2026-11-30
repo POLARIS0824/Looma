@@ -4,7 +4,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -15,12 +15,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import com.example.looma.domain.markdown.PreparedMarkdown
 import com.example.looma.domain.wiki.WikiContext
+import com.example.looma.ui.components.pageMargin
 import com.example.looma.ui.theme.LoomaTokens
-import com.mikepenz.markdown.compose.LocalMarkdownInlineContent
 import com.mikepenz.markdown.compose.Markdown
-import com.mikepenz.markdown.compose.MarkdownElement
-import com.mikepenz.markdown.model.markdownInlineContent
 
 @Composable
 internal fun MarkdownBody(
@@ -30,29 +29,59 @@ internal fun MarkdownBody(
     wiki: WikiContext? = null,
     onWikiLinkClick: (target: String) -> Unit = {},
     scrollState: LazyListState = rememberLazyListState(),
+    contentPadding: PaddingValues = PaddingValues(horizontal = pageMargin(), vertical = 8.dp),
     header: (@Composable () -> Unit)? = null,
     footer: (@Composable () -> Unit)? = null,
 ) {
     val currentLinkClick = rememberUpdatedState(onWikiLinkClick)
+    val currentCheckboxToggle = rememberUpdatedState(onCheckboxToggle)
+    val hasCheckboxToggle = onCheckboxToggle != null
+    val layout = MarkdownLayoutPresets.forDensity(MarkdownDensity.Comfortable)
     val theme = loomaMarkdownTheme(
         base = LoomaTokens.type.noteBody,
+        density = MarkdownDensity.Comfortable,
     )
-    val accent = LoomaTokens.colors.accent
-    val muted = LoomaTokens.colors.muted
+    val accent = MaterialTheme.colorScheme.primary
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val checkedText = MaterialTheme.colorScheme.onSurfaceVariant
     val math = rememberMathRenderState(
         spans = preview.mathSpans,
         fontSize = LoomaTokens.type.noteBody.fontSize,
-        color = LoomaTokens.colors.title,
+        color = MaterialTheme.colorScheme.onSurface,
     )
     val annotator = remember(math) { mathAnnotator(math) }
     val bodyStart = preview.index.bodyStart
-    val components = remember(theme, bodyStart, wiki, accent, muted, math, onCheckboxToggle, checkedText) {
+    val components = remember(
+        layout,
+        theme.colors.codeBackground,
+        theme.colors.inlineCodeBackground,
+        theme.colors.dividerColor,
+        theme.colors.tableBackground,
+        theme.codeShape,
+        theme.codeBorder,
+        theme.tableShape,
+        theme.tableHeader,
+        theme.blockQuoteContainer,
+        theme.blockQuoteShape,
+        theme.blockQuoteBar,
+        theme.listMarkerColor,
+        bodyStart,
+        wiki,
+        accent,
+        muted,
+        math,
+        hasCheckboxToggle,
+        checkedText,
+    ) {
         loomaMarkdownComponents(
+            layout = layout,
             theme = theme,
-            compact = false,
             bodyStart = bodyStart,
-            onCheckboxToggle = onCheckboxToggle,
+            onCheckboxToggle = if (hasCheckboxToggle) { pos, checked ->
+                currentCheckboxToggle.value?.invoke(pos, checked)
+            } else {
+                null
+            },
             wiki = wiki,
             onWikiLinkClick = { target -> currentLinkClick.value(target) },
             resolvedLink = SpanStyle(color = accent, textDecoration = TextDecoration.Underline),
@@ -62,38 +91,42 @@ internal fun MarkdownBody(
         )
     }
 
-    Markdown(
-        state = preview.state,
-        imageTransformer = InlineMarkdownImageTransformer,
-        annotator = annotator,
-        colors = theme.colors,
-        typography = theme.typography,
-        padding = theme.padding,
-        extendedSpans = theme.extendedSpans,
-        components = components,
-        modifier = modifier.fillMaxWidth(),
-        success = { state, activeComponents, bodyModifier ->
-            LazyColumn(
-                modifier = bodyModifier,
-                state = scrollState,
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
-            ) {
-                if (header != null) item(key = "header", contentType = "header") { header() }
-                items(state.node.children, key = { it.startOffset }, contentType = { it.type }) { node ->
-                    val range = node.startOffset until node.endOffset
-                    if (math.hasInlineMath(range)) {
-                        val inline = rememberMathInlineContent(math, math.fontSize, range)
-                        CompositionLocalProvider(
-                            LocalMarkdownInlineContent provides markdownInlineContent(inline),
-                        ) {
-                            MarkdownElement(node, activeComponents, state.content)
-                        }
-                    } else {
-                        MarkdownElement(node, activeComponents, state.content)
-                    }
+    CompositionLocalProvider(LocalMarkdownLayoutSpec provides layout) {
+        Markdown(
+            state = preview.state,
+            imageTransformer = InlineMarkdownImageTransformer,
+            annotator = annotator,
+            colors = theme.colors,
+            typography = theme.typography,
+            padding = zeroMarkdownPadding(),
+            extendedSpans = theme.extendedSpans,
+            components = components,
+            modifier = modifier.fillMaxWidth(),
+            success = { state, activeComponents, bodyModifier ->
+                val plannedBlocks = remember(state.node, layout) {
+                    planDocumentBlocks(state.node.children, layout, showImages = true)
                 }
-                if (footer != null) item(key = "footer", contentType = "footer") { footer() }
-            }
-        },
-    )
+                LazyColumn(
+                    modifier = bodyModifier,
+                    state = scrollState,
+                    contentPadding = contentPadding,
+                ) {
+                    if (header != null) item(key = "header", contentType = "header") { header() }
+                    itemsIndexed(
+                        items = plannedBlocks,
+                        key = { _, block -> block.node.startOffset },
+                        contentType = { _, block -> block.node.type },
+                    ) { _, planned ->
+                        RenderPlannedMarkdownBlock(
+                            planned = planned,
+                            components = activeComponents,
+                            content = state.content,
+                            math = math,
+                        )
+                    }
+                    if (footer != null) item(key = "footer", contentType = "footer") { footer() }
+                }
+            },
+        )
+    }
 }

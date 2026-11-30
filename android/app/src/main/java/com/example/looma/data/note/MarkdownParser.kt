@@ -1,6 +1,9 @@
 package com.example.looma.data.note
 
 import com.example.looma.domain.markdown.MarkdownIndex
+import com.example.looma.domain.markdown.forEachLineRange
+import com.example.looma.domain.model.NotePath
+import com.example.looma.domain.wiki.LocalNoteLink
 
 data class MarkdownChecklistItem(
     val text: String,
@@ -19,38 +22,48 @@ data class MarkdownMetadata(
     val checklist: List<MarkdownChecklistItem>,
     val links: List<MarkdownLink>,
     val firstImageReference: String?,
+    val imageReferences: List<String> = emptyList(),
 )
 
-internal val TAG_PATTERN = Regex("""(?<![\p{L}\p{N}])#([\p{L}\p{N}_/-]+)""")
-
 internal class MarkdownParser {
-    fun title(text: String, fallbackTitle: String): String = extractTitle(bodyLines(text), fallbackTitle)
+    fun title(
+        text: String,
+        fallbackTitle: String,
+        ast: com.example.looma.domain.markdown.MarkdownAstMetadata = MarkdownIndex.extractMetadata(text),
+    ): String {
+        val visibleLines = nonCodeLines(text.substring(ast.bodyStart), ast.blockCodeRanges)
+        return extractTitle(visibleLines.asSequence(), fallbackTitle)
+    }
 
-    fun tags(text: String): Set<String> = TAG_PATTERN.findAll(text).map { it.groupValues[1] }.toSet()
+    fun tags(text: String): Set<String> = MarkdownIndex.extractMetadata(text).tags
 
-    fun parseForIndex(text: String, fallbackTitle: String): MarkdownMetadata {
-        val links = MarkdownIndex.index(text, fallbackTitle).links
-            .map { MarkdownLink(target = it.target, embedded = it.embedded) }
-        val firstImageReference = MARKDOWN_IMAGE.find(text)?.groupValues?.get(1)
-            ?: WIKI_IMAGE.find(text)?.groupValues?.get(1)
+    fun parseForIndex(text: String, fallbackTitle: String, path: NotePath? = null): MarkdownMetadata {
+        val ast = MarkdownIndex.extractMetadata(text, forIndex = true)
+        val visibleLines = nonCodeLines(text.substring(ast.bodyStart), ast.blockCodeRanges)
+        val links = ast.indexedLinks.map { MarkdownLink(it.target, it.embedded) } +
+            ast.inlineDestinations.mapNotNull { link ->
+                path?.let { LocalNoteLink.resolve(it, link.target) }
+                    ?.let { MarkdownLink(it.relativePath, false) }
+            }
         return MarkdownMetadata(
-            title = extractTitle(bodyLines(text), fallbackTitle),
+            title = extractTitle(visibleLines.asSequence(), fallbackTitle),
             excerpt = "",
-            tags = tags(text),
+            tags = ast.tags,
             checklist = emptyList(),
             links = links,
-            firstImageReference = firstImageReference,
+            firstImageReference = ast.imageReferences.firstOrNull(),
+            imageReferences = ast.imageReferences,
         )
     }
 
     fun parse(text: String, fallbackTitle: String): MarkdownMetadata {
-        val body = bodyLines(text).toList()
-        val excerpt = body.asSequence()
+        val ast = MarkdownIndex.extractMetadata(text)
+        val visibleLines = nonCodeLines(text.substring(ast.bodyStart), ast.blockCodeRanges)
+        val excerpt = visibleLines.asSequence()
             .filterNot { it.matches(HEADING) || it.matches(CHECKLIST) }
             .filterNot {
-                it.trim().startsWith("```") ||
-                        it.trim().startsWith("![[") ||
-                        it.trim().startsWith("![")
+                it.trim().startsWith("![[") ||
+                    it.trim().startsWith("![")
             }
             .map { stripInlineMarkdown(it.trim().replace(LIST_MARKER, "")) }
             .filter { it.isNotBlank() }
@@ -58,26 +71,30 @@ internal class MarkdownParser {
             .joinToString("\n")
             .take(360)
 
-        val checklist = body.mapNotNull { line ->
-            val match = CHECKLIST.matchEntire(line) ?: return@mapNotNull null
-            MarkdownChecklistItem(
-                text = match.groupValues[2],
-                checked = match.groupValues[1].equals("x", ignoreCase = true),
-            )
+        val doc = MarkdownIndex.index(text, fallbackTitle)
+        val checklist = doc.checkboxes.mapNotNull { box ->
+            val taskStart = box.range.last + 1
+            if (taskStart >= text.length) return@mapNotNull null
+            var taskEnd = taskStart
+            while (taskEnd < text.length && text[taskEnd] != '\n' && text[taskEnd] != '\r') {
+                taskEnd++
+            }
+            val itemText = text.substring(taskStart, taskEnd).trim()
+            if (itemText.isEmpty()) return@mapNotNull null
+            MarkdownChecklistItem(text = itemText, checked = box.checked)
         }
 
-        val links = MarkdownIndex.index(text, fallbackTitle).links
+        val links = doc.links
             .map { MarkdownLink(target = it.target, embedded = it.embedded) }
-        val firstImageReference = MARKDOWN_IMAGE.find(text)?.groupValues?.get(1)
-            ?: WIKI_IMAGE.find(text)?.groupValues?.get(1)
 
         return MarkdownMetadata(
-            title = extractTitle(body.asSequence(), fallbackTitle),
+            title = extractTitle(visibleLines.asSequence(), fallbackTitle),
             excerpt = excerpt,
-            tags = tags(text),
+            tags = ast.tags,
             checklist = checklist,
             links = links,
-            firstImageReference = firstImageReference,
+            firstImageReference = ast.imageReferences.firstOrNull(),
+            imageReferences = ast.imageReferences,
         )
     }
 
@@ -89,11 +106,24 @@ internal class MarkdownParser {
         .replace(EMPHASIS, "")
         .replace(CODE_SPAN, "$1")
 
-    private fun bodyLines(text: String): Sequence<String> {
-        val lines = text.lineSequence()
-        if (lines.firstOrNull()?.trim() != "---") return lines
-        val end = lines.drop(1).indexOfFirst { it.trim() == "---" }
-        return if (end >= 0) lines.drop(end + 2) else lines
+    private fun nonCodeLines(body: String, blockCodeRanges: List<IntRange>): List<String> {
+        val lines = mutableListOf<String>()
+        var rangeIndex = 0
+        forEachLineRange(body, 0) { start, end, _ ->
+            while (rangeIndex < blockCodeRanges.size && blockCodeRanges[rangeIndex].last < start) {
+                rangeIndex++
+            }
+            val lineEnd = if (end > start) end - 1 else start
+            val insideCode = rangeIndex < blockCodeRanges.size &&
+                blockCodeRanges[rangeIndex].let { range ->
+                    if (start == end) start in range else range.first <= lineEnd && range.last >= start
+                }
+            if (!insideCode) {
+                lines += body.substring(start, end)
+            }
+            true
+        }
+        return lines
     }
 
     private fun extractTitle(lines: Sequence<String>, fallback: String): String =

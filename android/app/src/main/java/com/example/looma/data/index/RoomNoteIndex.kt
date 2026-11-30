@@ -5,11 +5,14 @@ import com.example.looma.data.note.MarkdownLink
 import com.example.looma.domain.model.NoteId
 import com.example.looma.domain.model.NotePath
 import com.example.looma.domain.model.VaultId
-import com.example.looma.domain.search.SearchSignature
+import com.example.looma.domain.wiki.WikiContext
 import java.time.Instant
 import kotlinx.coroutines.sync.withLock
 
-internal class RoomNoteIndex(private val database: NoteIndexDatabase) : NoteIndex {
+internal class RoomNoteIndex(
+    private val database: NoteIndexDatabase,
+    private val beforeCommit: (IndexDelta) -> Unit = {},
+) : NoteIndex {
 
     private val dao = database.noteIndexDao()
     private var searchSnapshot: SearchSnapshot? = null
@@ -41,23 +44,33 @@ internal class RoomNoteIndex(private val database: NoteIndexDatabase) : NoteInde
         }
     }
 
+    override suspend fun wikiContext(id: NoteId): WikiContext {
+        val snapshot = database.indexWriteMutex.withLock {
+            val cached = database.wikiSnapshot
+            if (cached?.vaultId == id.vaultId) return@withLock cached
+            WikiIndexSnapshot(id.vaultId, load(id.vaultId)).also { database.wikiSnapshot = it }
+        }
+        return snapshot.context(id)
+    }
+
     override suspend fun searchSignatures(vaultId: VaultId): Map<NotePath, IndexedSearchSignature> =
         database.indexWriteMutex.withLock {
             val version = currentVersion(vaultId)
             val cached = searchSnapshot
             if (cached?.vaultId == vaultId && cached.version == version) return@withLock cached.signatures
-            val signatures = dao.signatures(vaultId.value, SearchSignature.STORED_BYTE_SIZE).associate { row ->
-                NotePath(row.path) to IndexedSearchSignature(
-                    fingerprint = FileFingerprint(row.sizeBytes, row.modifiedAt),
-                    bytes = row.signature,
-                )
-            }
+            val signatures = dao.signatures(vaultId.value, SearchSignature.STORED_BYTE_SIZE, SIGNATURE_VERSION_BLOB)
+                .associate { row ->
+                    NotePath(row.path) to IndexedSearchSignature(
+                        fingerprint = FileFingerprint(row.sizeBytes, row.modifiedAt),
+                        bytes = row.signature,
+                    )
+                }
             searchSnapshot = SearchSnapshot(vaultId, version, signatures)
             signatures
         }
 
     override suspend fun pathsNeedingSearchSignature(vaultId: VaultId): Set<NotePath> =
-        dao.pathsNeedingSearchSignature(vaultId.value, SearchSignature.STORED_BYTE_SIZE)
+        dao.pathsNeedingSearchSignature(vaultId.value, SearchSignature.STORED_BYTE_SIZE, SIGNATURE_VERSION_BLOB)
             .mapTo(HashSet()) { NotePath(it) }
 
     override suspend fun version(vaultId: VaultId): Long =
@@ -75,9 +88,14 @@ internal class RoomNoteIndex(private val database: NoteIndexDatabase) : NoteInde
             val version = currentVersion(delta.vaultId)
             if (expectedVersion != null && version != expectedVersion) return@withLock false
             if (delta.upserts.isNotEmpty() || delta.removed.isNotEmpty()) {
+                beforeCommit(delta)
+                write(delta)
                 database.indexVersions[delta.vaultId] = version + 1
                 if (searchSnapshot?.vaultId == delta.vaultId) searchSnapshot = null
-                write(delta)
+                val wiki = database.wikiSnapshot
+                if (wiki?.vaultId == delta.vaultId && wiki.changesWith(delta)) {
+                    database.wikiSnapshot = null
+                }
             }
             true
         }
@@ -143,5 +161,6 @@ internal class RoomNoteIndex(private val database: NoteIndexDatabase) : NoteInde
 
     private companion object {
         const val MAX_SQL_PATHS = 500
+        val SIGNATURE_VERSION_BLOB = byteArrayOf(SearchSignature.FORMAT_VERSION)
     }
 }

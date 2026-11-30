@@ -1,11 +1,11 @@
 ---
 name: verify
-description: Drive the real Looma Android app on an isolated emulator, verify user journeys, and retain UI and Markdown-file evidence. Use after Android changes or when checking vault setup, editing, search, trash, or settings. Android only.
+description: Drive the real Looma Android app on an isolated emulator, verify user journeys, and retain UI and Markdown-file evidence. Use after Android changes or when checking vault setup, editing, search, trash, Ask, models, or settings. Android only.
 ---
 
 # Verify Looma Android
 
-Read `android/AGENTS.md` and [the feature index](features/README.md). Run commands from `android/`. This skill owns only this directory; do not modify product code to make verification pass. The app is `com.example.looma`, launcher `.MainActivity`, built by Gradle with JDK 25, SDK platform 37 and minSdk 26. It is local-first: no service, credentials, network account or migration command is required. Room creates its index after a vault is connected; Markdown files remain the content source.
+Read `android/AGENTS.md` and [the feature index](features/README.md). Run commands from `android/`. This skill owns only this directory; do not modify product code to make verification pass. The app is `io.github.polaris0824.looma`, launcher `.MainActivity`, built by Gradle with JDK 25, SDK platform 37 and minSdk 26. It is local-first: no service, credentials, network account or migration command is required. Room creates its index after a vault is connected; Markdown files remain the content source.
 
 ## Launch
 
@@ -27,6 +27,16 @@ v launch --avd looma36 --port 5580
 
 On Linux/macOS use `./gradlew` for the build; the helper locates the SDK's platform-specific executables. Those hosts were not exercised during creation.
 
+`looma36` has 2 GB of RAM, which is too little for the on-device Gemma models (the guest stops responding while loading one). For local-model or Firebase journeys use the `Pixel_10` AVD (API 37 Play Store image, 4 GB) with `v launch --avd Pixel_10 --port 5580 --gpu host`. Without `--gpu host` that headless image falls back to the lavapipe renderer and the emulator exits shortly after Looma starts. `Pixel_10` has no `com.google.android.aicore` package, so Gemini Nano (`Auto`, `On device`) stays unavailable there too.
+
+Firebase cloud answers need this install's App Check debug token registered. After launch, read the UUID from the `DebugAppCheckProvider` lines in `adb logcat -d`, then run `firebase appcheck:debugtokens:create <uuid> --app <mobilesdk_app_id from app/google-services.json> --project <project_id> --display-name <run> --no-save-local`. Every launch reinstalls the app, so each run needs a new token. After cleanup, delete the run's tokens with `firebase appcheck:debugtokens:delete <id> --app <appId> --project <project_id> --force`, and leave tokens you did not create.
+
+### Remote physical device (Device Streaming)
+
+The Android CLI (`android`, signed in with `android auth login`) reserves real devices in Google data centers. Run `android device remote projects`, then `android device remote models --project=<id>` (for example `frankel/36` for Pixel 10), then `android device remote create <codename>/<api> --project=<id>`. On Windows, the `--connect` background process dies when it is started from an agent shell. Start `android device remote connect <reservation> --project=<id>` with `Start-Process -WindowStyle Hidden` instead, and wait for `localhost:<port>  device` in `adb devices`. Then `v attach --serial localhost:<port>` replaces `v launch`: it writes the ownership marker, reinstalls the APK, creates the run vault and opens the gate. The vault, drive and doctor recipes are the same as on an emulator, except that DocumentsUI uses sentence case (`Use this folder`, `Allow`). `v cleanup` uninstalls Looma and removes the run's files and marker, but leaves the reservation. Release it with `android device remote disconnect <reservation>` and `android device remote remove <reservation>`, and confirm that `android device remote list` is empty. Reservations last 15 minutes. `extend` fails with `RESOURCE_EXHAUSTED` once the monthly free quota is used up.
+
+The streamed Pixel 10 (API 36) ships a stub AICore (`versionName=0.stub…`, `AiCoreService` not found, `601-BINDING_FAILURE`) and has no Google account, so Gemini Nano stays unavailable there as well. Use it for real-hardware Cloud and local LiteRT checks.
+
 `launch` starts one headless emulator with `-read-only -no-snapshot`, records its PID/serial and a guest ownership marker, removes any old Looma installation **only inside that disposable overlay**, installs the built APK, creates an empty `/sdcard/Documents/<run-name>` vault directory, and opens the real launcher. It waits for boot, the visible `Choose a Looma vault` screen, and doctor success. No app preferences, DB rows, vault paths, permission grants or note contents are injected. Connect the empty directory using the UI recipe in [vault.md](features/vault.md). Ready for feature drives means the connected Home has `Create new` and the empty-vault message; a booted emulator alone is insufficient.
 
 Keep this one instance alive and drive it serially. Do not share it with another agent or target a physical device. The helper refuses occupied emulator ports and reused run directories. Separate runs may use distinct even ports, run directories and read-only overlays; there must be only one UI driver per serial. Never point a recipe at a personal vault. A failed launch attempts cleanup automatically; inspect `session.json` and `emulator.log` if cleanup reports failure.
@@ -39,19 +49,20 @@ v doctor
 
 This observer checks guest ownership, completed boot, a running Looma process, the installed APK's SHA-256 against the APK launched by this run, the resumed app activity and a nonempty UI hierarchy. It records `doctor.json` and `doctor.xml`. It does not grant permissions or change app data. UI observation writes a temporary hierarchy file in the guest and artifacts on the host.
 
-During an expected system permission/folder-picker transition use `v doctor --system`; it additionally accepts Android Settings, DocumentsUI and PermissionController. This option is not permission to dismiss an unexpected system screen blindly. Doctor cannot establish that a particular feature is usable: also inspect `v ui` and assert the expected screen.
+During an expected system permission/folder-picker/photo-picker transition use `v doctor --system`; it additionally accepts Android Settings, DocumentsUI, PermissionController and the Photo Picker (`com.android.providers.media.module`). This option is not permission to dismiss an unexpected system screen blindly. Doctor cannot establish that a particular feature is usable: also inspect `v ui` and assert the expected screen.
 
 Run doctor before the first drive, after relaunch, and after any failure/surprising transition. If doctor passes but the UI is wedged, capture evidence, reset to a known screen with Back or `v relaunch`, then doctor again. If the app cannot resume safely, `v cleanup` and start a new run. Never keep clicking after a failed assertion. Fix harness drift under this directory, clean failed-iteration residue, and re-drive the affected journey before claiming the fix works.
 
 ## Drive
 
-The standard-library ADB helper resolves **current** accessibility text, description, resource ID or widget class from UIAutomator before tapping. It does not cache coordinates. Compose lacks test tags here. The note editor is a single `android.widget.EditText` holding the whole Markdown file. Always inspect the hierarchy before using positional indices or ambiguous text.
+The standard-library ADB helper resolves **current** accessibility text, description, resource ID or widget class from UIAutomator before tapping. It does not cache coordinates. Compose lacks test tags here. In Edit mode there is **one** `android.widget.EditText` node (the file name, whether `Show inline title` is on or off). The Markdown body uses `io.github.rosemoe.sora.widget.CodeEditor` (`LoomaCodeEditor`): when empty it shows a `Start writing Markdown…` `TextView` overlay, and when non-empty it exposes `io.github.rosemoe.sora.widget.CodeEditor`. On `New note`, the file name takes focus (selected) a moment after the editor appears. Tap it first with `v tap --class android.widget.EditText`, then `v key KEYCODE_ENTER` (Done) keeps it and moves focus to `LoomaCodeEditor`; an Enter sent before focus lands lets the next `v text` overwrite the title. Always inspect the hierarchy before using positional indices or ambiguous text.
 
 ```nu
 v ui
 v tap --desc 'Create new'
 v tap --text 'New note'
 v tap --class android.widget.EditText
+v key KEYCODE_ENTER
 v text '# Verification note'
 v key KEYCODE_ENTER
 v text 'Persistence marker #verify'
@@ -75,7 +86,7 @@ Use `v assert --text 'exact text'`, `--desc`, `--id` or `--class`; `--absent` as
 
 Read the matching feature recipe. Do not treat this short example as coverage of the entire map. Launch creates **no sample notes**: recipes requiring notes, backlinks, trash or attachments must create the stated fixtures through user paths. `v fixture` covers only what lies outside Looma (a gallery photo, another editor's write). A missing prerequisite is a failed/unreached journey, not a pass through an easier entry point.
 
-On Windows PowerShell 5 instead of Nushell, wrap the helper the same way (`function v { python .agents/skills/verify/scripts/control.py --run $run @args; if ($LASTEXITCODE) { throw "v $args failed" } }`). Set `[Console]::OutputEncoding` and `$env:PYTHONIOENCODING` to UTF-8 before reading `v ui`. Escape embedded double quotes as `\"`, because PowerShell 5 strips them when it calls a native program.
+On Windows PowerShell 5 instead of Nushell, wrap the helper the same way (`function v { python .agents/skills/verify/scripts/control.py --run $run @args; if ($LASTEXITCODE) { throw "v $args failed" } }`). Set `[Console]::OutputEncoding` and `$env:PYTHONIOENCODING` to UTF-8 before reading `v ui`. Quote `--at '0.4,0.75'` so PowerShell does not split the comma as an array, and escape embedded double quotes as `\"`, because PowerShell 5 strips them when it calls a native program.
 
 ## Evidence
 

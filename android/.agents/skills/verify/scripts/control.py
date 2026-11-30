@@ -14,8 +14,8 @@ import time
 import xml.etree.ElementTree as ET
 
 ANDROID = Path(__file__).resolve().parents[4]
-APP = "com.example.looma"
-COMPONENT = APP + "/.MainActivity"
+APP = "io.github.polaris0824.looma"
+COMPONENT = APP + "/com.example.looma.MainActivity"
 MARKER = "/data/local/tmp/looma-verify-owner"
 
 def sdk_path():
@@ -64,7 +64,7 @@ class Control:
         if self.device("shell", "cat", MARKER) != self.state["owner"]:
             raise RuntimeError("Device ownership marker changed; refuse to drive or stop it")
 
-    def launch(self, avd, port):
+    def launch(self, avd, port, gpu=None):
         if self.state:
             raise RuntimeError("Run directory already has a session; use a new run name")
         if port < 5554 or port > 5682 or port % 2:
@@ -88,7 +88,7 @@ class Control:
             with (self.root / "emulator.log").open("wb") as log:
                 proc = subprocess.Popen(
                     [str(emulator), "-avd", avd, "-port", str(port), "-read-only",
-                     "-no-snapshot", "-no-window", "-no-audio", "-no-boot-anim"],
+                     "-no-snapshot", "-no-window", "-no-audio", "-no-boot-anim"] + (["-gpu", gpu] if gpu else []),
                     stdout=log, stderr=subprocess.STDOUT,
                     creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
             self.state["pid"] = proc.pid
@@ -127,16 +127,74 @@ class Control:
             self.cleanup()
             raise
 
+    def attach(self, serial):
+        if self.state:
+            raise RuntimeError("Run directory already has a session; use a new run name")
+        if not re.fullmatch(r"localhost:\d+", serial):
+            raise RuntimeError("attach only accepts a Device Streaming serial such as localhost:50936")
+        listed = self.command([self.adb, "devices"])
+        if not re.search(rf"^{re.escape(serial)}[ \t]+device\r?$", listed, re.M):
+            raise RuntimeError(f"{serial} is not an online adb device; connect the reservation first")
+        apk = ANDROID / "app/build/outputs/apk/debug/app-debug.apk"
+        if not apk.is_file():
+            raise RuntimeError("Build first: ./gradlew.bat assembleDebug --console=plain")
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", self.root.name):
+            raise RuntimeError("Run name must contain only ASCII letters, digits, _ or -")
+        self.state = {"serial": serial, "kind": "remote", "owner": self.root.name,
+                      "vault": "/sdcard/Documents/" + self.root.name,
+                      "apk_sha256": hashlib.sha256(apk.read_bytes()).hexdigest(), "status": "starting"}
+        self.save()
+        marker = self.device("shell", "cat", MARKER, check=False)
+        if marker and "No such file" not in marker:
+            raise RuntimeError("Device already carries another run's ownership marker")
+        self.device("shell", "sh", "-c", shlex.quote(f"echo {self.state['owner']} > {MARKER}"))
+        self.state["status"] = "running"
+        self.save()
+        try:
+            self.device("uninstall", APP, check=False)
+            self.device("install", str(apk), timeout=300)
+            exists = self.device("shell", "ls", "-d", self.state["vault"], check=False)
+            if exists == self.state["vault"]:
+                raise RuntimeError("Vault path already exists; choose a new run name")
+            self.device("shell", "mkdir", "-p", self.state["vault"])
+            self.device("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+            self.device("shell", "wm", "dismiss-keyguard", check=False)
+            self.device("shell", "am", "start", "-W", "-n", COMPONENT)
+            self.wait({"text": "Choose a Looma vault"}, timeout=45)
+            self.doctor()
+            print(json.dumps(self.state, indent=2))
+        except BaseException:
+            self.cleanup()
+            raise
+
+    def cleanup_remote(self):
+        if self.state.get("status") == "running":
+            self.owned()
+            self.device("uninstall", APP, check=False)
+            self.device("shell", "rm", "-rf", self.state["vault"], self.state["vault"] + "-2",
+                        f"/sdcard/Pictures/{self.state['owner']}", check=False)
+            self.device("shell", "rm", "-f", MARKER, check=False)
+        self.state["status"] = "cleaned"
+        self.save()
+        print(f"Removed Looma and run files from {self.state['serial']}; release the reservation with "
+              f"android device remote disconnect/remove. Evidence retained: {self.root}")
+
     def dump(self):
         self.owned()
+        xml = ""
         for attempt in range(6):
             self.device("shell", "rm", "-f", "/data/local/tmp/looma-verify-ui.xml", check=False)
-            self.device("shell", "uiautomator", "dump", "/data/local/tmp/looma-verify-ui.xml", timeout=25)
+            self.device("shell", "uiautomator", "dump", "/data/local/tmp/looma-verify-ui.xml",
+                        timeout=25, check=False)
             listed = self.device("shell", "ls", "/data/local/tmp/looma-verify-ui.xml", check=False)
-            if listed.endswith("looma-verify-ui.xml") or attempt == 5:
-                break
-            time.sleep(2)
-        xml = self.device("shell", "cat", "/data/local/tmp/looma-verify-ui.xml")
+            if listed.endswith("looma-verify-ui.xml"):
+                xml = self.device("shell", "cat", "/data/local/tmp/looma-verify-ui.xml", check=False)
+                if xml.strip():
+                    break
+            if attempt < 5:
+                time.sleep(2)
+        if not xml.strip():
+            raise RuntimeError("uiautomator dump did not produce a UI hierarchy XML")
         tree = ET.fromstring(xml)
         self.log(ui=xml)
         return tree, xml
@@ -174,8 +232,10 @@ class Control:
                             if "mResumedActivity" in line or "topResumedActivity" in line)
         allowed = (APP,) if not system else (APP, "com.android.settings", "com.android.documentsui",
                                                            "com.google.android.documentsui", "com.android.permissioncontroller",
+                                                           "com.google.android.permissioncontroller",
                                                            "com.android.providers.media.module",
-                                                           "com.google.android.providers.media.module")
+                                                           "com.google.android.providers.media.module",
+                                                           "com.google.android.photopicker")
         if not any(package + "/" in resumed for package in allowed):
             raise RuntimeError("Unexpected foreground; inspect/reset before driving: " + resumed)
         tree, xml = self.dump()
@@ -308,6 +368,8 @@ class Control:
             return probe.connect_ex(("127.0.0.1", self.state["port"])) == 0
 
     def cleanup(self):
+        if self.state.get("kind") == "remote" and self.state.get("status") != "cleaned":
+            return self.cleanup_remote()
         if self.state.get("status") == "cleaned" or not self.state.get("pid"):
             return
         if self.state.get("status") == "running" and not self.port_open():
@@ -360,6 +422,9 @@ def main():
     launch = sub.add_parser("launch")
     launch.add_argument("--avd", required=True)
     launch.add_argument("--port", type=int, default=5580)
+    launch.add_argument("--gpu", help="Emulator -gpu mode, e.g. host or swiftshader_indirect")
+    attach = sub.add_parser("attach", help="Use a connected Device Streaming device instead of an emulator")
+    attach.add_argument("--serial", required=True)
     doctor = sub.add_parser("doctor")
     doctor.add_argument("--system", action="store_true")
     for action in ("tap", "assert"):
@@ -395,7 +460,9 @@ def main():
     args = parser.parse_args()
     c = Control(args.run)
     if args.action == "launch":
-        c.launch(args.avd, args.port)
+        c.launch(args.avd, args.port, args.gpu)
+    elif args.action == "attach":
+        c.attach(args.serial)
     elif args.action == "cleanup":
         c.cleanup()
     else:

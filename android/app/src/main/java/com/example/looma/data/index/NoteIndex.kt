@@ -8,6 +8,7 @@ import com.example.looma.data.note.resolveCover
 import com.example.looma.domain.model.NoteId
 import com.example.looma.domain.model.NotePath
 import com.example.looma.domain.model.VaultId
+import com.example.looma.domain.wiki.WikiContext
 import java.io.File
 import java.nio.file.attribute.BasicFileAttributes
 import java.time.Instant
@@ -47,6 +48,9 @@ internal data class IndexedSearchSignature(
 internal interface NoteIndex {
     suspend fun load(vaultId: VaultId): List<IndexedNote>
 
+    suspend fun wikiContext(id: NoteId): WikiContext =
+        WikiIndexSnapshot(id.vaultId, load(id.vaultId)).context(id)
+
     suspend fun searchSignatures(vaultId: VaultId): Map<NotePath, IndexedSearchSignature> = emptyMap()
 
     suspend fun pathsNeedingSearchSignature(vaultId: VaultId): Set<NotePath> = emptySet()
@@ -70,7 +74,7 @@ internal fun indexedNote(
         id = NoteId(vaultId, NotePath(file.relativeTo(root).invariantSeparatorsPath)),
         title = metadata.title,
         snippet = markdownSnippetOf(text, metadata.title),
-        coverPath = resolveCover(root, file, metadata.firstImageReference),
+        coverPath = resolveCover(root, file, metadata.imageReferences),
         modifiedAt = Instant.ofEpochMilli(fingerprint.modifiedAtMillis),
         fingerprint = fingerprint,
         tags = metadata.tags.toList(),

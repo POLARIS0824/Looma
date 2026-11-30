@@ -1,7 +1,10 @@
 package com.example.looma.ui.markdown
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,54 +25,103 @@ import kotlinx.coroutines.withContext
 import org.intellij.markdown.MarkdownElementTypes
 
 @Composable
-internal fun MarkdownPreview(
+internal fun LoomaMarkdown(
     markdown: String,
+    density: MarkdownDensity = MarkdownDensity.Compact,
     modifier: Modifier = Modifier,
     typography: LoomaPreviewTypography? = null,
-    textColor: Color = LoomaTokens.colors.title,
+    textColor: Color = MaterialTheme.colorScheme.onSurface,
+    onSelectedContainer: Boolean = false,
+    showImages: Boolean = false,
 ) {
     if (markdown.isBlank()) return
     val inspection = LocalInspectionMode.current
-    var parsed by remember(markdown, inspection) {
+    var parsed by remember(inspection) {
         mutableStateOf(
             if (inspection) parsePreview(markdown) else markdownPreviewCache.get(markdown),
         )
     }
-    val state = parsed
-    if (state == null) {
-        LaunchedEffect(markdown) {
-            parsed = markdownPreviewCache.load(markdown)
+    val cached = if (inspection) parsePreview(markdown) else markdownPreviewCache.get(markdown)
+    val state = cached ?: parsed
+    LaunchedEffect(markdown, inspection) {
+        if (inspection) {
+            parsed = parsePreview(markdown)
+        } else {
+            parsed = markdownPreviewCache.get(markdown) ?: markdownPreviewCache.load(markdown)
         }
-        return
     }
+    if (state == null) return
 
+    val layout = MarkdownLayoutPresets.forDensity(density)
+    val baseStyle = when {
+        typography != null -> typography.body
+        density == MarkdownDensity.Comfortable -> LoomaTokens.type.noteBody
+        else -> MaterialTheme.typography.bodySmall
+    }
     val theme = loomaMarkdownTheme(
-        base = typography?.body ?: LoomaTokens.type.cardBody,
-        compact = true,
+        base = baseStyle,
+        density = density,
         preview = typography,
         textColor = textColor,
+        onSelectedContainer = onSelectedContainer,
     )
-    val components = remember(theme) {
+    val components = remember(
+        layout,
+        theme.colors.codeBackground,
+        theme.colors.inlineCodeBackground,
+        theme.colors.dividerColor,
+        theme.colors.tableBackground,
+        theme.codeShape,
+        theme.codeBorder,
+        theme.tableShape,
+        theme.tableHeader,
+        theme.blockQuoteContainer,
+        theme.blockQuoteShape,
+        theme.blockQuoteBar,
+        theme.listMarkerColor,
+        showImages,
+    ) {
         loomaMarkdownComponents(
+            layout = layout,
             theme = theme,
-            compact = true,
-            showImages = false,
+            showImages = showImages,
         )
     }
 
-    Markdown(
-        state = state,
-        annotator = previewMarkdownAnnotator,
-        colors = theme.colors,
-        typography = theme.typography,
-        padding = theme.padding,
-        extendedSpans = theme.extendedSpans,
-        components = components,
-        modifier = modifier.fillMaxWidth(),
-    )
+    CompositionLocalProvider(LocalMarkdownLayoutSpec provides layout) {
+        Markdown(
+            state = state,
+            imageTransformer = InlineMarkdownImageTransformer,
+            annotator = if (showImages) markdownAnnotator(config = loomaAnnotatorConfig) else previewMarkdownAnnotator,
+            colors = theme.colors,
+            typography = theme.typography,
+            padding = zeroMarkdownPadding(),
+            extendedSpans = theme.extendedSpans,
+            components = components,
+            modifier = modifier.fillMaxWidth(),
+            success = { successState, activeComponents, bodyModifier ->
+                val plannedBlocks = remember(successState.node, layout, showImages) {
+                    planDocumentBlocks(successState.node.children, layout, showImages = showImages)
+                }
+                Column(modifier = bodyModifier) {
+                    for (planned in plannedBlocks) {
+                        RenderPlannedMarkdownBlock(
+                            planned = planned,
+                            components = activeComponents,
+                            content = successState.content,
+                        )
+                    }
+                }
+            },
+        )
+    }
 }
 
 private val markdownPreviewCache = MarkdownPreviewCache(capacity = 128)
+
+internal suspend fun warmMarkdownPreview(markdown: String) {
+    if (markdown.isNotBlank()) markdownPreviewCache.load(markdown)
+}
 
 internal class MarkdownPreviewCache(private val capacity: Int) {
     private val states = LinkedHashMap<String, State.Success>(capacity, 0.75f, true)
@@ -93,4 +145,4 @@ private fun parsePreview(markdown: String): State =
 internal val previewMarkdownAnnotator =
     markdownAnnotator(config = loomaAnnotatorConfig) { _, node ->
         node.type == MarkdownElementTypes.IMAGE
-}
+    }

@@ -1,34 +1,38 @@
 @file:OptIn(
-    androidx.compose.material3.ExperimentalMaterial3Api::class,
     androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class,
 )
 
 package com.example.looma.feature.trash
 
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MediumFlexibleTopAppBar
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
@@ -44,16 +48,20 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.looma.R
+import com.example.looma.data.note.TrashBulkOutcome
 import com.example.looma.ui.components.DelayedLoadingIndicator
+import com.example.looma.ui.components.LoadingPage
 import com.example.looma.ui.components.LoomaIcon
-import com.example.looma.ui.components.LoomaLoadingIndicator
+import com.example.looma.ui.components.MessagePage
+import com.example.looma.ui.components.PageMaxWidth
+import com.example.looma.ui.components.pageMargin
+import com.example.looma.ui.components.rememberDelayedVisibility
 import com.example.looma.ui.format.formatDateTime
 import com.example.looma.ui.theme.LoomaTokens
 import kotlinx.coroutines.launch
@@ -135,20 +143,16 @@ fun TrashRoute(
             viewModel.emptyTrash { outcome ->
                 scope.launch {
                     snackbarHostState.showSnackbar(
-                        when {
-                            outcome == null -> actionFailedText
-                            outcome.isFullSuccess -> resources.getQuantityString(
-                                R.plurals.trash_emptied_count,
-                                outcome.total,
-                                outcome.total,
-                            )
-
-                            else -> resources.getString(
-                                R.string.trash_bulk_partial,
-                                outcome.succeeded,
-                                outcome.failed,
-                            )
-                        },
+                        emptyTrashFeedback(
+                            outcome = outcome,
+                            actionFailedText = actionFailedText,
+                            fullSuccess = { total ->
+                                resources.getQuantityString(R.plurals.trash_emptied_count, total, total)
+                            },
+                            partial = { succeeded, failed ->
+                                resources.getString(R.string.trash_empty_partial, succeeded, failed)
+                            },
+                        ),
                     )
                 }
             }
@@ -183,7 +187,7 @@ fun TrashScreen(
             MediumFlexibleTopAppBar(
                 title = { Text(stringResource(R.string.trash_title)) },
                 navigationIcon = {
-                    IconButton(onClick = onNavigateUp) {
+                    IconButton(onClick = onNavigateUp, shapes = IconButtonDefaults.shapes()) {
                         LoomaIcon(
                             iconRes = R.drawable.ic_arrow_back,
                             contentDescription = stringResource(R.string.nav_back),
@@ -192,7 +196,7 @@ fun TrashScreen(
                 },
                 actions = {
                     if (state.items.isNotEmpty()) {
-                        IconButton(onClick = onRestoreAllClick, enabled = state.canRestoreAll) {
+                        IconButton(onClick = onRestoreAllClick, enabled = state.canRestoreAll, shapes = IconButtonDefaults.shapes()) {
                             LoomaIcon(
                                 iconRes = R.drawable.ic_restore,
                                 contentDescription = stringResource(R.string.trash_restore_all),
@@ -201,6 +205,7 @@ fun TrashScreen(
                         IconButton(
                             onClick = { confirm = TrashConfirm.EmptyTrash },
                             enabled = state.canEmptyTrash,
+                            shapes = IconButtonDefaults.shapes(),
                         ) {
                             LoomaIcon(
                                 iconRes = R.drawable.ic_delete,
@@ -209,63 +214,51 @@ fun TrashScreen(
                         }
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = LoomaTokens.colors.page),
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = LoomaTokens.colors.page,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ),
                 scrollBehavior = scrollBehavior,
             )
         },
     ) { innerPadding ->
-        Box(Modifier.fillMaxSize().padding(innerPadding)) {
+        Box(Modifier.fillMaxSize()) {
             when {
-                state.isLoading && state.items.isEmpty() -> Box(
-                    Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center,
-                ) { DelayedLoadingIndicator(loading = true, size = 48.dp) }
+                state.isLoading && state.items.isEmpty() -> LoadingPage(Modifier.padding(innerPadding))
 
-                state.loadFailed -> Column(
-                    Modifier.fillMaxSize().padding(24.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        text = stringResource(R.string.trash_load_failed),
-                        color = LoomaTokens.colors.error,
-                        style = LoomaTokens.type.body,
-                        textAlign = TextAlign.Center,
-                    )
-                    FilledTonalButton(onClick = onRetryClick) {
-                        Text(stringResource(R.string.trash_retry))
-                    }
-                }
+                state.loadFailed -> MessagePage(
+                    title = stringResource(R.string.trash_load_failed),
+                    isError = true,
+                    actionLabel = stringResource(R.string.trash_retry),
+                    onAction = onRetryClick,
+                    modifier = Modifier.padding(innerPadding),
+                )
 
-                state.isEmpty -> Column(
-                    Modifier.fillMaxSize().padding(32.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        text = stringResource(R.string.trash_empty),
-                        style = LoomaTokens.type.cardTitle,
-                        color = LoomaTokens.colors.title,
-                        textAlign = TextAlign.Center,
-                    )
-                    Text(
-                        text = stringResource(R.string.trash_empty_hint),
-                        style = LoomaTokens.type.supporting,
-                        color = LoomaTokens.colors.muted,
-                        textAlign = TextAlign.Center,
-                    )
-                }
+                state.isEmpty -> MessagePage(
+                    title = stringResource(R.string.trash_empty),
+                    supportingText = stringResource(R.string.trash_empty_hint),
+                    modifier = Modifier.padding(innerPadding),
+                )
 
                 else -> Column(
-                    Modifier.fillMaxSize(),
+                    Modifier
+                        .fillMaxSize()
+                        .padding(top = innerPadding.calculateTopPadding())
+                        .consumeWindowInsets(innerPadding),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     if (state.busy == TrashBusy.Bulk) {
                         LinearWavyProgressIndicator(Modifier.fillMaxWidth())
                     }
+                    val motion = MaterialTheme.motionScheme
                     LazyColumn(
-                        modifier = Modifier.weight(1f).widthIn(max = 640.dp).fillMaxWidth(),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                        modifier = Modifier.weight(1f).widthIn(max = PageMaxWidth).fillMaxWidth(),
+                        contentPadding = PaddingValues(
+                            start = pageMargin(),
+                            end = pageMargin(),
+                            top = 8.dp,
+                            bottom = innerPadding.calculateBottomPadding() + 8.dp,
+                        ),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         items(state.items, key = { it.trashId }) { item ->
@@ -275,6 +268,11 @@ fun TrashScreen(
                                 actionsEnabled = state.busy == TrashBusy.None,
                                 onRestoreClick = { onRestoreClick(item.trashId) },
                                 onDeleteClick = { confirm = TrashConfirm.DeleteOne(item) },
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = motion.defaultEffectsSpec(),
+                                    placementSpec = motion.defaultSpatialSpec(),
+                                    fadeOutSpec = motion.fastEffectsSpec(),
+                                ),
                             )
                         }
                     }
@@ -315,12 +313,15 @@ private fun TrashDeleteDialog(
         title = { Text(stringResource(R.string.trash_delete_title)) },
         text = { Text(stringResource(R.string.trash_delete_message)) },
         confirmButton = {
-            TextButton(onClick = onConfirm) {
-                Text(stringResource(R.string.trash_delete_confirm))
+            TextButton(onClick = onConfirm, shapes = ButtonDefaults.shapes()) {
+                Text(
+                    text = stringResource(R.string.trash_delete_confirm),
+                    color = MaterialTheme.colorScheme.error,
+                )
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.dialog_cancel)) }
+            TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.dialog_cancel)) }
         },
     )
 }
@@ -338,12 +339,15 @@ private fun TrashEmptyDialog(
             Text(pluralStringResource(R.plurals.trash_empty_confirm_message, noteCount, noteCount))
         },
         confirmButton = {
-            TextButton(onClick = onConfirm) {
-                Text(stringResource(R.string.trash_empty_confirm))
+            TextButton(onClick = onConfirm, shapes = ButtonDefaults.shapes()) {
+                Text(
+                    text = stringResource(R.string.trash_empty_confirm),
+                    color = MaterialTheme.colorScheme.error,
+                )
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.dialog_cancel)) }
+            TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.dialog_cancel)) }
         },
     )
 }
@@ -355,11 +359,12 @@ private fun TrashRow(
     actionsEnabled: Boolean,
     onRestoreClick: () -> Unit,
     onDeleteClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = LoomaTokens.colors.card,
-        modifier = Modifier.fillMaxWidth(),
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.largeIncreased,
+        colors = CardDefaults.cardColors(containerColor = LoomaTokens.colors.card),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 14.dp, bottom = 14.dp),
@@ -369,16 +374,16 @@ private fun TrashRow(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = item.title,
-                    style = LoomaTokens.type.cardTitle,
-                    color = LoomaTokens.colors.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (item.excerpt.isNotBlank()) {
                     Text(
                         text = item.excerpt,
-                        style = LoomaTokens.type.cardBody,
-                        color = LoomaTokens.colors.body,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -386,14 +391,14 @@ private fun TrashRow(
                 Text(
                     text = stringResource(R.string.trash_original_path, item.originalPath),
                     style = LoomaTokens.type.cardMeta,
-                    color = LoomaTokens.colors.muted,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = stringResource(R.string.trash_deleted_at, formatDateTime(item.deletedAt)),
                     style = LoomaTokens.type.cardMeta,
-                    color = LoomaTokens.colors.muted,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                 )
             }
@@ -401,17 +406,25 @@ private fun TrashRow(
                 modifier = Modifier.width(96.dp).height(48.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                if (isRestoring) {
-                    LoomaLoadingIndicator(size = 40.dp)
+                if (rememberDelayedVisibility(isRestoring)) {
+                    LoadingIndicator(Modifier.size(40.dp))
                 } else {
                     Row {
-                        IconButton(onClick = onRestoreClick, enabled = actionsEnabled) {
+                        IconButton(
+                            onClick = onRestoreClick,
+                            enabled = actionsEnabled,
+                            shapes = IconButtonDefaults.shapes(),
+                        ) {
                             LoomaIcon(
                                 iconRes = R.drawable.ic_restore,
                                 contentDescription = stringResource(R.string.trash_restore),
                             )
                         }
-                        IconButton(onClick = onDeleteClick, enabled = actionsEnabled) {
+                        IconButton(
+                            onClick = onDeleteClick,
+                            enabled = actionsEnabled,
+                            shapes = IconButtonDefaults.shapes(),
+                        ) {
                             LoomaIcon(
                                 iconRes = R.drawable.ic_delete,
                                 contentDescription = stringResource(R.string.trash_delete),
@@ -422,4 +435,15 @@ private fun TrashRow(
             }
         }
     }
+}
+
+internal fun emptyTrashFeedback(
+    outcome: TrashBulkOutcome?,
+    actionFailedText: String,
+    fullSuccess: (Int) -> String,
+    partial: (Int, Int) -> String,
+): String = when {
+    outcome == null || outcome.succeeded == 0 -> actionFailedText
+    outcome.isFullSuccess -> fullSuccess(outcome.total)
+    else -> partial(outcome.succeeded, outcome.failed)
 }

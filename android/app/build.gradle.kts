@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -5,28 +7,79 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
+val localProps = Properties().apply {
+    val f = rootProject.file("local.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+fun signingProp(key: String): String? =
+    localProps.getProperty(key)?.takeIf { it.isNotBlank() }
+        ?: System.getenv(key)?.takeIf { it.isNotBlank() }
+
 android {
     namespace = "com.example.looma"
     compileSdk {
-        version = release(37)
+        version = release(37) {
+            minorApiLevel = 1
+        }
     }
 
     defaultConfig {
-        applicationId = "com.example.looma"
+        applicationId = "io.github.polaris0824.looma"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.3.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        val storePath = signingProp("LOOMA_STORE_FILE")
+        val storePw = signingProp("LOOMA_STORE_PASSWORD")
+        val alias = signingProp("LOOMA_KEY_ALIAS")
+        val keyPw = signingProp("LOOMA_KEY_PASSWORD")
+        if (storePath != null && storePw != null && alias != null && keyPw != null && file(storePath).exists()) {
+            create("release") {
+                storeFile = file(storePath)
+                storePassword = storePw
+                keyAlias = alias
+                keyPassword = keyPw
+                enableV3Signing = true
+            }
+        } else if (signingProp("LOOMA_REQUIRE_SIGNING") == "true") {
+            throw GradleException("LOOMA_REQUIRE_SIGNING is set, but the LOOMA_STORE_* / LOOMA_KEY_* signing values are missing or the keystore does not exist.")
+        }
+    }
+
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
     }
 
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("debug")
-            optimization {
-                enable = true
-                packageScope = setOf("androidx.**")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+            ndk {
+                debugSymbolLevel = "SYMBOL_TABLE"
+                abiFilters += "arm64-v8a"
             }
+        }
+        create("devRelease") {
+            initWith(getByName("release"))
+            ndk.abiFilters.clear()
+            matchingFallbacks += listOf("release")
+            signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = false
+            isShrinkResources = false
         }
     }
     compileOptions {
@@ -36,6 +89,17 @@ android {
     buildFeatures {
         compose = true
     }
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+    sourceSets {
+        named("devRelease") {
+            java.directories += "src/debug/java"
+            kotlin.directories += "src/debug/java"
+        }
+    }
 }
 
 ksp {
@@ -44,6 +108,9 @@ ksp {
 }
 
 dependencies {
+    implementation(project(":embedding"))
+    implementation(libs.litertlm.android)
+    implementation(project(":markdown-core"))
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.appcompat)
@@ -66,16 +133,26 @@ dependencies {
     implementation(libs.androidx.navigationevent.compose)
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
+    implementation(libs.androidx.work.runtime)
     implementation(libs.kotlinx.serialization.core)
+    implementation(libs.kotlinx.serialization.json)
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.ai)
+    implementation(libs.firebase.ai.ondevice)
     implementation(libs.markdown.renderer.m3)
     implementation(libs.ratex.compose)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
     implementation(libs.coil.gif)
+    implementation(libs.ktor.client.core)
+    implementation(libs.ktor.client.okhttp)
+    implementation(libs.sora.editor)
 
     ksp(libs.androidx.room.compiler)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.ktor.client.mock)
+    testImplementation(libs.org.json)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)
@@ -83,6 +160,9 @@ dependencies {
     androidTestImplementation(libs.androidx.room.testing)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
+    debugImplementation(libs.firebase.appcheck.debug)
+    releaseImplementation(libs.firebase.appcheck.playintegrity)
+    "devReleaseImplementation"(libs.firebase.appcheck.debug)
 }
 
 val verifyTypography = tasks.register("verifyTypography") {
@@ -124,3 +204,9 @@ val verifyTypography = tasks.register("verifyTypography") {
 }
 
 tasks.matching { it.name == "check" }.configureEach { dependsOn(verifyTypography) }
+
+tasks.matching {
+    it.name.contains("DevRelease") && it.name.contains("LintVital", ignoreCase = true)
+}.configureEach {
+    enabled = false
+}

@@ -14,19 +14,26 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.looma.data.assistant.Connection
+import com.example.looma.data.assistant.VaultEvidence
+import com.example.looma.data.assistant.addition
 import com.example.looma.data.image.ImageUpload
 import com.example.looma.data.image.ImageUploadException
 import com.example.looma.data.image.ImageUploadFailure
 import com.example.looma.data.image.ImageUploader
 import com.example.looma.data.note.ConflictCopy
 import com.example.looma.data.note.NoteChangedExternallyException
+import com.example.looma.data.note.NoteTooLargeException
+import com.example.looma.data.note.UnsupportedNoteEncoding
 import com.example.looma.data.note.NoteRepository
 import com.example.looma.data.note.RelocationStalledException
 import com.example.looma.data.note.VaultFileException
 import com.example.looma.data.note.VaultFileFailure
 import com.example.looma.data.settings.SettingsRepository
 import com.example.looma.domain.model.NoteId
+import com.example.looma.domain.model.Vault
 import com.example.looma.domain.model.NoteWriteMode
+import com.example.looma.domain.search.PassageAnchor
 import com.example.looma.domain.wiki.WikiContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -40,6 +47,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 class NoteViewModel(
     private val repository: NoteRepository,
@@ -60,6 +68,8 @@ class NoteViewModel(
 
     private val draft = NoteDraft()
     internal val editor get() = draft.editor
+    internal fun matchesPassage(passage: PassageAnchor): Boolean =
+        !draft.isDirty && passage.matches(draft.revision, draft.content)
     private var restoredSelection = savedStateHandle.get<Bundle>(EDITOR_SELECTION)
         ?.getIntArray(EDITOR_SELECTION)
         ?.takeIf { it.size == 2 }
@@ -68,6 +78,8 @@ class NoteViewModel(
     private var titleCommit: Deferred<TitleCommitResult>? = null
     private var operationGeneration = 0
     private var loadJob: Job? = null
+    private var wikiRefreshJob: Job? = null
+    private var initialStartPending = true
     private var lastConflictCopy: ConflictCopy? = null
     private val scheduler = SaveScheduler(viewModelScope, onSave = { saveFromScheduler() })
 
@@ -79,7 +91,7 @@ class NoteViewModel(
             }
         }
         viewModelScope.launch {
-            snapshotFlow { draft.content }.collect {
+            snapshotFlow { draft.editor to draft.contentVersion }.collect {
                 val state = _uiState.value
                 if (!state.isLoading && !state.loadFailed && state.leave != NoteLeave.Ready) {
                     if (state.saveProblem == NoteSaveProblem.WriteFailed) {
@@ -106,16 +118,10 @@ class NoteViewModel(
         if (draft.isDirty || loadJob?.isActive == true) return
         loadJob = enqueue { generation ->
             if (draft.isDirty) return@enqueue
-            _uiState.update { it.copy(isLoading = true, loadFailed = false) }
+            _uiState.update { it.copy(isLoading = true, loadFailed = false, readOnlyPreview = null) }
             try {
-                val note = repository.openNote(currentId)
+                val note = repository.editorDocument(currentId, recover = true)
                 val keepEmptyNotes = settingsRepository.settings.first().keepEmptyNotes
-                val wiki = runCatching { repository.wikiContext(currentId) }
-                    .onFailure { if (it is CancellationException) throw it }
-                    .getOrDefault(WikiContext.Empty)
-                val imageContext = runCatching { repository.imageContext(currentId) }
-                    .onFailure { if (it is CancellationException) throw it }
-                    .getOrNull()
                 if (generation != operationGeneration) return@enqueue
                 if (draft.isDirty) {
                     _uiState.update { it.copy(isLoading = false) }
@@ -124,8 +130,8 @@ class NoteViewModel(
                 lastConflictCopy = null
                 val selection = restoredSelection?.let { (start, end) ->
                     TextRange(start.coerceIn(0, note.content.length), end.coerceIn(0, note.content.length))
-                } ?: TextRange(note.content.length)
-                draft.replaceFromDisk(note, selection)
+                } ?: TextRange.Zero
+                draft.replaceFromDisk(note.content, note.revision, selection)
                 restoredSelection = null
                 _uiState.update {
                     it.copy(
@@ -134,22 +140,39 @@ class NoteViewModel(
                         loadFailed = false,
                         keepEmptyNotes = keepEmptyNotes,
                         fileName = fileNameOf(currentId),
-                        wiki = wiki,
-                        imageContext = imageContext,
+                        wiki = WikiContext.Empty,
+                        imageContext = null,
                         conflictCopy = null,
                     )
+                }
+                refreshWiki()
+                val id = currentId
+                viewModelScope.launch {
+                    val images = try {
+                        repository.imageContext(id)
+                    } catch (cancel: CancellationException) {
+                        throw cancel
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (id == currentId && generation == operationGeneration) {
+                        _uiState.update { it.copy(imageContext = images) }
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 if (generation == operationGeneration) {
-                    _uiState.update { it.copy(isLoading = false, loadFailed = true) }
+                    _uiState.update { it.copy(isLoading = false, loadFailed = true, readOnlyPreview = (e as? UnsupportedNoteEncoding)?.preview) }
                 }
             }
         }
     }
 
     fun onRouteStarted(id: NoteId, routeVersion: Long) {
+        val isInitialStart = initialStartPending
+        initialStartPending = false
+        if ((isInitialStart || loadJob?.isActive == true) && id == currentId && routeVersion <= retargetVersion) return
         enqueue {
             val retargeted = routeVersion > retargetVersion && currentId != id
             if (routeVersion > retargetVersion) {
@@ -167,9 +190,9 @@ class NoteViewModel(
             }
             try {
                 if (canRefreshDraft()) {
-                    val disk = repository.readNote(currentId)
+                    val disk = repository.editorDocument(currentId)
                     if (disk.revision != draft.revision && canRefreshDraft()) {
-                        draft.replaceFromDisk(disk)
+                        draft.replaceFromDisk(disk.content, disk.revision)
                         _uiState.update { it.copy(fileName = fileNameOf(currentId)) }
                     }
                 }
@@ -179,6 +202,10 @@ class NoteViewModel(
                 }
             } catch (e: CancellationException) {
                 throw e
+            } catch (error: UnsupportedNoteEncoding) {
+                if (canRefreshDraft()) {
+                    _uiState.update { it.copy(loadFailed = true, readOnlyPreview = error.preview) }
+                }
             } catch (_: Exception) {
             }
             refreshWiki()
@@ -187,10 +214,15 @@ class NoteViewModel(
 
     fun refreshWiki() {
         if (_uiState.value.isLoading) return
-        viewModelScope.launch {
+        val id = currentId
+        val generation = operationGeneration
+        wikiRefreshJob?.cancel()
+        wikiRefreshJob = viewModelScope.launch {
             try {
-                val wiki = repository.wikiContext(currentId)
-                _uiState.update { it.copy(wiki = wiki) }
+                val wiki = repository.wikiContext(id)
+                if (id == currentId && generation == operationGeneration && !_uiState.value.isLoading) {
+                    _uiState.update { it.copy(wiki = wiki) }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -204,10 +236,10 @@ class NoteViewModel(
             _uiState.update { it.copy(isUploadingImage = true, imageUploadError = null) }
             try {
                 val settings = settingsRepository.settings.first()
-                val upload = imageUploader.upload(uri, settings)
+                val upload = imageUploader.upload(uri, settings, currentId.path)
                 val snippet = when (upload) {
                     is ImageUpload.Attachment -> "![[${upload.fileName}]]"
-                    is ImageUpload.Remote -> "![](${upload.url})"
+                    is ImageUpload.Remote -> upload.snippet
                 }
                 _uiState.update {
                     it.copy(
@@ -242,7 +274,7 @@ class NoteViewModel(
     internal fun requiresSaveBeforeLeaving(state: NoteUiState): Boolean =
         !state.isLoading && !state.loadFailed && (
             state.leave != NoteLeave.Idle || state.isRenaming || state.rename != null ||
-                state.saveProblem != null || draft.isDirty || state.shouldDiscardEmpty(editor.text) ||
+                state.saveProblem != null || draft.isDirty || state.shouldDiscardEmpty(editor.content) ||
                 pendingEditorWrites > 0
             )
 
@@ -331,6 +363,29 @@ class NoteViewModel(
         return true
     }
 
+    internal suspend fun confirmWeave(
+        vault: Vault,
+        suggestion: Connection,
+        evidence: VaultEvidence,
+    ): Boolean = withContext(viewModelScope.coroutineContext) {
+        editorWrites.withLock {
+            val source = draft.content
+            val generation = operationGeneration
+            if (currentId != suggestion.source || uiState.value.saveProblem != null ||
+                !evidence.linkStillValid(vault, suggestion, source)) return@withLock false
+            if (source != draft.content || generation != operationGeneration || currentId != suggestion.source) return@withLock false
+            scheduler.cancel()
+            val at = suggestion.passage?.insertAt ?: source.length
+            val addition = suggestion.addition(source)
+            editor.replaceRange(at, at, addition)
+            if (!saveCurrent(generation)) {
+                editor.replaceRange(at, at + addition.length, "")
+                return@withLock false
+            }
+            true
+        }
+    }
+
     fun retrySave() {
         scheduler.cancel()
         enqueue { generation ->
@@ -346,15 +401,16 @@ class NoteViewModel(
     }
 
     fun reloadFromDisk() {
+        initialStartPending = false
         operationGeneration++
         scheduler.cancel()
         _uiState.update { it.copy(isLoading = true, leave = NoteLeave.Idle) }
         loadJob = enqueue { generation ->
             try {
-                val note = repository.reloadNote(currentId)
+                val note = repository.editorDocument(currentId, recover = true)
                 if (generation != operationGeneration) return@enqueue
                 lastConflictCopy = null
-                draft.replaceFromDisk(note)
+                draft.replaceFromDisk(note.content, note.revision)
                 _uiState.update {
                     it.copy(
                         isLoading = false,
@@ -364,6 +420,7 @@ class NoteViewModel(
                         conflictCopy = null,
                     )
                 }
+                refreshWiki()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -375,6 +432,7 @@ class NoteViewModel(
     }
 
     fun onEnterBackground() {
+        initialStartPending = false
         scheduler.cancel()
         enqueue { generation ->
             val state = _uiState.value
@@ -410,7 +468,7 @@ class NoteViewModel(
                         }
                         TitleCommitResult.Accepted, null -> Unit
                     }
-                    val saved = if (request == null && state.shouldDiscardEmpty(editor.text)) {
+                    val saved = if (request == null && state.shouldDiscardEmpty(editor.content)) {
                         discardEmpty()
                     } else {
                         saveCurrent(generation, request)
@@ -497,7 +555,7 @@ class NoteViewModel(
             val copy = lastConflictCopy
             lastConflictCopy = null
             draft.markWritten(request.content, updated.revision)
-            _uiState.update { it.copy(saveProblem = null, conflictCopy = null) }
+            _uiState.update { it.copy(saveProblem = null, conflictCopy = null, exceedsSizeLimit = false) }
             if (copy != null && copy.revision == updated.revision) {
                 try {
                     repository.discardConflictCopy(currentId, copy)
@@ -506,6 +564,7 @@ class NoteViewModel(
                 } catch (_: Exception) {
                 }
             }
+            refreshWiki()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -546,7 +605,10 @@ class NoteViewModel(
         id.path.relativePath.substringAfterLast('/').substringBeforeLast('.')
 
     private fun recordFailure(error: Exception) {
-        _uiState.update { it.afterSaveFailure((error as? NoteChangedExternallyException)?.actualRevision) }
+        _uiState.update {
+            it.afterSaveFailure((error as? NoteChangedExternallyException)?.actualRevision)
+                .copy(exceedsSizeLimit = error is NoteTooLargeException, conflictCopy = null)
+        }
     }
 
     companion object {

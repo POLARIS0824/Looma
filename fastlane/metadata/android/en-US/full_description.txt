@@ -1,0 +1,31 @@
+<p>Looma keeps your notes as plain <code>.md</code> files in a folder you pick. Open the same folder in Obsidian and nothing changes.</p>
+
+<p><b>Notes that stay yours</b></p>
+<ul>
+<li>Every note is a UTF-8 Markdown file. The app stores only an index that it rebuilds from the files.</li>
+<li>Obsidian syntax: wiki links, aliases, image embeds, tags, frontmatter, and LaTeX math.</li>
+<li>Renaming a note rewrites every link to it. Backlinks list every note that links in.</li>
+<li>Atomic writes, conflict copies, and a trash folder inside the vault.</li>
+</ul>
+
+<p><b>Search by words or by meaning</b></p>
+<ul>
+<li>Keyword search over titles, bodies, and tags, with highlighted context.</li>
+<li>Semantic search with EmbeddingGemma running on the device.</li>
+<li>Weave connections suggests related notes and inserts links.</li>
+</ul>
+
+<p><b>Ask your notes</b></p>
+<ul>
+<li>An agent answers from your vault with search, read, and create tools, and cites the notes it used.</li>
+<li>Answer offline with Gemma 4 through LiteRT-LM, or use your own OpenAI-compatible, Anthropic, or Gemini API key.</li>
+<li>Add your own skills as files in the vault.</li>
+</ul>
+
+<p><b>Sync without an account</b></p>
+<ul>
+<li>Two-way sync with Cloudflare R2 or any S3-compatible bucket.</li>
+<li>Optional S3 image host. Keys are encrypted with the Android Keystore.</li>
+</ul>
+
+<p>Looma needs all-files access so that other apps see the same files. It touches only the folder you connect. Nothing leaves the phone unless you turn on sync, a cloud model, or an API connection.</p>

@@ -15,6 +15,7 @@ import com.example.looma.navigation.LoomaNavGraph
 import com.example.looma.ui.theme.LoomaTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.milliseconds
 
 class MainActivity : AppCompatActivity() {
     private val container get() = application as LoomaApp
@@ -31,7 +32,7 @@ class MainActivity : AppCompatActivity() {
             !launchGate.isReleased && launchGate.remainingMillis > 0
         }
         lifecycleScope.launch {
-            delay(launchGate.remainingMillis)
+            delay(launchGate.remainingMillis.milliseconds)
             launchGate.release()
         }
         enableEdgeToEdge()
@@ -43,11 +44,7 @@ class MainActivity : AppCompatActivity() {
                 preset = settings.themePreset,
             ) {
                 LoomaNavGraph(
-                    noteRepository = container.noteRepository,
-                    folderRepository = container.folderRepository,
-                    searchHistoryRepository = container.searchHistoryRepository,
-                    settingsRepository = container.settingsRepository,
-                    imageUploader = container.imageUploader,
+                    app = container,
                     vaultSetupViewModel = vaultSetupViewModel,
                     launchGate = launchGate,
                 )

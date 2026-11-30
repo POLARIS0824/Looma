@@ -7,8 +7,8 @@ import com.example.looma.domain.model.FolderPath
 import com.example.looma.domain.model.NotePath
 import com.example.looma.domain.model.Vault
 import com.example.looma.domain.model.VaultFolder
-import com.example.looma.domain.search.SearchSignature
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
@@ -30,20 +30,23 @@ internal data class IndexScan(
     val folders: List<VaultFolder>,
     val unreadableCount: Int,
     val report: ScanReport,
+    val complete: Boolean,
+    val version: Long? = null,
 )
 
 internal class VaultIndexer(
     private val root: File,
     private val vault: Vault,
     private val index: NoteIndex,
+    private val onChanged: suspend (Vault, IndexDelta) -> Unit = { _, _ -> },
 ) {
     private val parser = MarkdownParser()
 
-    suspend fun scan(): IndexScan = withContext(Dispatchers.IO) {
-        scanAttempt(retryOnConflict = true)
+    suspend fun scan(force: Boolean = false): IndexScan = withContext(Dispatchers.IO) {
+        scanAttempt(retryOnConflict = true, force = force)
     }
 
-    private suspend fun scanAttempt(retryOnConflict: Boolean): IndexScan {
+    private suspend fun scanAttempt(retryOnConflict: Boolean, force: Boolean): IndexScan {
         val version = index.version(vault.id)
         val ops = VaultFileOps(root)
         val rootDir = ops.rootDir
@@ -91,7 +94,7 @@ internal class VaultIndexer(
         }
 
         val indexed = index.load(vault.id)
-        val plan = planScan(indexed, onDisk, index.pathsNeedingSearchSignature(vault.id))
+        val plan = planScan(indexed, onDisk, if (force) onDisk.keys else index.pathsNeedingSearchSignature(vault.id))
             .let { if (complete) it else it.copy(removed = emptyList()) }
         val indexedByPath = indexed.associateBy { it.id.path }
 
@@ -100,34 +103,35 @@ internal class VaultIndexer(
         val retained = mutableListOf<IndexedNote>()
         var unreadable = 0
         var readCount = 0
+        var sawConcurrentChange = false
         for (path in plan.toRead) {
             coroutineContext.ensureActive()
             val file = File(rootDir, path.relativePath)
             val fingerprint = onDisk.getValue(path)
             readCount++
-            val parsed = try {
-                val text = readMarkdown(file)
-                val metadata = parser.parseForIndex(text, file.nameWithoutExtension)
-                val note = indexedNote(vault.id, rootDir, file, text, metadata, fingerprint)
-                val signature = SearchSignature.fromBody(text)
-                val attributes = Files.readAttributes(file.toPath(), BasicFileAttributes::class.java)
-                if (attributes.isRegularFile && attributes.fingerprint() == fingerprint) {
-                    note to signature
-                } else {
-                    null
+            when (val outcome = readStableNote(rootDir, file, path, fingerprint)) {
+                is ReadOutcome.Parsed -> {
+                    fresh += outcome.note
+                    signatures[path] = outcome.signature
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                null
+                ReadOutcome.Missing -> {
+                    sawConcurrentChange = true
+                    indexedByPath[path]?.let(retained::add)
+                }
+                ReadOutcome.Changed -> {
+                    sawConcurrentChange = true
+                    if (!retryOnConflict) unreadable++
+                    indexedByPath[path]?.let(retained::add)
+                }
+                ReadOutcome.Unreadable -> {
+                    unreadable++
+                    indexedByPath[path]?.let(retained::add)
+                }
             }
-            if (parsed != null) {
-                fresh += parsed.first
-                signatures[path] = parsed.second
-            } else {
-                unreadable++
-                indexedByPath[path]?.let(retained::add)
-            }
+        }
+
+        if (sawConcurrentChange && retryOnConflict) {
+            return scanAttempt(retryOnConflict = false, force = force)
         }
 
         val delta = IndexDelta(
@@ -137,8 +141,9 @@ internal class VaultIndexer(
             signatures = signatures,
         )
         val applied = index.applyIfVersion(delta, expectedVersion = version)
-        if (!applied && retryOnConflict) return scanAttempt(retryOnConflict = false)
+        if (!applied && retryOnConflict) return scanAttempt(retryOnConflict = false, force = force)
 
+        if (applied && (fresh.isNotEmpty() || plan.removed.isNotEmpty())) onChanged(vault, delta)
         val notes = if (applied) plan.kept + fresh + retained else index.load(vault.id)
         return IndexScan(
             notes = notes,
@@ -149,10 +154,55 @@ internal class VaultIndexer(
                 filesKept = if (applied) plan.kept.size else notes.count { onDisk[it.id.path] == it.fingerprint },
                 filesRemoved = if (applied) plan.removed.size else 0,
             ),
+            complete = complete && applied,
+            version = if (applied) version + (if (fresh.isEmpty() && plan.removed.isEmpty()) 0 else 1) else null,
         )
+    }
+
+    private suspend fun readStableNote(
+        rootDir: File,
+        file: File,
+        path: NotePath,
+        initialFingerprint: FileFingerprint,
+    ): ReadOutcome {
+        var fingerprint = initialFingerprint
+        repeat(MAX_READ_ATTEMPTS) {
+            coroutineContext.ensureActive()
+            try {
+                val text = readMarkdown(file)
+                val attributes = Files.readAttributes(file.toPath(), BasicFileAttributes::class.java)
+                if (!attributes.isRegularFile) return ReadOutcome.Unreadable
+                val currentFingerprint = attributes.fingerprint()
+                if (currentFingerprint != fingerprint) {
+                    fingerprint = currentFingerprint
+                    return@repeat
+                }
+                val metadata = parser.parseForIndex(text, file.nameWithoutExtension, path)
+                val note = indexedNote(vault.id, rootDir, file, text, metadata, fingerprint)
+                val signature = SearchSignature.fromBody(text)
+                return ReadOutcome.Parsed(note, signature)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: NoSuchFileException) {
+                return ReadOutcome.Missing
+            } catch (_: FileNotFoundException) {
+                return if (!Files.exists(file.toPath())) ReadOutcome.Missing else ReadOutcome.Unreadable
+            } catch (_: Exception) {
+                return if (!Files.exists(file.toPath())) ReadOutcome.Missing else ReadOutcome.Unreadable
+            }
+        }
+        return ReadOutcome.Changed
+    }
+
+    private sealed interface ReadOutcome {
+        data class Parsed(val note: IndexedNote, val signature: ByteArray) : ReadOutcome
+        data object Missing : ReadOutcome
+        data object Changed : ReadOutcome
+        data object Unreadable : ReadOutcome
     }
 
     private companion object {
         const val MAX_DEPTH = 40
+        const val MAX_READ_ATTEMPTS = 3
     }
 }

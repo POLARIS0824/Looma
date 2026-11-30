@@ -1,0 +1,80 @@
+# Getting started with Looma
+
+In this tutorial, you connect a vault, write a linked note, and find it again by meaning. It takes about ten minutes. You need an Android 8.0 or later phone and about 200 MB of free space.
+
+## Install Looma
+
+1. Download `app-debug.apk` from the [latest release](https://github.com/POLARIS0824/HUST-Software-Engineering-Project/releases), or [build it from source](../README.md#build-from-source).
+2. Open the APK on your phone and allow the install.
+
+Looma opens on the **Choose a Looma vault** screen.
+
+<img src="assets/screenshots/vault-gate.png" width="240" alt="Choose a Looma vault screen with a Choose folder button">
+
+## Connect a vault
+
+A vault is a folder of Markdown files. You can start with an empty folder, an Obsidian vault, or the [sample vault](sample-vault) in this repository.
+
+1. Tap **Choose folder**.
+2. On the system screen, turn on **Allow access to manage all files**, then go back.
+3. Open `Documents`, select your folder, and tap **Use this folder**. Then tap **Allow**.
+4. Check that the card shows **Pending**, then tap **Connect**.
+
+Home opens and shows the notes and folders in your vault. Looma reads files in place. It does not copy or import them.
+
+<img src="assets/screenshots/home.png" width="240" alt="Home with recent notes, folders, and note cards">
+
+## Write a note
+
+1. Tap **+**, then tap **New note**.
+2. Type `Coffee ideas` as the file name, then press Enter.
+3. Type this text in the body:
+
+	```markdown
+	Try a cold brew this weekend. See [[Cold brew]].
+
+	- [ ] Buy coarse ground coffee
+	#recipe
+	```
+
+4. Tap the eye icon to switch to Read mode.
+
+The `[[Cold brew]]` text becomes a link, and the task becomes a checkbox. Looma saves the file 2 seconds after you stop typing. You can find the file at `Coffee ideas.md` in your vault folder.
+
+## Follow a link and see the backlink
+
+1. In Read mode, tap **[[Cold brew]]**.
+2. Scroll to the end of the **Cold brew** note.
+
+The **Backlinks** panel lists `Coffee ideas`. If you rename `Cold brew` later, Looma rewrites the link in `Coffee ideas.md` for you.
+
+## Search by keyword
+
+1. Go back to Home and tap the search bar.
+2. Type `coffee`.
+
+Every note that contains "coffee" appears, and the match is highlighted.
+
+## Search by meaning
+
+Semantic search finds notes that share an idea but not the words. It needs a 165 MB model that runs on your phone.
+
+1. Open **Settings** > **Semantic search**.
+2. Tap **Download model**, then tap **Build index**.
+3. Wait until the card shows **Index up to date**.
+
+	<img src="assets/screenshots/semantic-setup.png" width="240" alt="Semantic search setup screen with a Download model button">
+
+4. Go back to Home, search for `drink to make at home`, and turn on **Semantic search**.
+
+Keyword search finds nothing for that query. Semantic search puts **Cold brew** first.
+
+| Keyword search | Semantic search |
+|:---:|:---:|
+| <img src="assets/screenshots/keyword-search.png" width="240" alt="Keyword search with no matching notes"> | <img src="assets/screenshots/semantic-search.png" width="240" alt="Semantic search results with Cold brew first"> |
+
+## Next steps
+
+- [Ask questions about your notes](guides/ask.md).
+- [Share the vault with Obsidian](guides/obsidian.md).
+- [Sync the vault with R2 or S3](guides/sync.md).

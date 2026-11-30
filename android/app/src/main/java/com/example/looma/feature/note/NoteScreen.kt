@@ -1,10 +1,10 @@
-@file:OptIn(
-    androidx.compose.foundation.ExperimentalFoundationApi::class,
-    androidx.compose.material3.ExperimentalMaterial3Api::class,
-)
-
 package com.example.looma.feature.note
 
+import com.example.looma.domain.markdown.FenceIndex
+import com.example.looma.domain.markdown.MarkdownFormatState
+import com.example.looma.domain.markdown.ToolbarItem
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.content.res.Resources
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -13,42 +13,41 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.input.TextFieldDecorator
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,20 +59,13 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -85,37 +77,43 @@ import com.example.looma.data.note.resolveImageSource
 import com.example.looma.domain.markdown.CHECKED
 import com.example.looma.domain.markdown.MARKER_LENGTH
 import com.example.looma.domain.markdown.MarkdownEditing
+import com.example.looma.domain.markdown.PreparedMarkdown
 import com.example.looma.domain.markdown.TextSelection
 import com.example.looma.domain.markdown.UNCHECKED
+import com.example.looma.domain.markdown.prepareMarkdown
+import com.example.looma.domain.markdown.prepareMarkdownOpening
 import com.example.looma.domain.model.NoteId
+import com.example.looma.domain.search.PassageAnchor
 import com.example.looma.domain.wiki.WikiContext
-import com.example.looma.domain.wiki.WikiNote
 import com.example.looma.feature.note.components.BacklinksSection
+import com.example.looma.feature.note.components.NoteBodyEditor
 import com.example.looma.feature.note.components.NoteFormatBar
+import com.example.looma.feature.note.components.NoteFormatBarHeight
 import com.example.looma.feature.note.components.NoteLeaveDialog
+import com.example.looma.feature.note.components.NoteNavigator
+import com.example.looma.feature.note.components.NoteReadScrollbar
 import com.example.looma.feature.note.components.NoteSaveBanner
 import com.example.looma.feature.note.components.NoteTitleField
 import com.example.looma.feature.note.components.NoteTopBar
-import com.example.looma.feature.note.components.NoteTextField
 import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import androidx.compose.animation.EnterExitState
 import com.example.looma.feature.note.components.WikiLinkPanel
 import com.example.looma.feature.note.components.wikiReferenceFor
-import com.example.looma.ui.components.DelayedLoadingIndicator
-import com.example.looma.ui.components.LoomaIcon
-import com.example.looma.ui.components.LoomaLoadingIndicator
+import com.example.looma.ui.components.LoadingPage
+import com.example.looma.ui.components.MessagePage
+import com.example.looma.ui.components.PageMaxWidth
+import com.example.looma.ui.components.noteSharedBounds
+import com.example.looma.ui.components.noteSharedBoundsKey
+import com.example.looma.ui.components.pageMargin
 import com.example.looma.ui.markdown.LocalImageSourceResolver
 import com.example.looma.ui.markdown.LocalImageSourceRetryResolver
 import com.example.looma.ui.markdown.MarkdownBody
-import com.example.looma.ui.markdown.PreparedMarkdown
-import com.example.looma.ui.markdown.prepareMarkdown
-import com.example.looma.ui.markdown.prepareMarkdownOpening
 import com.example.looma.ui.theme.LoomaTheme
 import com.example.looma.ui.theme.LoomaTokens
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 
 @Composable
@@ -128,10 +126,13 @@ fun NoteRoute(
     onNavigateUp: () -> Unit,
     onOpenNote: (NoteId) -> Unit,
     onRenameNavigate: (NoteId, NoteId) -> Unit,
+    weaveAction: @Composable (() -> TextRange?) -> Unit = {},
     modifier: Modifier = Modifier,
+    passage: PassageAnchor? = null,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val navigateUp by rememberUpdatedState(onNavigateUp)
+    val export = rememberDraftExport()
     val leaveReady = state.leave == NoteLeave.Ready
     LaunchedEffect(state.rename, leaveReady) {
         state.rename?.let { rename ->
@@ -142,7 +143,8 @@ fun NoteRoute(
             navigateUp()
         }
     }
-    val editorActive = LocalNavAnimatedContentScope.current.transition.targetState == EnterExitState.Visible
+    val navTransition = LocalNavAnimatedContentScope.current.transition
+    val editorActive = !navTransition.isRunning && navTransition.currentState == EnterExitState.Visible
     val imagePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia(),
     ) { uri -> uri?.let(viewModel::uploadImage) }
@@ -158,61 +160,85 @@ fun NoteRoute(
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { viewModel.onEnterBackground() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.onEnterBackground() }
 
-    when {
-        state.isLoading -> NoteLoadingScreen(
-            onNavigateUp = onNavigateUp,
-            modifier = modifier,
-        )
+    val sharedModifier = modifier.noteSharedBounds(
+        key = noteSharedBoundsKey(noteId.vaultId.value, noteId.path.relativePath),
+        isExpanded = true,
+    )
 
-        state.loadFailed -> NoteLoadErrorScreen(
-            onNavigateUp = onNavigateUp,
-            onRetry = viewModel::load,
-            modifier = modifier,
-        )
+    Box(
+        modifier = sharedModifier
+            .fillMaxSize()
+            .background(LoomaTokens.colors.noteCanvas),
+    ) {
+        when {
+            state.isLoading -> NoteLoadingScreen(
+                onNavigateUp = onNavigateUp,
+                modifier = Modifier.fillMaxSize(),
+            )
 
-        else -> {
-            val imageContext = state.imageContext
-            val resolver = remember(imageContext) {
-                if (imageContext == null) {
-                    { _: String -> null }
-                } else {
-                    { link: String ->
-                        resolveImageSource(imageContext.vaultRoot, imageContext.noteFile, link)
+            state.readOnlyPreview != null -> NoteStatusScaffold(onNavigateUp, Modifier.fillMaxSize()) { padding ->
+                Column(Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = pageMargin())) {
+                    Text(stringResource(R.string.editor_encoding_readonly), style = MaterialTheme.typography.titleMedium)
+                    androidx.compose.foundation.text.selection.SelectionContainer {
+                        Text(state.readOnlyPreview.orEmpty())
                     }
                 }
             }
-            val retryResolver = remember(imageContext) {
-                imageContext?.let { context ->
-                    { link: String ->
-                        resolveImageSource(context.vaultRoot, context.noteFile, link, refreshAttachments = true)
+
+            state.loadFailed -> NoteLoadErrorScreen(
+                onNavigateUp = onNavigateUp,
+                onRetry = viewModel::load,
+                modifier = Modifier.fillMaxSize(),
+            )
+
+            else -> {
+                val imageContext = state.imageContext
+                val resolver = remember(imageContext) {
+                    if (imageContext == null) {
+                        { _: String -> null }
+                    } else {
+                        { link: String ->
+                            resolveImageSource(imageContext.vaultRoot, imageContext.noteFile, link)
+                        }
                     }
                 }
-            }
-            CompositionLocalProvider(
-                LocalImageSourceResolver provides resolver,
-                LocalImageSourceRetryResolver provides retryResolver,
-            ) {
-                NoteWorkspace(
-                    state = state,
-                    contentBuffer = viewModel.editor,
-                    titleBuffer = titleBuffer,
-                    onTitleFocusChange = onTitleFocusChange,
-                    onCommitTitle = viewModel::commitTitle,
-                    onTitleErrorShown = viewModel::onTitleErrorShown,
-                    onRenameNoticeShown = viewModel::onRenameNoticeShown,
-                    onRequestLeave = { clearFocus -> viewModel.requestLeave(clearFocus) },
-                    onRetrySave = viewModel::retrySave,
-                    onOverwrite = viewModel::overwrite,
-                    onReloadFromDisk = viewModel::reloadFromDisk,
-                    onOpenNote = { id ->
-                        if (viewModel.prepareToOpenLinkedNote()) onOpenNote(id)
-                    },
-                    onPickImage = pickImage,
-                    onImageInserted = viewModel::onImageInserted,
-                    onImageErrorShown = viewModel::onImageErrorShown,
-                    editorActive = editorActive,
-                    modifier = modifier,
-                )
+                val retryResolver = remember(imageContext) {
+                    imageContext?.let { context ->
+                        { link: String ->
+                            resolveImageSource(context.vaultRoot, context.noteFile, link, refreshAttachments = true)
+                        }
+                    }
+                }
+                CompositionLocalProvider(
+                    LocalImageSourceResolver provides resolver,
+                    LocalImageSourceRetryResolver provides retryResolver,
+                ) {
+                    NoteWorkspace(
+                        state = state,
+                        contentBuffer = viewModel.editor,
+                        titleBuffer = titleBuffer,
+                        onTitleFocusChange = onTitleFocusChange,
+                        onCommitTitle = viewModel::commitTitle,
+                        onTitleErrorShown = viewModel::onTitleErrorShown,
+                        onRenameNoticeShown = viewModel::onRenameNoticeShown,
+                        onRequestLeave = { clearFocus -> viewModel.requestLeave(clearFocus) },
+                        onRetrySave = viewModel::retrySave,
+                        onOverwrite = viewModel::overwrite,
+                        onReloadFromDisk = viewModel::reloadFromDisk,
+                        onOpenNote = { id ->
+                            if (viewModel.prepareToOpenLinkedNote()) onOpenNote(id)
+                        },
+                        weaveAction = weaveAction,
+                        onPickImage = pickImage,
+                        onImageInserted = viewModel::onImageInserted,
+                        onImageErrorShown = viewModel::onImageErrorShown,
+                        onExport = { export(state.fileName, viewModel.editor.snapshot()) },
+                        editorActive = editorActive,
+                        passage = passage,
+                        matchesPassage = viewModel::matchesPassage,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
         }
     }
@@ -234,7 +260,7 @@ fun NoteRoute(
 @Composable
 private fun NoteWorkspace(
     state: NoteUiState,
-    contentBuffer: TextFieldState,
+    contentBuffer: NoteEditorState,
     titleBuffer: TextFieldState,
     onCommitTitle: (String) -> Unit,
     onTitleErrorShown: () -> Unit,
@@ -247,41 +273,36 @@ private fun NoteWorkspace(
     onPickImage: () -> Unit,
     onImageInserted: () -> Unit,
     onImageErrorShown: () -> Unit,
+    onExport: () -> Unit = {},
+    weaveAction: @Composable (() -> TextRange?) -> Unit = {},
     onTitleFocusChange: (Boolean) -> Unit = {},
     editorActive: Boolean = true,
     modifier: Modifier = Modifier,
+    passage: PassageAnchor? = null,
+    matchesPassage: (PassageAnchor) -> Boolean = { false },
 ) {
-    val formatState by remember(contentBuffer) {
-        derivedStateOf {
-            val selection = contentBuffer.selection
-            MarkdownEditing.formatState(
-                text = contentBuffer.text.toString(),
-                selection = TextSelection(selection.start, selection.end),
-            )
-        }
-    }
+    val formatState = remember(contentBuffer) { mutableStateOf(MarkdownFormatState()) }
     var mode by rememberSaveable {
-        mutableStateOf(if (contentBuffer.text.length >= LARGE_NOTE_READ_THRESHOLD) NoteMode.Read else NoteMode.Edit)
+        mutableStateOf(
+            if (passage != null) NoteMode.Read else NoteMode.Edit,
+        )
     }
-    var linkPanelOpen by rememberSaveable { mutableStateOf(false) }
-    var initialTitleFocusTaken by rememberSaveable { mutableStateOf(false) }
-    val readScroll = rememberLazyListState()
-    val editScroll = rememberScrollState()
-    val modeScroll = remember(contentBuffer, readScroll, editScroll) { NoteModeScroll(readScroll, editScroll) }
-    var pendingModeScroll by remember(contentBuffer) { mutableStateOf<ModeScrollRequest?>(null) }
-    var modeScrollReturn by remember(contentBuffer) { mutableStateOf<ModeScrollReturn?>(null) }
-    val modeScrollObserver = remember(contentBuffer) {
-        object : NestedScrollConnection {
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput && consumed.y != 0f) {
-                    pendingModeScroll = null
-                    modeScrollReturn = null
-                }
-                return Offset.Zero
+    val fences = remember(contentBuffer) { FenceIndex() }
+    LaunchedEffect(contentBuffer, mode, editorActive) {
+        if (mode != NoteMode.Edit || !editorActive) return@LaunchedEffect
+        snapshotFlow { contentBuffer.contentVersion to contentBuffer.selection }.collectLatest { (_, selection) ->
+            kotlinx.coroutines.delay(48)
+            val text = contentBuffer.snapshot()
+            formatState.value = withContext(Dispatchers.Default) {
+                MarkdownEditing.formatState(text, TextSelection(selection.start, selection.end), fences)
             }
         }
     }
-    val bodyFocus = remember { FocusRequester() }
+    var passageOpened by rememberSaveable(passage) { mutableStateOf(false) }
+    var linkPanelOpen by rememberSaveable { mutableStateOf(false) }
+    var initialTitleFocusTaken by rememberSaveable { mutableStateOf(false) }
+    val modeScrollState = rememberNoteModeScrollState(contentBuffer)
+    val readScroll = modeScrollState.readScroll
     val titleFocus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -291,7 +312,7 @@ private fun NoteWorkspace(
     val modeExit = fadeOut(motion.fastEffectsSpec())
     val appBarState = rememberTopAppBarState()
     val appBarScroll = TopAppBarDefaults.pinnedScrollBehavior(
-        scrollableState = if (mode == NoteMode.Read) readScroll else editScroll,
+        scrollableState = readScroll,
         state = appBarState,
     )
     val scope = rememberCoroutineScope()
@@ -317,16 +338,17 @@ private fun NoteWorkspace(
     }
 
     var preview by remember(contentBuffer) { mutableStateOf<PreparedMarkdown?>(null) }
-    LaunchedEffect(contentBuffer, editorActive) {
+    LaunchedEffect(contentBuffer, editorActive, mode) {
         if (!editorActive) return@LaunchedEffect
-        snapshotFlow { contentBuffer.text.toString() }.collectLatest { source ->
+        snapshotFlow {
+            if (mode == NoteMode.Edit && contentBuffer.length >= LARGE_NOTE_READ_THRESHOLD) null
+            else contentBuffer.contentVersion
+        }.collectLatest { version ->
+            if (version == null) return@collectLatest
+            val source = contentBuffer.snapshot()
             if (preview?.source == source && preview !is PreparedMarkdown.Opening) return@collectLatest
-            if (mode == NoteMode.Edit) {
-                withTimeoutOrNull(READ_PREVIEW_IDLE_MILLIS) {
-                    snapshotFlow { mode }.first { it == NoteMode.Read }
-                }
-            }
-            if (source.length >= LARGE_NOTE_READ_THRESHOLD && preview?.source != source) {
+            if (mode == NoteMode.Edit) delay(READ_PREVIEW_IDLE_MILLIS)
+            if (source.length >= LARGE_NOTE_READ_THRESHOLD && (preview == null || preview is PreparedMarkdown.Failed)) {
                 prepareMarkdownOpening(source)?.let { preview = it }
             }
             preview = prepareMarkdown(source)
@@ -334,54 +356,41 @@ private fun NoteWorkspace(
     }
 
     LaunchedEffect(mode) {
-        appBarState.contentOffset = 0f
+        appBarState.contentOffset = if (mode == NoteMode.Edit) -contentBuffer.totalScrollOffsetY else 0f
         if (mode == NoteMode.Read) {
             linkPanelOpen = false
             focusManager.clearFocus()
+            contentBuffer.clearFocus()
             keyboard?.hide()
         }
     }
 
-    val request = pendingModeScroll
-    val readRequest = request is ModeScrollRequest.Read || request is ModeScrollRequest.ReadOffset
-    val requestedPreview = if (readRequest) preview else null
-    val editRestoreSource = when (request) {
-        is ModeScrollRequest.Edit, is ModeScrollRequest.EditOffset -> contentBuffer.text.toString()
-        else -> null
+    LaunchedEffect(passageOpened, preview, mode, state.showInlineTitle, editorActive) {
+        if (passage == null || passageOpened || !editorActive) return@LaunchedEffect
+        if (!matchesPassage(passage)) {
+            passageOpened = true
+            scope.launch { snackbarHostState.showSnackbar(resources.getString(R.string.note_passage_changed)) }
+            return@LaunchedEffect
+        }
+        val reading = (preview as? PreparedMarkdown.Ready)?.takeIf { it.source == contentBuffer.snapshot() }
+            ?: return@LaunchedEffect
+        if (mode == NoteMode.Read) {
+            modeScrollState.openPassage(passage.start, reading, state.showInlineTitle)
+        }
+        passageOpened = true
     }
-    LaunchedEffect(request, requestedPreview, editRestoreSource, state.showInlineTitle) {
-        val currentPreview = (requestedPreview as? PreparedMarkdown.Ready)?.takeIf {
-            it.source == contentBuffer.text.toString()
-        }
-        when (request) {
-            is ModeScrollRequest.Read -> {
-                currentPreview ?: return@LaunchedEffect
-                modeScroll.restoreRead(
-                    position = request.position,
-                    blocks = currentPreview.blocks,
-                    bodyStart = currentPreview.index.bodyStart,
-                    hasHeader = state.showInlineTitle,
-                )
-            }
-            is ModeScrollRequest.ReadOffset -> {
-                currentPreview ?: return@LaunchedEffect
-                readScroll.scrollToItem(request.itemIndex, request.offset)
-            }
-            is ModeScrollRequest.Edit -> modeScroll.restoreEdit(request.anchor, editRestoreSource ?: return@LaunchedEffect)
-            is ModeScrollRequest.EditOffset -> modeScroll.restoreEdit(
-                request.offset,
-                editRestoreSource ?: return@LaunchedEffect,
-            )
-            null -> return@LaunchedEffect
-        }
-        if (pendingModeScroll === request) pendingModeScroll = null
+
+    val request = modeScrollState.pendingModeScroll
+    val requestedPreview = if (request?.isReadRequest == true) preview else null
+    LaunchedEffect(request, requestedPreview, state.showInlineTitle) {
+        modeScrollState.applyPendingScroll(request, requestedPreview, state.showInlineTitle)
     }
 
     LaunchedEffect(state.imageInsertion) {
         val insertion = state.imageInsertion ?: return@LaunchedEffect
         insertSnippet(contentBuffer, insertion.snippet)
         onImageInserted()
-        bodyFocus.requestFocus()
+        contentBuffer.requestFocus()
     }
 
     LaunchedEffect(state.imageUploadError) {
@@ -411,11 +420,7 @@ private fun NoteWorkspace(
         modifier = modifier
             .fillMaxSize()
             .nestedScroll(appBarScroll.nestedScrollConnection),
-        containerColor = if (mode == NoteMode.Read) {
-            MaterialTheme.colorScheme.surfaceContainerLowest
-        } else {
-            LoomaTokens.colors.noteCanvas
-        },
+        containerColor = LoomaTokens.colors.noteCanvas,
         snackbarHost = {
             SnackbarHost(
                 hostState = snackbarHostState,
@@ -428,36 +433,24 @@ private fun NoteWorkspace(
             NoteTopBar(
                 mode = mode,
                 onNavigateUp = leaveWorkspace,
+                weaveAction = {
+                    NoteNavigator(snapshot = { contentBuffer.snapshot() }, prepared = preview as? PreparedMarkdown.Ready) { source, range ->
+                        if (source == contentBuffer.snapshot()) {
+                            modeScrollState.navigateToRange(mode, source, range)
+                        }
+                    }
+                    weaveAction {
+                        modeScrollState.currentWeaveFocus(mode, preview, state.showInlineTitle)
+                    }
+                },
                 onToggleMode = {
-                    val next = if (mode == NoteMode.Read) NoteMode.Edit else NoteMode.Read
-                    val text = contentBuffer.text.toString()
-                    val returnPosition = modeScrollReturn?.takeIf { it.source == text }?.position
-                    pendingModeScroll = returnPosition ?: run {
-                        when (mode) {
-                            NoteMode.Read -> preview?.visibleBlocks()?.let {
-                                modeScroll.captureRead(
-                                    blocks = it.blocks,
-                                    bodyStart = it.index.bodyStart,
-                                    hasHeader = state.showInlineTitle,
-                                )?.let { anchor -> ModeScrollRequest.Edit(anchor) }
-                            }
-                            NoteMode.Edit -> modeScroll.captureEdit(text)
-                                ?.let { position -> ModeScrollRequest.Read(position) }
-                        }
+                    val next = modeScrollState.prepareModeToggle(mode, preview, state.showInlineTitle)
+                    if (next == NoteMode.Read) {
+                        focusManager.clearFocus(force = true)
+                        contentBuffer.clearFocus()
+                        keyboard?.hide()
+                        if (preview?.source != contentBuffer.snapshot()) preview = null
                     }
-                    modeScrollReturn = if (returnPosition == null) {
-                        val position = when (mode) {
-                            NoteMode.Read -> ModeScrollRequest.ReadOffset(
-                                readScroll.firstVisibleItemIndex,
-                                readScroll.firstVisibleItemScrollOffset,
-                            )
-                            NoteMode.Edit -> ModeScrollRequest.EditOffset(editScroll.value)
-                        }
-                        ModeScrollReturn(text, position)
-                    } else {
-                        null
-                    }
-                    if (next == NoteMode.Read && preview?.source != text) preview = null
                     mode = next
                 },
                 scrollBehavior = appBarScroll,
@@ -468,22 +461,21 @@ private fun NoteWorkspace(
                                 buffer = titleBuffer,
                                 fileName = state.fileName,
                                 isNewNote = state.isNewNote,
-                                textStyle = LoomaTokens.type.sectionTitle.copy(
-                                    textAlign = TextAlign.Center,
-                                ),
+                                isRenaming = state.isRenaming,
+                                textStyle = MaterialTheme.typography.titleMediumEmphasized,
                                 focusRequester = titleFocus,
                                 onCommit = onCommitTitle,
                                 onFocusChange = onTitleFocusChange,
                                 requestInitialFocus = state.isNewNote && !initialTitleFocusTaken,
                                 onInitialFocusShown = { initialTitleFocusTaken = true },
                                 error = state.titleError,
-                                onDone = { bodyFocus.requestFocus() },
+                                onDone = { contentBuffer.requestFocus() },
                             )
                         } else {
                             Text(
                                 text = state.fileName,
-                                style = LoomaTokens.type.sectionTitle,
-                                color = LoomaTokens.colors.title,
+                                style = MaterialTheme.typography.titleMediumEmphasized,
+                                color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -493,39 +485,43 @@ private fun NoteWorkspace(
             )
         },
     ) { innerPadding ->
+        val layoutDirection = LocalLayoutDirection.current
+        val topHorizontalPadding = PaddingValues(
+            top = innerPadding.calculateTopPadding(),
+            start = innerPadding.calculateStartPadding(layoutDirection),
+            end = innerPadding.calculateEndPadding(layoutDirection),
+        )
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .consumeWindowInsets(innerPadding)
-                .imePadding(),
+                .padding(topHorizontalPadding)
+                .consumeWindowInsets(topHorizontalPadding),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             NoteSaveBanner(
                 state = state,
                 onRetry = onRetrySave,
+                onExport = onExport,
                 onReload = onReloadFromDisk,
                 onOverwrite = onOverwrite,
             )
 
             AnimatedContent(
                 targetState = mode,
-                modifier = Modifier.weight(1f).nestedScroll(modeScrollObserver),
+                modifier = Modifier.weight(1f),
                 transitionSpec = { modeEnter togetherWith modeExit using null },
                 label = "note-mode",
             ) { shownMode ->
                 when (shownMode) {
                     NoteMode.Read -> {
                         val renderedPreview = preview
-                        val previewIsCurrent = renderedPreview != null && renderedPreview.source == contentBuffer.text.toString()
-                        val canShowPreview = when {
-                            renderedPreview is PreparedMarkdown.Opening ->
-                                previewIsCurrent && when (request) {
-                                    is ModeScrollRequest.Read -> request.position.atTop
-                                    is ModeScrollRequest.ReadOffset -> request.itemIndex == 0
-                                    else -> readScroll.firstVisibleItemIndex == 0
-                                }
-                            readRequest -> previewIsCurrent
+                        val previewIsCurrent = renderedPreview != null && renderedPreview.source == contentBuffer.snapshot()
+                        val canShowPreview = when (renderedPreview) {
+                            is PreparedMarkdown.Opening ->
+                                modeScrollState.canShowOpeningPreview(
+                                    previewIsCurrent = previewIsCurrent,
+                                    passageReady = passage == null || passageOpened,
+                                )
                             else -> true
                         }
                         NoteReadBody(
@@ -535,12 +531,13 @@ private fun NoteWorkspace(
                             wiki = state.wiki,
                             onWikiLinkClick = onWikiLinkClick,
                             onOpenNote = onOpenNote,
+                            onMissingLink = { uri -> scope.launch { snackbarHostState.showSnackbar(resources.getString(R.string.note_link_missing, uri)) } },
                             title = if (state.showInlineTitle) {
                                 {
                                     Text(
                                         text = state.fileName,
-                                        style = LoomaTokens.type.noteTitle,
-                                        color = LoomaTokens.colors.title,
+                                        style = MaterialTheme.typography.headlineLargeEmphasized,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(bottom = 8.dp),
@@ -551,58 +548,70 @@ private fun NoteWorkspace(
                             },
                             onCheckboxToggle = { rendered, position, checked ->
                                 if (
-                                    rendered.source == contentBuffer.text.toString() &&
+                                    rendered.source == contentBuffer.snapshot() &&
                                     rendered.index.checkboxes.any { it.range.first == position && it.checked != checked }
                                 ) {
-                                    contentBuffer.edit {
-                                        replace(
-                                            position,
-                                            position + MARKER_LENGTH,
-                                            if (checked) CHECKED else UNCHECKED,
-                                        )
-                                    }
+                                    contentBuffer.replaceRange(
+                                        start = position,
+                                        end = position + MARKER_LENGTH,
+                                        replacement = if (checked) CHECKED else UNCHECKED,
+                                        newSelection = contentBuffer.selection,
+                                    )
                                 }
                             },
+                            contentPadding = PaddingValues(
+                                start = pageMargin(),
+                                end = pageMargin(),
+                                top = 8.dp,
+                                bottom = innerPadding.calculateBottomPadding() + 16.dp,
+                            ),
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
 
-                    NoteMode.Edit -> Column(Modifier.fillMaxSize()) {
-                        Column(
+                    NoteMode.Edit -> Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        NoteBodyEditor(
+                            editorState = contentBuffer,
+                            active = editorActive,
+                            onScrollChanged = { offsetY ->
+                                appBarState.contentOffset = -offsetY.toFloat()
+                            },
+                            hideUntilScrolled = modeScrollState.pendingModeScroll is ModeScrollRequest.Edit,
+                            header = if (state.showInlineTitle) {
+                                {
+                                    NoteTitleField(
+                                        buffer = titleBuffer,
+                                        fileName = state.fileName,
+                                        isNewNote = state.isNewNote,
+                                        isRenaming = state.isRenaming,
+                                        textStyle = MaterialTheme.typography.headlineLargeEmphasized,
+                                        focusRequester = titleFocus,
+                                        onCommit = onCommitTitle,
+                                        onFocusChange = { focused ->
+                                            if (focused) contentBuffer.expandHeader()
+                                            onTitleFocusChange(focused)
+                                        },
+                                        requestInitialFocus = state.isNewNote && !initialTitleFocusTaken,
+                                        onInitialFocusShown = { initialTitleFocusTaken = true },
+                                        error = state.titleError,
+                                        onDone = { contentBuffer.requestFocus() },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 4.dp, bottom = 8.dp),
+                                    )
+                                }
+                            } else {
+                                null
+                            },
                             modifier = Modifier
                                 .weight(1f)
-                                .fillMaxWidth()
-                                .verticalScroll(editScroll),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            if (state.showInlineTitle) {
-                                NoteTitleField(
-                                    buffer = titleBuffer,
-                                    fileName = state.fileName,
-                                    isNewNote = state.isNewNote,
-                                    textStyle = LoomaTokens.type.noteTitle,
-                                    focusRequester = titleFocus,
-                                    onCommit = onCommitTitle,
-                                    onFocusChange = onTitleFocusChange,
-                                    requestInitialFocus = state.isNewNote && !initialTitleFocusTaken,
-                                    onInitialFocusShown = { initialTitleFocusTaken = true },
-                                    error = state.titleError,
-                                    onDone = { bodyFocus.requestFocus() },
-                                    modifier = Modifier
-                                        .padding(horizontal = 20.dp, vertical = 4.dp)
-                                        .widthIn(max = NoteColumnMaxWidth)
-                                        .fillMaxWidth(),
-                                )
-                            }
-                            NoteBodyEditor(
-                                active = editorActive,
-                                buffer = contentBuffer,
-                                focusRequester = bodyFocus,
-                                onTextLayout = { modeScroll.editLayout = it },
-                                onTextTopInContent = { modeScroll.editTextOffset = it },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
+                                .fillMaxWidth(),
+                        )
                         if (linkPanelOpen) {
                             WikiLinkPanel(
                                 candidates = state.wiki.linkables,
@@ -612,39 +621,27 @@ private fun NoteWorkspace(
                                         reference = wikiReferenceFor(note, state.wiki.linkables),
                                     )
                                     linkPanelOpen = false
-                                    bodyFocus.requestFocus()
+                                    contentBuffer.requestFocus()
                                 },
                                 onDismiss = {
                                     linkPanelOpen = false
-                                    bodyFocus.requestFocus()
+                                    contentBuffer.requestFocus()
                                 },
                             )
                         }
-                        NoteFormatBar(
+                        NoteEditFormatBar(
                             formatState = formatState,
                             toolbarOrder = state.toolbarOrder,
-                            canUndo = contentBuffer.undoState.canUndo,
-                            canRedo = contentBuffer.undoState.canRedo,
+                            contentBuffer = contentBuffer,
                             isUploadingImage = state.isUploadingImage,
                             wikiLinkOpen = linkPanelOpen,
-                            onCommand = { command ->
-                                applyMarkdownCommand(contentBuffer, command)
-                                bodyFocus.requestFocus()
-                            },
-                            onUndo = {
-                                contentBuffer.undoState.undo()
-                                bodyFocus.requestFocus()
-                            },
-                            onRedo = {
-                                contentBuffer.undoState.redo()
-                                bodyFocus.requestFocus()
-                            },
                             onWikiLink = {
                                 linkPanelOpen = !linkPanelOpen
                                 if (linkPanelOpen) {
                                     focusManager.clearFocus()
+                                    contentBuffer.clearFocus()
                                 } else {
-                                    bodyFocus.requestFocus()
+                                    contentBuffer.requestFocus()
                                 }
                             },
                             onInsertImage = onPickImage,
@@ -657,45 +654,6 @@ private fun NoteWorkspace(
 }
 
 @Composable
-private fun NoteBodyEditor(
-    active: Boolean,
-    buffer: TextFieldState,
-    focusRequester: FocusRequester,
-    onTextLayout: (TextLayoutResult) -> Unit,
-    onTextTopInContent: (Int) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val placeholder = stringResource(R.string.editor_placeholder)
-    NoteTextField(
-        state = buffer,
-        active = active,
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = BodyVerticalPadding)
-            .onGloballyPositioned { onTextTopInContent(it.positionInParent().y.roundToInt()) }
-            .focusRequester(focusRequester),
-        textStyle = LoomaTokens.type.noteBody.copy(
-            color = LoomaTokens.colors.title,
-        ),
-        onTextLayout = onTextLayout,
-        decorator = TextFieldDecorator { innerTextField ->
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                Box(Modifier.widthIn(max = NoteColumnMaxWidth).fillMaxWidth()) {
-                    if (buffer.text.isEmpty()) {
-                        Text(
-                            text = placeholder,
-                            style = LoomaTokens.type.noteBody,
-                            color = LoomaTokens.colors.muted,
-                        )
-                    }
-                    innerTextField()
-                }
-            }
-        },
-    )
-}
-
-@Composable
 private fun NoteReadBody(
     preview: PreparedMarkdown?,
     previewIsCurrent: Boolean,
@@ -703,26 +661,22 @@ private fun NoteReadBody(
     wiki: WikiContext,
     onWikiLinkClick: (String) -> Unit,
     onOpenNote: (NoteId) -> Unit,
+    onMissingLink: (String) -> Unit,
     title: (@Composable () -> Unit)?,
     onCheckboxToggle: (PreparedMarkdown.Ready, position: Int, checked: Boolean) -> Unit,
+    contentPadding: PaddingValues = PaddingValues(horizontal = pageMargin(), vertical = 8.dp),
     modifier: Modifier = Modifier,
 ) {
     val ready = when (preview) {
         null -> {
-            Box(
-                modifier = modifier,
-                contentAlignment = Alignment.Center,
-            ) {
-                LoomaLoadingIndicator()
-            }
+            LoadingPage(modifier = modifier)
             return
         }
         is PreparedMarkdown.Failed -> {
-            Text(
-                text = stringResource(R.string.editor_load_failed),
-                modifier = modifier.padding(24.dp),
-                style = LoomaTokens.type.supporting,
-                color = MaterialTheme.colorScheme.error,
+            MessagePage(
+                title = stringResource(R.string.editor_load_failed),
+                isError = true,
+                modifier = modifier,
             )
             return
         }
@@ -730,54 +684,82 @@ private fun NoteReadBody(
         is PreparedMarkdown.Ready -> preview
     }
     Box(modifier = modifier, contentAlignment = Alignment.TopCenter) {
-        MarkdownBody(
-            preview = ready,
-            onCheckboxToggle = if (previewIsCurrent && preview is PreparedMarkdown.Ready) {
-                { position, checked -> onCheckboxToggle(preview, position, checked) }
-            } else {
-                null
-            },
-            modifier = Modifier
-                .widthIn(max = NoteColumnMaxWidth)
-                .fillMaxWidth(),
-            wiki = wiki,
-            onWikiLinkClick = if (previewIsCurrent) onWikiLinkClick else { _ -> },
-            scrollState = scrollState,
-            header = title,
-            footer = if (preview is PreparedMarkdown.Opening || wiki.backlinks.isEmpty()) null else {
-                {
-                    BacklinksSection(
-                        backlinks = wiki.backlinks,
-                        onOpen = onOpenNote,
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
+        val platform = androidx.compose.ui.platform.LocalUriHandler.current
+        val currentWiki = androidx.compose.runtime.rememberUpdatedState(wiki)
+        val currentOpenNote = androidx.compose.runtime.rememberUpdatedState(onOpenNote)
+        val currentMissingLink = androidx.compose.runtime.rememberUpdatedState(onMissingLink)
+        val currentPreview = androidx.compose.runtime.rememberUpdatedState(preview)
+        val currentPreviewIsCurrent = androidx.compose.runtime.rememberUpdatedState(previewIsCurrent)
+        val currentCheckboxToggle = androidx.compose.runtime.rememberUpdatedState(onCheckboxToggle)
+        val currentWikiLinkClick = androidx.compose.runtime.rememberUpdatedState(onWikiLinkClick)
+        val handler = remember(platform) {
+            object : androidx.compose.ui.platform.UriHandler {
+                override fun openUri(uri: String) {
+                    val target = currentWiki.value.localNote(uri)
+                    when {
+                        target != null -> currentOpenNote.value(target)
+                        android.net.Uri.parse(uri).isRelative -> currentMissingLink.value(uri)
+                        else -> try {
+                            platform.openUri(uri)
+                        } catch (_: IllegalArgumentException) {
+                            currentMissingLink.value(uri)
+                        }
+                    }
                 }
-            },
+            }
+        }
+        CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides handler) {
+            MarkdownBody(
+                preview = ready,
+                onCheckboxToggle = { position, checked ->
+                    val current = currentPreview.value
+                    if (currentPreviewIsCurrent.value && current is PreparedMarkdown.Ready) {
+                        currentCheckboxToggle.value(current, position, checked)
+                    }
+                },
+                modifier = Modifier
+                    .widthIn(max = PageMaxWidth)
+                    .fillMaxWidth(),
+                wiki = wiki,
+                onWikiLinkClick = { target ->
+                    if (currentPreviewIsCurrent.value) {
+                        currentWikiLinkClick.value(target)
+                    }
+                },
+                scrollState = scrollState,
+                contentPadding = contentPadding,
+                header = title,
+                footer = if (preview is PreparedMarkdown.Opening || wiki.backlinks.isEmpty()) null else {
+                    {
+                        BacklinksSection(
+                            backlinks = wiki.backlinks,
+                            onOpen = onOpenNote,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                    }
+                },
+            )
+        }
+        NoteReadScrollbar(
+            state = scrollState,
+            enabled = preview is PreparedMarkdown.Ready,
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight()
+                .padding(bottom = NoteFormatBarHeight),
         )
     }
 }
 
-private val NoteColumnMaxWidth = 640.dp
-private val BodyVerticalPadding = 4.dp
-
-private fun PreparedMarkdown.visibleBlocks(): PreparedMarkdown.Ready? = when (this) {
-    is PreparedMarkdown.Ready -> this
-    is PreparedMarkdown.Opening -> preview
-    is PreparedMarkdown.Failed -> null
-}
-
-private fun insertWikiLink(buffer: TextFieldState, reference: String) {
+private fun insertWikiLink(buffer: NoteEditorState, reference: String) {
     insertSnippet(buffer, "[[$reference]]")
 }
 
-private fun insertSnippet(buffer: TextFieldState, snippet: String) {
+private fun insertSnippet(buffer: NoteEditorState, snippet: String) {
     val selection = buffer.selection
     val start = minOf(selection.start, selection.end)
     val end = maxOf(selection.start, selection.end)
-    buffer.edit {
-        replace(start, end, snippet)
-        this.selection = TextRange(start + snippet.length)
-    }
+    buffer.replaceRange(start, end, snippet, TextRange(start + snippet.length))
 }
 
 private fun titleErrorText(resources: Resources, error: NoteTitleError): String = when (error) {
@@ -801,22 +783,14 @@ private fun imageErrorText(resources: Resources, error: NoteImageError): String 
     NoteImageError.Unknown -> resources.getString(R.string.note_image_error_unknown)
 }
 
-private sealed interface ModeScrollRequest {
-    data class Read(val position: EditScrollPosition) : ModeScrollRequest
-    data class ReadOffset(val itemIndex: Int, val offset: Int) : ModeScrollRequest
-    data class Edit(val anchor: ReadingAnchor) : ModeScrollRequest
-    data class EditOffset(val offset: Int) : ModeScrollRequest
-}
-
-private data class ModeScrollReturn(val source: String, val position: ModeScrollRequest)
-
 private const val LARGE_NOTE_READ_THRESHOLD = 256 * 1024
 private const val READ_PREVIEW_IDLE_MILLIS = 1_500L
 
 @Composable
-private fun NoteLoadingScreen(
+private fun NoteStatusScaffold(
     onNavigateUp: () -> Unit,
     modifier: Modifier = Modifier,
+    content: @Composable (PaddingValues) -> Unit,
 ) {
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -828,13 +802,17 @@ private fun NoteLoadingScreen(
                 onToggleMode = null,
             )
         },
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier.fillMaxSize().padding(innerPadding),
-            contentAlignment = Alignment.Center,
-        ) {
-            DelayedLoadingIndicator(loading = true)
-        }
+        content = content,
+    )
+}
+
+@Composable
+private fun NoteLoadingScreen(
+    onNavigateUp: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    NoteStatusScaffold(onNavigateUp = onNavigateUp, modifier = modifier) { innerPadding ->
+        LoadingPage(modifier = Modifier.padding(innerPadding))
     }
 }
 
@@ -844,46 +822,63 @@ private fun NoteLoadErrorScreen(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = LoomaTokens.colors.noteCanvas,
-        topBar = {
-            NoteTopBar(
-                mode = NoteMode.Read,
-                onNavigateUp = onNavigateUp,
-                onToggleMode = null,
-            )
-        },
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.editor_load_failed),
-                style = LoomaTokens.type.supporting,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            FilledTonalButton(onClick = onRetry) { Text(stringResource(R.string.editor_reload)) }
-        }
+    NoteStatusScaffold(onNavigateUp = onNavigateUp, modifier = modifier) { innerPadding ->
+        MessagePage(
+            title = stringResource(R.string.editor_load_failed),
+            isError = true,
+            actionLabel = stringResource(R.string.editor_reload),
+            onAction = onRetry,
+            modifier = Modifier.padding(innerPadding),
+        )
     }
+}
+
+@Composable
+private fun NoteEditFormatBar(
+    formatState: State<MarkdownFormatState>,
+    toolbarOrder: List<ToolbarItem>,
+    contentBuffer: NoteEditorState,
+    isUploadingImage: Boolean,
+    wikiLinkOpen: Boolean,
+    onWikiLink: () -> Unit,
+    onInsertImage: () -> Unit,
+) {
+    NoteFormatBar(
+        formatState = formatState.value,
+        toolbarOrder = toolbarOrder,
+        canUndo = contentBuffer.canUndo,
+        canRedo = contentBuffer.canRedo,
+        isUploadingImage = isUploadingImage,
+        wikiLinkOpen = wikiLinkOpen,
+        onCommand = { command ->
+            applyMarkdownCommand(contentBuffer, command)
+            contentBuffer.requestFocus()
+        },
+        onUndo = {
+            contentBuffer.undo()
+            contentBuffer.requestFocus()
+        },
+        onRedo = {
+            contentBuffer.redo()
+            contentBuffer.requestFocus()
+        },
+        onWikiLink = onWikiLink,
+        onInsertImage = onInsertImage,
+    )
 }
 
 @Preview(showBackground = true, heightDp = 780)
 @Composable
 private fun NoteWorkspacePreview() {
-    val content = "# 周会记录\n\n- [ ] 补充**设计稿**\n- [x] 对齐接口\n\n> 记得同步给 @所有人"
+    val content = "# 鍛ㄤ細璁板綍\n\n- [ ] 琛ュ厖**璁捐绋?*\n- [x] 瀵归綈鎺ュ彛\n\n> 璁板緱鍚屾缁?@鎵€鏈変汉"
     LoomaTheme(dynamicColor = false) {
         NoteWorkspace(
             state = NoteUiState(
                 isLoading = false,
-                fileName = "周会记录",
+                fileName = "鍛ㄤ細璁板綍",
             ),
-            contentBuffer = remember { TextFieldState(content) },
-            titleBuffer = remember { TextFieldState("周会记录") },
+            contentBuffer = remember { NoteEditorState(content) },
+            titleBuffer = remember { TextFieldState("鍛ㄤ細璁板綍") },
             onCommitTitle = {},
             onTitleErrorShown = {},
             onRenameNoticeShown = {},

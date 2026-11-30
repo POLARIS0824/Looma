@@ -1,0 +1,1 @@
+Local-first Markdown notes with on-device AI that reads your vault

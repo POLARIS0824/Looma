@@ -1,7 +1,7 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-
 package com.example.looma.feature.home.components
 
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -10,32 +10,48 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import com.example.looma.R
+import com.example.looma.feature.home.HomeSelection
+import com.example.looma.feature.home.HomeSelectionActions
 import com.example.looma.ui.components.LoomaIcon
 import com.example.looma.ui.theme.LoomaTokens
+import com.example.looma.ui.theme.TABULAR_FIGURES
 
 @Composable
 internal fun HomeSelectionBar(
-    title: String,
-    showRename: Boolean,
-    showInfo: Boolean,
-    onCloseClick: () -> Unit,
-    onRenameClick: () -> Unit,
-    onMoveClick: () -> Unit,
-    onInfoClick: () -> Unit,
-    onDeleteClick: () -> Unit,
+    selection: HomeSelection,
+    selectedNoteCount: Int,
+    actions: HomeSelectionActions,
 ) {
+    val title = when (selection) {
+        is HomeSelection.Folder -> selection.item.name
+        is HomeSelection.Notes -> stringResource(R.string.home_selection_count, selectedNoteCount)
+        HomeSelection.None -> ""
+    }
+    val showRename = when (selection) {
+        is HomeSelection.Folder -> true
+        is HomeSelection.Notes -> selectedNoteCount == 1
+        HomeSelection.None -> false
+    }
+    val showInfo = selection is HomeSelection.Notes && selectedNoteCount == 1
+    val onRenameClick = if (selection is HomeSelection.Folder) actions.onRenameFolderClick else actions.onRenameClick
+    val onDeleteClick = if (selection is HomeSelection.Folder) actions.onDeleteFolderClick else actions.onDeleteClick
+
     TopAppBar(
         title = {
             Text(
                 text = title,
-                style = LoomaTokens.type.pageTitle,
-                color = LoomaTokens.colors.title,
+                style = if (selection is HomeSelection.Notes) {
+                    MaterialTheme.typography.titleLargeEmphasized.copy(fontFeatureSettings = TABULAR_FIGURES)
+                } else {
+                    MaterialTheme.typography.titleLargeEmphasized
+                },
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         },
         navigationIcon = {
-            IconButton(onClick = onCloseClick) {
+            IconButton(onClick = actions.onClearSelection, shapes = IconButtonDefaults.shapes()) {
                 LoomaIcon(
                     iconRes = R.drawable.ic_close,
                     contentDescription = stringResource(R.string.home_selection_close),
@@ -43,27 +59,27 @@ internal fun HomeSelectionBar(
             }
         },
         actions = {
-            IconButton(onClick = onRenameClick, enabled = showRename) {
+            IconButton(onClick = onRenameClick, enabled = showRename, shapes = IconButtonDefaults.shapes()) {
                 LoomaIcon(
                     iconRes = R.drawable.ic_editor_edit,
                     contentDescription = stringResource(R.string.home_selection_rename),
                 )
             }
-            IconButton(onClick = onMoveClick) {
+            IconButton(onClick = actions.onMoveClick, shapes = IconButtonDefaults.shapes()) {
                 LoomaIcon(
                     iconRes = R.drawable.ic_move,
                     contentDescription = stringResource(R.string.home_selection_move),
                 )
             }
             if (showInfo) {
-                IconButton(onClick = onInfoClick) {
+                IconButton(onClick = actions.onInfoClick, shapes = IconButtonDefaults.shapes()) {
                     LoomaIcon(
                         iconRes = R.drawable.ic_info,
                         contentDescription = stringResource(R.string.home_selection_info),
                     )
                 }
             }
-            IconButton(onClick = onDeleteClick) {
+            IconButton(onClick = onDeleteClick, shapes = IconButtonDefaults.shapes()) {
                 LoomaIcon(
                     iconRes = R.drawable.ic_delete,
                     contentDescription = stringResource(R.string.home_selection_delete),
@@ -72,8 +88,8 @@ internal fun HomeSelectionBar(
         },
         colors = TopAppBarDefaults.topAppBarColors(
             containerColor = LoomaTokens.colors.page,
-            navigationIconContentColor = LoomaTokens.colors.title,
-            actionIconContentColor = LoomaTokens.colors.title,
+            navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
+            actionIconContentColor = MaterialTheme.colorScheme.onSurface,
         ),
     )
 }

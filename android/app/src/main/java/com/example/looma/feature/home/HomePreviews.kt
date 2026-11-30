@@ -1,5 +1,6 @@
 package com.example.looma.feature.home
 
+import androidx.compose.material3.MaterialTheme
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,13 +31,14 @@ private fun previewState(
 ): HomeUiState = HomeUiState(
     vaultName = "Looma",
     notes = notes.orderedBy(HomeSort.LAST_MODIFIED),
-    searchResults = searchNotes(notes.orderedBy(HomeSort.LAST_MODIFIED), emptyMap(), query),
-    query = query,
+    search = HomeSearchUiState(
+        query = query,
+        results = searchNotes(notes.orderedBy(HomeSort.LAST_MODIFIED), emptyMap(), query),
+    ),
     isGridMode = isGridMode,
     isLoading = false,
     files = previewIndex(notes).files(path, HomeSort.LAST_MODIFIED),
     selection = selection,
-    selectedNotes = notes.selected(selection, HomeSort.LAST_MODIFIED),
 )
 
 private fun previewIndex(notes: List<HomeNoteItem>): HomeVaultIndex {
@@ -159,7 +161,7 @@ private fun HomeSearchResultsPreview() {
                 Text(
                     text = "搜索 Java",
                     modifier = Modifier.padding(20.dp),
-                    style = LoomaTokens.type.pageTitle,
+                    style = MaterialTheme.typography.titleLargeEmphasized,
                 )
                 HomeSearchResults(
                     query = "Java",

@@ -23,10 +23,24 @@ class MarkdownParserLinksTest {
     }
 
     @Test
-    fun `first image reference still prefers a markdown image`() {
-        val metadata = parser.parse("![[cover.png]]\n\n![图](pics/photo.jpg)", "笔记")
+    fun `image references keep document order and skip code blocks`() {
+        val text = """
+            ```md
+            ![code](code.png)
+            ![[code-wiki.png]]
+            ```
 
-        assertEquals("pics/photo.jpg", metadata.firstImageReference)
+            `![inline](inline.png)`
+
+            ![[cover.png]]
+
+            ![图](pics/photo.jpg)
+        """.trimIndent()
+        val metadata = parser.parse(text, "笔记")
+
+        assertEquals("cover.png", metadata.firstImageReference)
+        assertEquals(listOf("cover.png", "pics/photo.jpg"), metadata.imageReferences)
+        assertEquals(listOf("cover.png", "pics/photo.jpg"), parser.parseForIndex(text, "笔记").imageReferences)
     }
 
     @Test
@@ -34,5 +48,40 @@ class MarkdownParserLinksTest {
         val metadata = parser.parse("![[cover.png]]", "笔记")
 
         assertEquals("cover.png", metadata.firstImageReference)
+    }
+
+    @Test
+    fun `extracts link-wrapped images, reference images, and prefers image destination over alt link`() {
+        val text = """
+            [![badge](cover.png)](https://example.com)
+            [![[wiki-cover.png]]](https://example.com)
+            [![ref-badge](ref-cover.png)][jump]
+            ![alt][img-ref]
+            ![collapsed][]
+            ![shortcut]
+            ![photo by [Alice](https://example.com)](local.png)
+
+            [jump]: https://example.com/jump
+            [img-ref]: ref-img.png
+            [collapsed]: collapsed.png
+            [shortcut]: shortcut.png
+        """.trimIndent()
+
+        val expected = listOf(
+            "cover.png",
+            "wiki-cover.png",
+            "ref-cover.png",
+            "ref-img.png",
+            "collapsed.png",
+            "shortcut.png",
+            "local.png",
+        )
+        val parsed = parser.parse(text, "笔记")
+        val forIndex = parser.parseForIndex(text, "笔记")
+
+        assertEquals("cover.png", parsed.firstImageReference)
+        assertEquals(expected, parsed.imageReferences)
+        assertEquals("cover.png", forIndex.firstImageReference)
+        assertEquals(expected, forIndex.imageReferences)
     }
 }

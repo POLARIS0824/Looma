@@ -2,6 +2,7 @@ package com.example.looma.data.note
 
 import com.example.looma.domain.model.FolderPath
 import com.example.looma.domain.model.NotePath
+import com.example.looma.domain.model.removeMarkdownSuffix
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -99,9 +100,7 @@ internal class VaultFileOps(root: File) {
     fun renameFolder(path: FolderPath, newName: String): FolderPath {
         val directory = folderDirectory(path)
         val destination = renameFolderDestination(path, newName)
-        if (destination != directory && !directory.renameTo(destination)) {
-            throw VaultFileException(VaultFileFailure.IO)
-        }
+        moveReplacingCase(directory, destination)
         return FolderPath(destination.relativeTo(root).invariantSeparatorsPath)
     }
 
@@ -109,12 +108,17 @@ internal class VaultFileOps(root: File) {
         val directory = folderDirectory(path)
         if (directory == root) throw VaultFileException(VaultFileFailure.INVALID_PATH)
         if (!directory.isDirectory) throw VaultFileException(VaultFileFailure.NOT_FOUND)
-        val parent = directory.parentFile ?: throw VaultFileException(VaultFileFailure.INVALID_PATH)
-        val destination = File(parent, validateName(newName, folder = true)).canonicalFile
-        if (!isInside(destination) || destination == root) {
+        val parent = (directory.parentFile ?: throw VaultFileException(VaultFileFailure.INVALID_PATH)).canonicalFile
+        val destination = File(parent, validateName(newName, folder = true))
+        if (!isInside(destination) || destination.canonicalFile == root) {
             throw VaultFileException(VaultFileFailure.INVALID_PATH)
         }
-        if (destination != directory && destination.exists()) throw VaultFileException(VaultFileFailure.NAME_TAKEN)
+        if (destination.name == directory.name && parent.path == directory.parentFile?.canonicalFile?.path) {
+            return directory
+        }
+        if (destination.exists() && !isSameInode(directory, destination)) {
+            throw VaultFileException(VaultFileFailure.NAME_TAKEN)
+        }
         return destination
     }
 
@@ -146,17 +150,27 @@ internal class VaultFileOps(root: File) {
 
     fun deleteFolder(path: FolderPath): List<TrashRecord> = trashFolder(path, continueOnFailure = false).records
 
-    fun deleteFolderWithOutcome(path: FolderPath): FolderTrashResult = trashFolder(path, continueOnFailure = true)
+    fun folderNotePaths(path: FolderPath): List<NotePath> {
+        val files = mutableListOf<File>()
+        collectNotes(directoryForDeletion(path), files)
+        return files.map { NotePath(it.relativeTo(root).invariantSeparatorsPath) }
+    }
+
+    fun deleteFolderWithOutcome(path: FolderPath, expected: List<NotePath>? = null): FolderTrashResult =
+        trashFolder(path, continueOnFailure = true, expected = expected)
 
     fun deleteEmptyFolder(path: FolderPath): Boolean {
         val directory = directoryForDeletion(path)
         return directory.list()?.isEmpty() == true && directory.delete()
     }
 
-    private fun trashFolder(path: FolderPath, continueOnFailure: Boolean): FolderTrashResult {
+    private fun trashFolder(path: FolderPath, continueOnFailure: Boolean, expected: List<NotePath>? = null): FolderTrashResult {
         val directory = directoryForDeletion(path)
         val notes = mutableListOf<File>()
         collectNotes(directory, notes)
+        if (expected != null && notes.map { NotePath(it.relativeTo(root).invariantSeparatorsPath) } != expected) {
+            throw VaultFileException(VaultFileFailure.IO)
+        }
         val records = mutableListOf<TrashRecord>()
         var failed = 0
         for (note in notes) {
@@ -181,15 +195,38 @@ internal class VaultFileOps(root: File) {
 
     fun rename(note: File, newName: String): File {
         val destination = renameDestination(note, newName)
-        if (destination != note && !note.renameTo(destination)) throw VaultFileException(VaultFileFailure.IO)
+        moveReplacingCase(note, destination)
         return destination
     }
 
     fun renameDestination(note: File, newName: String): File {
-        val destination = File(note.parentFile, "${validateName(newName, folder = false)}$MARKDOWN_SUFFIX").canonicalFile
+        val parent = (note.parentFile ?: root).canonicalFile
+        val destination = File(parent, "${validateName(newName, folder = false)}$MARKDOWN_SUFFIX")
         if (!isInside(destination)) throw VaultFileException(VaultFileFailure.INVALID_PATH)
-        if (destination != note && destination.exists()) throw VaultFileException(VaultFileFailure.NAME_TAKEN)
+        if (destination.name == note.name && parent.path == note.parentFile?.canonicalFile?.path) {
+            return note
+        }
+        if (destination.exists() && !isSameInode(note, destination)) {
+            throw VaultFileException(VaultFileFailure.NAME_TAKEN)
+        }
         return destination
+    }
+
+    private fun isSameInode(a: File, b: File): Boolean =
+        a.exists() && b.exists() && runCatching { Files.isSameFile(a.toPath(), b.toPath()) }.getOrDefault(false)
+
+    private fun moveReplacingCase(source: File, destination: File) {
+        if (source.path == destination.path) return
+        if (isSameInode(source, destination)) {
+            val hop = File(source.parentFile, ".looma-rename-${UUID.randomUUID()}")
+            if (!source.renameTo(hop)) throw VaultFileException(VaultFileFailure.IO)
+            if (!hop.renameTo(destination)) {
+                hop.renameTo(source)
+                throw VaultFileException(VaultFileFailure.IO)
+            }
+            return
+        }
+        if (!source.renameTo(destination)) throw VaultFileException(VaultFileFailure.IO)
     }
 
     fun ensureFolder(path: FolderPath): File {
@@ -200,14 +237,23 @@ internal class VaultFileOps(root: File) {
         return directory
     }
 
-    fun newNoteFile(folder: FolderPath, title: String, fallbackName: String): File {
+    fun newNoteFile(folder: FolderPath, title: String, fallbackName: String, staged: File? = null): File {
         val directory = ensureFolder(folder)
         val base = safeFilename(title, fallbackName)
         for (index in 0..MAX_DUPLICATES) {
             val name = if (index == 0) "$base$MARKDOWN_SUFFIX" else "$base ($index)$MARKDOWN_SUFFIX"
             val candidate = File(directory, name).canonicalFile
             if (!isInside(candidate)) throw VaultFileException(VaultFileFailure.INVALID_PATH)
-            if (candidate.createNewFile()) return candidate
+            if (staged == null) {
+                if (candidate.createNewFile()) return candidate
+            } else {
+                try {
+                    java.nio.file.Files.move(staged.toPath(), candidate.toPath())
+                    return candidate
+                } catch (_: java.nio.file.FileAlreadyExistsException) {
+                    continue
+                }
+            }
         }
         throw VaultFileException(VaultFileFailure.NAME_TAKEN)
     }
@@ -220,11 +266,11 @@ internal class VaultFileOps(root: File) {
         return destination
     }
 
-    fun moveDestination(note: File, target: FolderPath): File {
+    fun moveDestination(note: File, target: FolderPath, reserved: Set<String> = emptySet()): File {
         val directory = folderDirectory(target)
         if (directory.exists() && !directory.isDirectory) throw VaultFileException(VaultFileFailure.INVALID_PATH)
-        if (directory == note.parentFile) return note
-        return uniqueIn(directory, note.name)
+        if (directory.path == note.parentFile?.path) return note
+        return uniqueIn(directory, note.name, reserved)
     }
 
     fun trash(note: File, deletedAt: Instant = Instant.now()): TrashRecord {
@@ -334,19 +380,19 @@ internal class VaultFileOps(root: File) {
         if (remaining.isEmpty()) directory.delete()
     }
 
-    private fun uniqueIn(directory: File, filename: String): File {
-        val base = filename.removeSuffix(MARKDOWN_SUFFIX)
+    private fun uniqueIn(directory: File, filename: String, reserved: Set<String> = emptySet()): File {
+        val base = filename.removeMarkdownSuffix()
         for (index in 0..MAX_DUPLICATES) {
             val name = if (index == 0) "$base$MARKDOWN_SUFFIX" else "$base ($index)$MARKDOWN_SUFFIX"
             val candidate = File(directory, name).canonicalFile
             if (!isInside(candidate)) throw VaultFileException(VaultFileFailure.INVALID_PATH)
-            if (!candidate.exists()) return candidate
+            if (!candidate.exists() && name.lowercase() !in reserved) return candidate
         }
         throw VaultFileException(VaultFileFailure.NAME_TAKEN)
     }
 
     private fun validateName(raw: String, folder: Boolean): String {
-        val name = raw.trim().removeSuffix(MARKDOWN_SUFFIX).trim(' ', '.')
+        val name = raw.trim().removeMarkdownSuffix().trim(' ', '.')
         if (name.isEmpty()) throw VaultFileException(VaultFileFailure.INVALID_NAME)
         if (name == "." || name == ".." || name.startsWith('.')) {
             throw VaultFileException(VaultFileFailure.INVALID_NAME)
@@ -391,7 +437,7 @@ internal class VaultFileOps(root: File) {
 
 internal fun safeFilename(raw: String, fallback: String): String {
     val name = raw.trim()
-        .removeSuffix(VaultFileOps.MARKDOWN_SUFFIX)
+        .removeMarkdownSuffix()
         .replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_")
         .trim(' ', '.')
         .take(72)

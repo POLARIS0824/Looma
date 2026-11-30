@@ -1,0 +1,31 @@
+<p>Looma 把笔记保存为你选定文件夹里的 <code>.md</code> 文件。用 Obsidian 打开同一个文件夹，内容完全一致。</p>
+
+<p><b>笔记始终属于你</b></p>
+<ul>
+<li>每篇笔记都是 UTF-8 Markdown 文件。应用只保存索引，索引随时可以从文件重建。</li>
+<li>兼容 Obsidian 语法：双链、别名、图片嵌入、标签、frontmatter 和 LaTeX 公式。</li>
+<li>重命名笔记时，所有指向它的链接一起更新。反向链接列出所有链入的笔记。</li>
+<li>原子写入、冲突副本，以及笔记库内的回收站。</li>
+</ul>
+
+<p><b>按关键词或按意思搜索</b></p>
+<ul>
+<li>关键词搜索匹配标题、正文和标签，并高亮上下文。</li>
+<li>语义搜索使用在手机上运行的 EmbeddingGemma。</li>
+<li>Weave 关联推荐相关笔记并插入链接。</li>
+</ul>
+
+<p><b>向笔记提问</b></p>
+<ul>
+<li>Agent 用搜索、阅读和新建工具查笔记库，回答时注明引用的笔记。</li>
+<li>可以用 LiteRT-LM 离线运行 Gemma 4，也可以填自己的 OpenAI 兼容、Anthropic 或 Gemini API key。</li>
+<li>在笔记库里放文件就能添加自定义 skill。</li>
+</ul>
+
+<p><b>无需账号的同步</b></p>
+<ul>
+<li>与 Cloudflare R2 或任意 S3 兼容存储双向同步。</li>
+<li>可选 S3 图床。密钥由 Android Keystore 加密。</li>
+</ul>
+
+<p>Looma 需要"所有文件访问权限"，这样其他应用能看到同样的文件。它只访问你连接的文件夹。除非你开启同步、云端模型或 API 连接，数据不会离开手机。</p>

@@ -1,5 +1,9 @@
 package com.example.looma.data.note
 
+import com.example.looma.data.index.FileFingerprint
+import com.example.looma.data.index.IndexedNote
+import com.example.looma.data.index.fingerprint
+import com.example.looma.domain.markdown.ImageSource
 import com.example.looma.domain.markdown.MarkdownIndex
 import com.example.looma.domain.markdown.WikiLinks
 import com.example.looma.domain.model.FolderPath
@@ -7,6 +11,8 @@ import com.example.looma.domain.model.NoteId
 import com.example.looma.domain.model.NotePath
 import com.example.looma.domain.model.StalledRelocation
 import com.example.looma.domain.model.Vault
+import com.example.looma.domain.model.removeMarkdownSuffix
+import com.example.looma.domain.wiki.LocalNoteLink
 import com.example.looma.domain.wiki.WikiGraph
 import com.example.looma.domain.wiki.WikiNote
 import java.io.ByteArrayOutputStream
@@ -18,9 +24,11 @@ import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardOpenOption.READ
+import java.nio.file.attribute.BasicFileAttributes
 import java.security.MessageDigest
 import java.util.Properties
 import java.util.UUID
+import org.intellij.markdown.html.entities.EntityConverter
 
 internal data class RelocationChanges(
     val removedNotes: List<NotePath> = emptyList(),
@@ -44,7 +52,10 @@ internal data class RelocationResult<P>(
     val changes: RelocationChanges,
 )
 
-internal class VaultRelocation(private val vault: Vault) {
+internal class VaultRelocation(
+    private val vault: Vault,
+    private val indexedNotes: Map<String, IndexedNote> = emptyMap(),
+) {
     private val ops = VaultFileOps(File(vault.rootPath))
     private val root = ops.rootDir
 
@@ -79,9 +90,72 @@ internal class VaultRelocation(private val vault: Vault) {
         createDirectories(abandoned)
         val target = File(abandoned, journalId)
         if (exists(target)) conflict(target)
+        archiveCaseHop(journal)
         Files.move(journal.toPath(), target.toPath(), ATOMIC_MOVE)
         journal.parentFile?.let(::syncDirectory)
         syncDirectory(abandoned)
+    }
+
+    private fun archiveCaseHop(journal: File) {
+        val journalId = journal.name
+        val paths = try {
+            val plan = decode(readBytes(File(journal, "intent.properties"), MAX_MANIFEST_BYTES))
+            val move = plan.moves.singleOrNull()?.takeIf(::isCaseFoldEquivalent) ?: return
+            if (move.members.firstOrNull()?.hash == null) {
+                validateVisiblePath(move.source)
+            } else {
+                validateNotePath(move.source)
+            }
+            val components = move.source.split('/')
+            val destComponents = move.destination.split('/')
+            if (components.size > MAX_DEPTH ||
+                components.any { it.isBlank() || it == "." || it == ".." } ||
+                move.source.any { it == '\\' || it == ':' || it.isISOControl() } ||
+                destComponents.size != components.size
+            ) {
+                return
+            }
+            val destName = destComponents.last()
+            if (destName.isBlank() ||
+                destName == "." ||
+                destName == ".." ||
+                move.destination.any { it == '\\' || it == ':' || it.isISOControl() }
+            ) {
+                return
+            }
+            val parent = safeFile(components.dropLast(1).joinToString("/"), allowRoot = true)
+            val source = File(parent, components.last())
+            val destination = if (sharesParent(move)) File(parent, destName) else null
+            val hop = safeFile(relative(caseHopFile(source, journalId)))
+            val recovered = File(journal, RECOVERED)
+            val original = safeFile(relative(File(recovered, source.name)))
+            CaseHopPaths(parent, source, destination, hop, recovered, original)
+        } catch (_: IOException) {
+            return
+        } catch (_: IllegalArgumentException) {
+            return
+        }
+        if (exactExists(paths.hop)) {
+            val canRestoreSource = paths.destination != null &&
+                !exists(paths.source) &&
+                !exists(paths.destination) &&
+                !Files.isSymbolicLink(paths.source.toPath()) &&
+                !Files.isSymbolicLink(paths.destination.toPath())
+            if (canRestoreSource) {
+                Files.move(paths.hop.toPath(), paths.source.toPath(), ATOMIC_MOVE)
+                paths.parent.takeIf { Files.isDirectory(it.toPath(), NOFOLLOW_LINKS) }?.let(::syncDirectory)
+                afterIo("archive-case-hop")
+            } else {
+                createDirectories(paths.recovered)
+                if (exists(paths.original)) conflict(paths.original)
+                Files.move(paths.hop.toPath(), paths.original.toPath(), ATOMIC_MOVE)
+            }
+        }
+        if (exists(paths.recovered)) {
+            syncDirectory(safeFile(relative(paths.recovered)))
+            paths.parent.takeIf { Files.isDirectory(it.toPath(), NOFOLLOW_LINKS) }?.let(::syncDirectory)
+            afterIo("archive-case-hop")
+        }
     }
 
     fun renameNote(id: NoteId, name: String): RelocationResult<NotePath> {
@@ -140,8 +214,10 @@ internal class VaultRelocation(private val vault: Vault) {
 
     private fun recoverJournal(journal: File): RelocationChanges {
         safeFile(relative(journal))
+        val recovered = File(journal, RECOVERED)
+        if (exists(recovered)) conflict(recovered)
         val manifest = readBytes(File(journal, "intent.properties"), MAX_MANIFEST_BYTES)
-        val plan = decode(manifest)
+        val plan = decode(manifest).also(::validate)
         val completed = File(journal, "completed")
         if (exists(completed)) {
             if (!readBytes(completed, 64).contentEquals(hash(manifest).toByteArray())) conflict(completed)
@@ -154,7 +230,7 @@ internal class VaultRelocation(private val vault: Vault) {
 
     private fun stalledOf(journal: File): StalledRelocation {
         val namespace = try {
-            decode(readBytes(File(journal, "intent.properties"), MAX_MANIFEST_BYTES)).moves.first()
+            decode(readBytes(File(journal, "intent.properties"), MAX_MANIFEST_BYTES)).also(::validate).moves.first()
         } catch (_: IOException) {
             null
         } catch (_: IllegalArgumentException) {
@@ -168,18 +244,16 @@ internal class VaultRelocation(private val vault: Vault) {
     }
 
     private fun changesOf(plan: Plan): RelocationChanges {
-        val namespace = plan.moves.first()
-        val movedNotes = namespace.members.filter { member ->
-            member.hash != null &&
-                member.path.split('/').none { it.startsWith('.') } &&
-                join(namespace.source, member.path).endsWith(".md", ignoreCase = true)
+        val movedNotes = plan.moves.flatMap { move ->
+            move.members.mapNotNull { member ->
+                val before = join(move.source, member.path)
+                if (member.hash == null || !before.endsWith(".md", true) || member.path.split('/').any { it.startsWith('.') }) null
+                else NotePath(before) to NotePath(join(move.destination, member.path))
+            }
         }
-        val rewrittenNotes = plan.writes.map { it.path }.filterNot { it.startsWith(".looma/") }
         return RelocationChanges(
-            removedNotes = movedNotes.map { NotePath(join(namespace.source, it.path)) },
-            changedNotes = (movedNotes.map { join(namespace.destination, it.path) } + rewrittenNotes)
-                .distinct()
-                .map(::NotePath),
+            removedNotes = movedNotes.map { it.first },
+            changedNotes = (movedNotes.map { it.second } + plan.writes.map { NotePath(it.path) }).distinct(),
         )
     }
 
@@ -196,42 +270,116 @@ internal class VaultRelocation(private val vault: Vault) {
         recovered: RelocationChanges,
         pathOf: (String) -> P,
     ): RelocationResult<P> {
-        val from = relative(source)
-        val to = relative(destination)
-        safeFile(from)
-        safeFile(to)
-        if (from == to) return RelocationResult(pathOf(to), linksUpdated = 0, linksFailed = 0, changes = recovered)
-        val notePaths = listNotePaths()
-        val paths = notePaths.associateWith { path ->
-            when {
-                path == from -> to
-                source.isDirectory && path.startsWith("$from/") -> to + path.removePrefix(from)
-                else -> path
+        val result = relocateFiles(mapOf(source to destination), recovered)
+        return RelocationResult(pathOf(relative(destination)), result.linksUpdated, result.linksFailed, result.changes)
+    }
+
+    fun moveNotes(ids: List<NoteId>, target: FolderPath): RelocationResult<Map<NoteId, NotePath>> {
+        val recovered = recoverOrThrow()
+        safeFile(target.relativePath, allowRoot = true)
+        val reserved = mutableSetOf<String>()
+        val files = linkedMapOf<File, File>()
+        val moved = linkedMapOf<NoteId, NotePath>()
+        for (id in ids.distinct()) {
+            val source = try {
+                noteFile(id)
+            } catch (error: VaultFileException) {
+                if (error.failure == VaultFileFailure.NOT_FOUND) continue else throw error
             }
+            val destination = ops.moveDestination(source, target, reserved)
+            reserved += destination.name.lowercase()
+            files[source] = destination
+            moved[id] = NotePath(relative(destination))
         }
+        val result = relocateFiles(files, recovered)
+        return RelocationResult(moved, result.linksUpdated, result.linksFailed, result.changes)
+    }
+
+    fun restoreLocations(originals: Map<NoteId, NotePath>): RelocationResult<Int> {
+        val recovered = recoverOrThrow()
+        val files = linkedMapOf<File, File>()
+        for ((id, original) in originals) {
+            validateNotePath(original.relativePath)
+            val destination = safeFile(original.relativePath)
+            val source = try {
+                noteFile(id)
+            } catch (error: VaultFileException) {
+                if (error.failure == VaultFileFailure.NOT_FOUND) continue else throw error
+            }
+            if (source != destination && exists(destination)) continue
+            files[source] = destination
+        }
+        val result = relocateFiles(files, recovered)
+        return RelocationResult(files.size, result.linksUpdated, result.linksFailed, result.changes)
+    }
+
+    private fun relocateFiles(files: Map<File, File>, recovered: RelocationChanges): RelocationResult<Unit> {
+        val moving = files.filter { relative(it.key) != relative(it.value) }
+        if (moving.isEmpty()) return RelocationResult(Unit, 0, 0, recovered)
+        val destinations = moving.mapKeys { relative(it.key) }.mapValues { relative(it.value) }
+        val folder = moving.keys.singleOrNull()?.takeIf { it.isDirectory }?.let(::relative)
+        val scannedNotes = scanNotes()
+        val notePaths = scannedNotes.map { it.path }
+        val paths = notePaths.associateWith { path ->
+            destinations[path] ?: if (folder != null && path.startsWith("$folder/")) {
+                destinations.getValue(folder) + path.removePrefix(folder)
+            } else path
+        }
+        val staging = createStaging()
+        try {
+            return stageAndMove(moving, scannedNotes, paths, folder, staging, recovered)
+        } finally {
+            sweep(staging)
+        }
+    }
+
+    private fun stageAndMove(
+        moving: Map<File, File>,
+        scannedNotes: List<ScannedNote>,
+        paths: Map<String, String>,
+        folder: String?,
+        staging: File,
+        recovered: RelocationChanges,
+    ): RelocationResult<Unit> {
+        val folderMove = if (folder == null) null else moving.entries.single()
+        val notePaths = paths.keys.toList()
+        val scannedByPath = scannedNotes.associateBy { it.path }
+        val movedPaths = paths.filter { it.key != it.value }.keys
         val before = graph(notePaths)
         val after = graph(paths.values.toList())
-        val rewrites = mutableListOf<Rewrite>()
+        val writes = mutableListOf<WriteRecord>()
         val guards = mutableListOf<Guard>()
         var linksUpdated = 0
         var linksFailed = 0
         for (path in notePaths) {
-            val bytes = readReferrer(path) ?: continue
-            val relinked = relink(text(bytes), path, paths.getValue(path), paths, before, after)
+            val newPath = paths.getValue(path)
+            if (canSkipReferrer(path, newPath, folderMove, scannedByPath, paths, movedPaths, before, after)) {
+                continue
+            }
+            val referrer = readReferrer(path) ?: continue
+            val content = referrer.content
+            val movedNote = folder == null && path.substringBeforeLast('/', "") != newPath.substringBeforeLast('/', "")
+            if ("[[" !in content && "](" !in content && !((movedNote || folderMove != null) && "![" in content)) continue
+            val relinked = relink(content, path, newPath, paths, before, after, movedNote, folderMove)
             linksFailed += relinked.failed
-            val content = relinked.content ?: continue
-            rewrites += Rewrite(paths.getValue(path), bytes, markdownBytes(content))
-            guards += Guard(path, hash(bytes))
+            val rewrittenContent = relinked.content ?: continue
+            val afterBytes = markdownBytes(rewrittenContent)
+            val index = writes.size
+            writeDurably(File(staging, "$index.before"), referrer.bytes)
+            writeDurably(File(staging, "$index.after"), afterBytes)
+            val beforeHash = hash(referrer.bytes)
+            writes += WriteRecord(newPath, beforeHash, hash(afterBytes))
+            guards += Guard(path, beforeHash)
             linksUpdated += relinked.updated
         }
-        val moves = mutableListOf(Move(from, to, inventory(source)))
-        val directories = missingParents(destination)
-        val plan = Plan(moves, rewrites.map { it.record() }, directories, linksUpdated, linksFailed)
+        val moves = moving.map { (source, dest) -> Move(relative(source), relative(dest), inventory(source)) }
+        val directories = moving.values.flatMap(::missingParents).distinct()
+        val plan = Plan(moves, writes, directories, linksUpdated, linksFailed)
         validate(plan)
-        if (listNotePaths() != notePaths) throw IOException("Vault changed while planning relocation")
+        if (scanNotes() != scannedNotes) throw IOException("Vault changed while planning relocation")
         guards.forEach { if (fileHash(safeFile(it.path)) != it.hash) conflict(safeFile(it.path)) }
         checkState(plan)
-        val journal = publish(plan, rewrites)
+        val journal = publish(plan, staging)
         try {
             journal.parentFile?.let(::syncDirectory)
             afterIo("intent")
@@ -239,7 +387,32 @@ internal class VaultRelocation(private val vault: Vault) {
         } catch (error: IOException) {
             throw RelocationStalledException(stalledOf(journal), error)
         }
-        return RelocationResult(pathOf(to), linksUpdated, linksFailed, recovered + changesOf(plan))
+        return RelocationResult(Unit, linksUpdated, linksFailed, recovered + changesOf(plan))
+    }
+
+    private fun canSkipReferrer(
+        path: String,
+        newPath: String,
+        folderMove: Map.Entry<File, File>?,
+        scannedByPath: Map<String, ScannedNote>,
+        paths: Map<String, String>,
+        movedPaths: Set<String>,
+        before: WikiGraph,
+        after: WikiGraph,
+    ): Boolean {
+        if (path != newPath) return false
+        val indexed = indexedNotes[path] ?: return false
+        if (indexed.fingerprint != scannedByPath[path]?.fingerprint) return false
+        if (folderMove != null && indexed.coverPath != null) return false
+        for (link in indexed.links) {
+            if (link.target in movedPaths) return false
+            val original = before.resolve(link.target, NotePath(path))
+            if (original != null) {
+                val intended = NoteId(vault.id, NotePath(paths.getValue(original.path.relativePath)))
+                if (after.resolve(link.target, NotePath(newPath)) != intended) return false
+            }
+        }
+        return true
     }
 
     private fun graph(paths: List<String>) = WikiGraph(
@@ -254,20 +427,80 @@ internal class VaultRelocation(private val vault: Vault) {
         paths: Map<String, String>,
         before: WikiGraph,
         after: WikiGraph,
+        movedNote: Boolean,
+        folderMove: Map.Entry<File, File>?,
     ): Relinked {
         val bom = if (content.startsWith('\uFEFF')) "\uFEFF" else ""
         val body = content.removePrefix(bom)
-        val spans = MarkdownIndex.index(body, oldPath).links
+        val wikiLinks = MarkdownIndex.index(body, oldPath).links
+        val checkImages = movedNote || folderMove != null
+        val images = if (checkImages && "![[" in body) MarkdownIndex.wikiImageLinks(body) else emptyList()
+        val standardImages = if (checkImages && "![" in body) MarkdownIndex.markdownImageLinks(body) else emptyList()
+        val noteLinks = if ("](" in body) MarkdownIndex.markdownNoteLinks(body) else emptyList()
+        val localDestinations = noteLinks.associateBy { it.range.first }
+        val standardOffsets = standardImages.mapTo(hashSetOf()) { it.range.first }
+        val imageOffsets = images.mapTo(hashSetOf()) { it.range.first }
+        var imageIndex = 0
+        val spans = wikiLinks.filter { link ->
+            while (imageIndex < images.size && images[imageIndex].range.last < link.range.first) imageIndex++
+            imageIndex == images.size || images[imageIndex].range.first > link.range.last
+        } + images + standardImages + noteLinks
         var updated = 0
         var failed = 0
-        val rewritten = WikiLinks.retarget(body, spans) { target ->
-            val original = before.resolve(target, NotePath(oldPath)) ?: return@retarget null
+        val rewritten = WikiLinks.retargetSpans(body, spans) { span ->
+            val target = span.target
+            if (localDestinations[span.range.first] === span) {
+                val original = LocalNoteLink.resolve(NotePath(oldPath), target)
+                    ?: return@retargetSpans null
+                val destination = paths[original.relativePath] ?: return@retargetSpans null
+                if (LocalNoteLink.resolve(NotePath(newPath), target)?.relativePath == destination)
+                    return@retargetSpans null
+                updated++
+                val fragment = target.indexOf('#').let { if (it < 0) "" else target.substring(it) }
+                return@retargetSpans LocalNoteLink.destination(NotePath(newPath), NotePath(destination)) + fragment
+            }
+            val standard = span.range.first in standardOffsets
+            if (standard || span.range.first in imageOffsets) {
+                val imageTarget = if (standard) target else EntityConverter.replaceEntities(
+                    target, processEntities = false, processEscapes = true,
+                )
+                val original = resolveImageSource(root.path, File(root, oldPath).path, imageTarget) as? ImageSource.Local
+                if (original != null) {
+                    val oldImage = File(original.path)
+                    val newImage = if (folderMove != null && oldImage.toPath().startsWith(folderMove.key.toPath())) {
+                        folderMove.value.resolve(oldImage.relativeTo(folderMove.key))
+                    } else oldImage
+                    if (newPath == oldPath && newImage == oldImage) return@retargetSpans null
+                    val newNote = File(root, newPath)
+                    val parent = newNote.parentFile ?: root
+                    if (folderMove == null) {
+                        val current = resolveImageSource(root.path, newNote.path, imageTarget) as? ImageSource.Local
+                        if (current?.path == newImage.path) return@retargetSpans null
+                    } else {
+                        val raw = imageTarget.substringBefore('#').replace("+", "%2B")
+                        val direct = File(parent, java.net.URLDecoder.decode(raw, "UTF-8")).canonicalFile
+                        if (direct == newImage) return@retargetSpans null
+                    }
+                    val path = relativePathBetween(relative(parent), relative(newImage))
+                    val replacement = if (standard) {
+                        path.split('/').joinToString("/") { java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20") } +
+                            imageTarget.substringAfter('#', "").let { if (it.isEmpty()) "" else "#$it" }
+                    } else {
+                        encodeWikiImagePath(if (path.startsWith("../")) path else "./$path")
+                    }
+                    if (replacement == span.target) return@retargetSpans null
+                    updated++
+                    return@retargetSpans replacement
+                }
+                if (standard) return@retargetSpans null
+            }
+            val original = before.resolve(target, NotePath(oldPath)) ?: return@retargetSpans null
             val intended = NoteId(vault.id, NotePath(paths.getValue(original.path.relativePath)))
-            if (after.resolve(target, NotePath(newPath)) == intended) return@retarget null
-            val full = intended.path.relativePath.dropLast(3)
+            if (after.resolve(target, NotePath(newPath)) == intended) return@retargetSpans null
+            val full = intended.path.relativePath.removeMarkdownSuffix()
             if (WikiLinks.occurrences("[[$full]]").singleOrNull()?.target != full || after.resolve(full, NotePath(newPath)) != intended) {
                 failed++
-                return@retarget null
+                return@retargetSpans null
             }
             updated++
             full
@@ -275,17 +508,22 @@ internal class VaultRelocation(private val vault: Vault) {
         return Relinked(rewritten?.let { bom + it }, updated, failed)
     }
 
-    private fun listNotePaths(): List<String> {
-        val notes = mutableListOf<String>()
+    private fun scanNotes(): List<ScannedNote> {
+        val notes = mutableListOf<ScannedNote>()
         fun visit(directory: File, depth: Int) {
             val entries = directory.listFiles() ?: return
             for (child in entries.sortedBy { it.name }) {
                 val path = child.toPath()
-                if (Files.isSymbolicLink(path)) continue
-                if (Files.isDirectory(path, NOFOLLOW_LINKS)) {
+                val attrs = try {
+                    Files.readAttributes(path, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
+                } catch (_: IOException) {
+                    continue
+                }
+                if (attrs.isSymbolicLink) continue
+                if (attrs.isDirectory) {
                     if (!child.name.startsWith('.') && depth + 1 < MAX_DEPTH) visit(child, depth + 1)
-                } else if (Files.isRegularFile(path, NOFOLLOW_LINKS) && child.extension.equals("md", ignoreCase = true)) {
-                    notes += relative(child)
+                } else if (attrs.isRegularFile && child.extension.equals("md", ignoreCase = true)) {
+                    notes += ScannedNote(relative(child), attrs.fingerprint())
                 }
             }
         }
@@ -293,12 +531,13 @@ internal class VaultRelocation(private val vault: Vault) {
         return notes
     }
 
-    private fun readReferrer(path: String): ByteArray? = try {
+    private fun readReferrer(path: String): LoadedReferrer? = try {
         val file = safeFile(path)
         if (!Files.isRegularFile(file.toPath(), NOFOLLOW_LINKS) || file.length() > MAX_MARKDOWN_BYTES) {
             null
         } else {
-            readBytesBounded(file, MAX_MARKDOWN_BYTES).also { text(it) }
+            val bytes = readBytesBounded(file, MAX_MARKDOWN_BYTES)
+            LoadedReferrer(bytes, text(bytes))
         }
     } catch (_: IOException) {
         null
@@ -323,22 +562,30 @@ internal class VaultRelocation(private val vault: Vault) {
         return result
     }
 
-    private fun checkState(plan: Plan): List<Boolean> {
+    private fun checkState(plan: Plan, journalId: String? = null): List<Boolean> {
+        val unmovedBases = ArrayList<String>(plan.moves.size)
         val moved = plan.moves.map { move ->
             val source = safeFile(move.source)
             val destination = safeFile(move.destination)
-            val applied = when {
-                exists(source) && !exists(destination) -> false
-                !exists(source) && exists(destination) -> true
+            val hop = if (journalId != null && isCaseFoldEquivalent(move)) caseHopFile(source, journalId) else null
+            val sourceExists = exactExists(source)
+            val destinationExists = exactExists(destination)
+            val hopExists = hop != null && exactExists(hop)
+            val currentRoot = when {
+                sourceExists && !destinationExists && !hopExists -> source
+                hop != null && !sourceExists && !destinationExists && hopExists -> hop
+                !sourceExists && destinationExists && !hopExists -> destination
                 else -> conflict(source)
             }
-            val current = inventory(if (applied) destination else source)
-            if (current.map { it.path } != move.members.map { it.path }) conflict(if (applied) destination else source)
+            val applied = currentRoot === destination
+            unmovedBases += if (hop != null && hopExists) relative(hop) else move.source
+            val current = inventory(currentRoot)
+            if (current.map { it.path } != move.members.map { it.path }) conflict(currentRoot)
             current.zip(move.members).forEach { (actual, expected) ->
                 val path = join(move.destination, expected.path)
                 val replacement = plan.writes.firstOrNull { it.path == path }
                 if (actual.hash != expected.hash && !(applied && replacement != null && actual.hash == replacement.afterHash)) {
-                    conflict(safeFile(path))
+                    conflict(safeFile(join(relative(currentRoot), expected.path)))
                 }
             }
             applied
@@ -346,7 +593,7 @@ internal class VaultRelocation(private val vault: Vault) {
         for (write in plan.writes) {
             val index = plan.moves.indexOfFirst { write.path == it.destination || write.path.startsWith("${it.destination}/") }
             val currentPath = if (index >= 0 && !moved[index]) {
-                plan.moves[index].source + write.path.removePrefix(plan.moves[index].destination)
+                unmovedBases[index] + write.path.removePrefix(plan.moves[index].destination)
             } else write.path
             val file = safeFile(currentPath)
             val hash = fileHash(file)
@@ -356,28 +603,48 @@ internal class VaultRelocation(private val vault: Vault) {
     }
 
     private fun replay(journal: File, plan: Plan, manifest: ByteArray) {
-        val staged = plan.writes.mapIndexed { index, write ->
+        plan.writes.forEachIndexed { index, write ->
             val before = readBytes(File(journal, "$index.before"), MAX_MARKDOWN_BYTES)
+            if (hash(before) != write.beforeHash) conflict(journal)
             val after = readBytes(File(journal, "$index.after"), MAX_MARKDOWN_BYTES)
-            if (hash(before) != write.beforeHash || hash(after) != write.afterHash) conflict(journal)
-            after
+            if (hash(after) != write.afterHash) conflict(journal)
         }
-        checkState(plan)
+        checkState(plan, journal.name)
         var progress = 0
         for (path in plan.directories) {
             val directory = safeFile(path)
             if (!exists(directory)) {
                 if (!directory.mkdir()) throw IOException("Cannot create relocation directory: $path")
-                syncDirectory(directory.parentFile)
+                directory.parentFile?.let(::syncDirectory)
                 afterIo("mkdir")
             } else if (!directory.isDirectory) conflict(directory)
         }
         for (move in plan.moves) {
             val source = safeFile(move.source)
             val destination = safeFile(move.destination)
-            if (exists(source)) {
-                checkState(plan)
-                if (exists(destination)) conflict(destination)
+            val hop = caseHopFile(source, journal.name)
+            if (isCaseFoldEquivalent(move) && (sharesParent(move) || exactExists(hop))) {
+                if (exactExists(source)) {
+                    checkState(plan, journal.name)
+                    if (exactExists(destination) || exactExists(hop)) conflict(destination)
+                    Files.move(source.toPath(), hop.toPath())
+                    source.parentFile?.let(::syncDirectory)
+                    afterIo("move")
+                }
+                if (exactExists(hop)) {
+                    checkState(plan, journal.name)
+                    if (exactExists(destination)) conflict(destination)
+                    Files.move(hop.toPath(), destination.toPath())
+                    destination.parentFile?.let(::syncDirectory)
+                    if (!sharesParent(move)) source.parentFile?.let(::syncDirectory)
+                    afterIo("move")
+                }
+            } else if (exactExists(source)) {
+                val guarded = if (plan.moves.size == 1) plan else plan.copy(
+                    moves = listOf(move), writes = plan.writes.filter { it.path == move.destination },
+                )
+                checkState(guarded, journal.name)
+                if (exactExists(destination)) conflict(destination)
                 Files.move(source.toPath(), destination.toPath())
                 source.parentFile?.let(::syncDirectory)
                 if (source.parentFile != destination.parentFile) destination.parentFile?.let(::syncDirectory)
@@ -391,7 +658,9 @@ internal class VaultRelocation(private val vault: Vault) {
             when (fileHash(file)) {
                 write.afterHash -> Unit
                 write.beforeHash -> {
-                    writeBytesAtomically(file, staged[index]) {
+                    val bytes = readBytes(File(journal, "$index.after"), MAX_MARKDOWN_BYTES)
+                    if (hash(bytes) != write.afterHash) conflict(journal)
+                    writeBytesAtomically(file, bytes) {
                         safeFile(write.path)
                         if (fileHash(file) != write.beforeHash) conflict(file)
                     }
@@ -403,25 +672,26 @@ internal class VaultRelocation(private val vault: Vault) {
             writeDurably(File(journal, "progress"), (++progress).toString().toByteArray())
             afterIo("progress")
         }
-        checkState(plan)
+        checkState(plan, journal.name)
         writeDurably(File(journal, "completed"), hash(manifest).toByteArray())
         afterIo("complete")
         cleanJournal(journal, plan, manifest)
     }
 
-    private fun publish(plan: Plan, rewrites: List<Rewrite>): File {
-        val bytes = encode(plan)
-        if (bytes.size > MAX_MANIFEST_BYTES) throw IOException("Relocation journal is too large")
+    private fun createStaging(): File {
         val directory = safeFile(OPERATIONS)
         createDirectories(directory)
-        val id = UUID.randomUUID()
-        val staging = File(directory, "staging-$id")
+        val staging = File(directory, "staging-${UUID.randomUUID()}")
         if (!staging.mkdir()) throw IOException("Cannot create relocation journal")
         syncDirectory(directory)
-        rewrites.forEachIndexed { index, write ->
-            writeDurably(File(staging, "$index.before"), write.before)
-            writeDurably(File(staging, "$index.after"), write.after)
-        }
+        return staging
+    }
+
+    private fun publish(plan: Plan, staging: File): File {
+        val bytes = encode(plan)
+        if (bytes.size > MAX_MANIFEST_BYTES) throw IOException("Relocation journal is too large")
+        val directory = staging.parentFile
+        val id = staging.name.removePrefix("staging-")
         writeDurably(File(staging, "intent.properties"), bytes)
         val journal = File(directory, "op-$id")
         Files.move(staging.toPath(), journal.toPath(), ATOMIC_MOVE)
@@ -489,35 +759,37 @@ internal class VaultRelocation(private val vault: Vault) {
             directories = List(count("directories")) { value("directory.$it") },
             linksUpdated = linkCount("linksUpdated", fallback = null),
             linksFailed = linkCount("linksFailed", fallback = "0"),
-        ).also(::validate)
+        )
     }
 
     private fun validate(plan: Plan) {
         if (plan.moves.isEmpty() || plan.moves.size > MAX_ENTRIES || plan.writes.size > MAX_ENTRIES ||
             plan.moves.sumOf { it.members.size.toLong() } > MAX_ENTRIES || plan.directories.size > MAX_DEPTH
         ) throw IOException("Invalid relocation journal size")
-        val namespace = plan.moves.first()
-        if (plan.moves.size != 1) throw IOException("Invalid relocation moves count")
-        val move = plan.moves.single()
-        safeFile(move.source)
-        safeFile(move.destination)
-        if (move.source == move.destination || move.destination.startsWith("${move.source}/") || move.source.startsWith("${move.destination}/")) {
-            throw IOException("Invalid relocation move")
-        }
-        if (move.members.firstOrNull()?.hash == null) {
-            validateVisiblePath(move.source)
-            validateVisiblePath(move.destination)
-        } else {
-            validateNotePath(move.source)
-            validateNotePath(move.destination)
-        }
-        if (move.members.isEmpty() || move.members.first().path != "" || move.members.map { it.path }.distinct().size != move.members.size) {
-            throw IOException("Invalid relocation inventory")
-        }
-        move.members.forEach { member ->
-            safeFile(join(move.source, member.path))
-            safeFile(join(move.destination, member.path))
-            if (member.hash != null && !HASH.matches(member.hash)) throw IOException("Invalid inventory hash")
+        for (move in plan.moves) {
+            if (plan.moves.size > 1 && (move.members.size != 1 || move.members.first().hash == null || isCaseFoldEquivalent(move))) {
+                throw IOException("Invalid batch relocation member")
+            }
+            safeFile(move.source)
+            safeFile(move.destination)
+            if (move.source == move.destination || move.destination.startsWith("${move.source}/") || move.source.startsWith("${move.destination}/")) {
+                throw IOException("Invalid relocation move")
+            }
+            if (move.members.firstOrNull()?.hash == null) {
+                validateVisiblePath(move.source)
+                validateVisiblePath(move.destination)
+            } else {
+                validateNotePath(move.source)
+                validateNotePath(move.destination)
+            }
+            if (move.members.isEmpty() || move.members.first().path != "" || move.members.map { it.path }.distinct().size != move.members.size) {
+                throw IOException("Invalid relocation inventory")
+            }
+            move.members.forEach { member ->
+                safeFile(join(move.source, member.path))
+                safeFile(join(move.destination, member.path))
+                if (member.hash != null && !HASH.matches(member.hash)) throw IOException("Invalid inventory hash")
+            }
         }
         if ((plan.moves.map { it.source } + plan.moves.map { it.destination }).distinct().size != plan.moves.size * 2) {
             throw IOException("Overlapping relocation moves")
@@ -531,7 +803,7 @@ internal class VaultRelocation(private val vault: Vault) {
         plan.directories.forEach { path ->
             validateVisiblePath(path)
             safeFile(path)
-            if (!namespace.destination.startsWith("$path/")) throw IOException("Invalid relocation directory")
+            if (plan.moves.none { it.destination.startsWith("$path/") }) throw IOException("Invalid relocation directory")
         }
     }
 
@@ -554,12 +826,45 @@ internal class VaultRelocation(private val vault: Vault) {
         var file = root
         for (component in components) {
             file = File(file, component)
-            if (Files.isSymbolicLink(file.toPath()) || file.canonicalFile != file.absoluteFile) {
+            if (Files.isSymbolicLink(file.toPath()) || !file.canonicalFile.path.equals(file.absoluteFile.path, ignoreCase = true)) {
                 throw VaultFileException(VaultFileFailure.INVALID_PATH)
             }
         }
-        if (!file.toPath().startsWith(root.toPath()) || file == root) throw VaultFileException(VaultFileFailure.INVALID_PATH)
+        if (!file.canonicalFile.toPath().startsWith(root.toPath()) || file.canonicalFile == root) throw VaultFileException(VaultFileFailure.INVALID_PATH)
         return file
+    }
+
+    private fun relativePathBetween(fromDir: String, toPath: String): String {
+        val fromParts = if (fromDir.isEmpty()) emptyList() else fromDir.split('/')
+        val toParts = if (toPath.isEmpty()) emptyList() else toPath.split('/')
+        var common = 0
+        while (common < fromParts.size && common < toParts.size && fromParts[common] == toParts[common]) {
+            common++
+        }
+        val up = List(fromParts.size - common) { ".." }
+        return (up + toParts.drop(common)).joinToString("/")
+    }
+
+    private fun isCaseFoldEquivalent(move: Move): Boolean =
+        move.source != move.destination && move.source.equals(move.destination, ignoreCase = true)
+
+    private fun sharesParent(move: Move): Boolean =
+        move.source.substringBeforeLast('/', "") == move.destination.substringBeforeLast('/', "")
+
+    private fun caseHopFile(source: File, journalId: String): File =
+        File(source.parentFile, ".looma-case-$journalId")
+
+    private fun exactExists(file: File): Boolean {
+        val rel = relative(file)
+        if (rel.isEmpty()) return false
+        var current = root
+        for (component in rel.split('/')) {
+            val entries = current.list() ?: return false
+            if (component !in entries) return false
+            current = File(current, component)
+            if (Files.isSymbolicLink(current.toPath())) return false
+        }
+        return Files.exists(current.toPath(), NOFOLLOW_LINKS)
     }
 
     private fun missingParents(file: File): List<String> {
@@ -589,7 +894,7 @@ internal class VaultRelocation(private val vault: Vault) {
     }
 
     private fun syncDirectory(directory: File) {
-        if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) return
+        if (System.getProperty("os.name")?.startsWith("Windows", ignoreCase = true) == true) return
         FileChannel.open(directory.toPath(), READ).use { it.force(true) }
     }
 
@@ -631,14 +936,21 @@ internal class VaultRelocation(private val vault: Vault) {
     }
     private fun encodeProperties(data: Properties): ByteArray = ByteArrayOutputStream().use { output -> data.store(output, null); output.toByteArray() }
 
+    private data class ScannedNote(val path: String, val fingerprint: FileFingerprint)
+    private data class LoadedReferrer(val bytes: ByteArray, val content: String)
+    private data class CaseHopPaths(
+        val parent: File,
+        val source: File,
+        val destination: File?,
+        val hop: File,
+        val recovered: File,
+        val original: File,
+    )
     private data class Relinked(val content: String?, val updated: Int, val failed: Int)
     private data class Guard(val path: String, val hash: String)
     private data class Member(val path: String, val hash: String?)
     private data class Move(val source: String, val destination: String, val members: List<Member>)
     private data class WriteRecord(val path: String, val beforeHash: String, val afterHash: String)
-    private inner class Rewrite(val path: String, val before: ByteArray, val after: ByteArray) {
-        fun record() = WriteRecord(path, hash(before), hash(after))
-    }
     private data class Plan(
         val moves: List<Move>,
         val writes: List<WriteRecord>,
@@ -656,6 +968,7 @@ internal class VaultRelocation(private val vault: Vault) {
     private companion object {
         const val OPERATIONS = ".looma/operations"
         const val ABANDONED_OPERATIONS = ".looma/abandoned-operations"
+        const val RECOVERED = "recovered"
         const val MAX_ENTRIES = 20000
         const val MAX_DEPTH = 64
         const val MAX_MANIFEST_BYTES = 8L * 1024 * 1024

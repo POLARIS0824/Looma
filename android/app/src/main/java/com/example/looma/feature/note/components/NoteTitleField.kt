@@ -1,5 +1,6 @@
 package com.example.looma.feature.note.components
 
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldDecorator
@@ -8,10 +9,12 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -25,7 +28,6 @@ import androidx.compose.ui.text.input.ImeAction
 import com.example.looma.R
 import com.example.looma.feature.note.NoteTitleError
 import com.example.looma.feature.note.titleEditFor
-import com.example.looma.ui.theme.LoomaTokens
 
 @Composable
 internal fun NoteTitleField(
@@ -37,6 +39,7 @@ internal fun NoteTitleField(
     onCommit: (String) -> Unit,
     onFocusChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    isRenaming: Boolean = false,
     requestInitialFocus: Boolean = false,
     onInitialFocusShown: () -> Unit = {},
     error: NoteTitleError? = null,
@@ -46,8 +49,8 @@ internal fun NoteTitleField(
     var lastCommitted by remember { mutableStateOf<String?>(null) }
     val keyboard = LocalSoftwareKeyboardController.current
 
-    LaunchedEffect(fileName) {
-        if (!focused && buffer.text.toString() != fileName) {
+    LaunchedEffect(fileName, isRenaming) {
+        if (!focused && !isRenaming && buffer.text.toString() != fileName) {
             buffer.setTextAndPlaceCursorAtEnd(fileName)
         }
     }
@@ -79,10 +82,22 @@ internal fun NoteTitleField(
         }
     }
 
+    val latestFocusChange by rememberUpdatedState(onFocusChange)
+    val latestCommit by rememberUpdatedState(commitDraft)
+    DisposableEffect(Unit) {
+        onDispose {
+            if (focused) {
+                focused = false
+                latestFocusChange(false)
+                latestCommit()
+            }
+        }
+    }
+
     NoteTextField(
         state = buffer,
         active = true,
-        textStyle = textStyle.copy(color = LoomaTokens.colors.title),
+        textStyle = textStyle.copy(color = MaterialTheme.colorScheme.onSurface),
         modifier = modifier
             .focusRequester(focusRequester)
             .onFocusChanged { focusState ->
@@ -107,7 +122,7 @@ internal fun NoteTitleField(
                     Text(
                         text = stringResource(R.string.editor_title_hint),
                         style = textStyle,
-                        color = LoomaTokens.colors.muted,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 innerTextField()
