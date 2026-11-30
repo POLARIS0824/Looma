@@ -47,7 +47,7 @@ class MarkdownPreviewImagesTest {
     }
 
     private fun paragraph(source: String, annotator: MarkdownAnnotator): AnnotatedString {
-        val root = MarkdownParser(WikiImageFlavour()).buildMarkdownTreeFromString(source)
+        val root = MarkdownParser(WikiImageFlavour(), cancellationToken = org.intellij.markdown.parser.CancellationToken.NonCancellable).buildMarkdownTreeFromString(source as CharSequence)
         val paragraph = root.children.first { it.type == MarkdownElementTypes.PARAGRAPH }
         val settings = DefaultAnnotatorSettings(
             linkTextSpanStyle = TextLinkStyles(),
