@@ -392,7 +392,10 @@ internal class LocalGenerator(
     }
 
     private fun engine(model: File) = Engine(EngineConfig(
-        modelPath = model.absolutePath, backend = Backend.CPU(), cacheDir = context.cacheDir.absolutePath,
+        modelPath = model.absolutePath,
+        backend = Backend.CPU(),
+        maxNumTokens = maxContextTokens,
+        cacheDir = context.cacheDir.absolutePath,
     ))
 
     private fun localMetadata(): LlmMetadata = GenerationMeta(InferenceOrigin.LocalFile).toLlmMetadata()
