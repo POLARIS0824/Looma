@@ -10,15 +10,18 @@ import com.example.looma.data.assistant.GeneratorAvailability
 import com.example.looma.data.assistant.InferenceOrigin
 import com.example.looma.data.assistant.InferenceRoute
 import com.example.looma.data.assistant.ModelChoice
+import com.example.looma.data.assistant.ThinkingCapabilities
 import com.example.looma.data.assistant.ThinkingEffort
 import com.example.looma.data.assistant.history.AskConversationSummary
 import com.example.looma.data.assistant.history.AskHistoryRepository
 import com.example.looma.data.assistant.history.StoredChatMessage
+import com.example.looma.data.assistant.history.StoredToolCall
 import com.example.looma.data.assistant.runtime.AgentEvent
 import com.example.looma.data.assistant.runtime.AgentRequest
 import com.example.looma.data.assistant.runtime.AgentRuntimeExecutor
 import com.example.looma.data.assistant.runtime.LlmMessage
 import com.example.looma.data.assistant.runtime.LlmRole
+import com.example.looma.data.assistant.runtime.LlmToolCall
 import com.example.looma.data.assistant.sessions.CompactionResult
 import com.example.looma.data.assistant.toGenerationError
 import com.example.looma.data.assistant.toGenerationMeta
@@ -34,12 +37,15 @@ import com.example.looma.domain.model.NotePath
 import com.example.looma.domain.model.Vault
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -48,15 +54,26 @@ internal enum class AskIssue { Run, Timeout, NoModel, Save }
 
 internal enum class ChatRole { User, Assistant }
 
+internal data class ChatToolCall(
+    val id: String = UUID.randomUUID().toString(),
+    val toolName: String,
+    val argumentsJson: String = "{}",
+    val output: String? = null,
+    val isError: Boolean = false,
+    val isRunning: Boolean = false,
+)
+
 internal data class ChatMessage(
     val id: String = UUID.randomUUID().toString(),
     val role: ChatRole,
     val text: String,
     val thinking: String = "",
+    val toolCalls: List<ChatToolCall> = emptyList(),
     val isStreaming: Boolean = false,
     val meta: GenerationMeta? = null,
     val error: GenerationError? = null,
     val savedNoteId: NoteId? = null,
+    val createdAt: Long = System.currentTimeMillis(),
 )
 
 internal sealed interface AskStatus {
@@ -135,6 +152,8 @@ internal class AskViewModel(
     )
     val state = mutable.asStateFlow()
     private var task: Job? = null
+    private var loadJob: Job? = null
+    private var conversationEpoch: Long = 0L
     private var picked = false
 
     init {
@@ -152,28 +171,29 @@ internal class AskViewModel(
             }
         }
         viewModelScope.launch {
-            val stored = modelSettings.settings.first()
-            mutable.update { current ->
-                if (picked) {
-                    current
-                } else {
-                    current.copy(choice = restoredChoice(current.models, stored.askModelId, stored.askEffort, stored.askRoute))
-                }
-            }
-            models.models.collect { installed ->
-                mutable.update { current ->
-                    val next = if (picked) {
-                        current.choice?.let { prev ->
-                            installed.firstOrNull { it.id == prev.model.id }?.let { updated ->
-                                prev.copy(model = updated)
-                            }
-                        } ?: installed.firstOrNull()?.let { ModelChoice(it, it.defaultEffort, it.defaultRoute) }
-                    } else {
-                        restoredChoice(installed, stored.askModelId, stored.askEffort, stored.askRoute)
+            var lastStored: AppSettings? = null
+            combine(models.models, modelSettings.settings) { installed, stored -> installed to stored }
+                .collect { (installed, stored) ->
+                    val settingsChanged = lastStored != null && (
+                        lastStored?.askModelId != stored.askModelId ||
+                            lastStored?.askEffort != stored.askEffort ||
+                            lastStored?.askRoute != stored.askRoute
+                        )
+                    lastStored = stored
+                    mutable.update { current ->
+                        val next = if (!picked || settingsChanged) {
+                            picked = false
+                            restoredChoice(installed, stored.askModelId, stored.askEffort, stored.askRoute)
+                        } else {
+                            current.choice?.let { prev ->
+                                installed.firstOrNull { it.id == prev.model.id }?.let { updated ->
+                                    normalizeChoice(updated, prev.effort, prev.route)
+                                }
+                            } ?: installed.firstOrNull()?.let { ModelChoice(it, it.defaultEffort, it.defaultRoute) }
+                        }
+                        current.copy(models = installed, choice = next)
                     }
-                    current.copy(models = installed, choice = next)
                 }
-            }
         }
     }
 
@@ -194,7 +214,7 @@ internal class AskViewModel(
             if (current.models == installed) return@update current
             val kept = current.choice?.let { prev ->
                 installed.firstOrNull { it.id == prev.model.id }?.let { updated ->
-                    prev.copy(model = updated)
+                    normalizeChoice(updated, prev.effort, prev.route)
                 }
             }
             current.copy(
@@ -209,8 +229,8 @@ internal class AskViewModel(
 
     fun select(model: AnswerModel) = pick { current ->
         if (model !in current.models) return@pick current
-        val effort = current.choice?.effort?.takeIf { it in model.efforts } ?: model.defaultEffort
-        current.copy(choice = ModelChoice(model, effort, model.defaultRoute))
+        val prev = current.choice
+        current.copy(choice = normalizeChoice(model, prev?.effort, prev?.route))
     }
 
     fun setEffort(effort: ThinkingEffort) = pick { current ->
@@ -248,8 +268,9 @@ internal class AskViewModel(
     }
 
     fun retry() {
-        if (mutable.value.busy) return
-        val messages = mutable.value.messages
+        val current = mutable.value
+        if (current.busy || task?.isActive == true) return
+        val messages = current.messages
         val lastUser = messages.lastOrNull { it.role == ChatRole.User } ?: return
         val trimmedList = if (messages.lastOrNull()?.role == ChatRole.Assistant) {
             messages.dropLast(1)
@@ -258,13 +279,14 @@ internal class AskViewModel(
         }
         val priorHistory = trimmedList.dropLast(1).toLlmMessages()
         mutable.update { it.copy(messages = trimmedList, issue = null) }
-        viewModelScope.launch {
-            executor.sessionManager.replaceHistory(priorHistory)
-            sendTurn(lastUser.text, appendUserMessage = false)
-        }
+        sendTurn(lastUser.text, appendUserMessage = false, priorHistory = priorHistory)
     }
 
-    private fun sendTurn(question: String, appendUserMessage: Boolean) {
+    private fun sendTurn(
+        question: String,
+        appendUserMessage: Boolean,
+        priorHistory: List<LlmMessage>? = null,
+    ) {
         val choice = mutable.value.choice
         val backend = choice?.let { models.backend(it) }
         if (backend == null) {
@@ -273,6 +295,9 @@ internal class AskViewModel(
         }
 
         val assistantId = UUID.randomUUID().toString()
+        conversationEpoch++
+        loadJob?.cancel()
+        loadJob = null
         mutable.update { current ->
             val updated = buildList {
                 addAll(current.messages)
@@ -291,12 +316,17 @@ internal class AskViewModel(
         val maxSteps = 2 + choice.effort.investigationSteps * 2
 
         start(AskPhase.Running(AskStatus.Thinking), AskIssue.Run, assistantId) {
+            if (priorHistory != null) {
+                executor.sessionManager.replaceHistory(priorHistory)
+            }
             val enabledSkills = skills?.enabledSkills() ?: mutable.value.skills.filter { it.enabled }
             val request = AgentRequest(
                 question = question,
                 systemInstruction = buildSystemInstruction(vault.name, enabledSkills),
                 maxSteps = maxSteps,
+                thinkingEffort = choice.effort,
             )
+            var separateNextThinking = false
             executor.executeStream(backend, request, tools).collect { event ->
                 when (event) {
                     AgentEvent.LoopInitiated -> {
@@ -306,20 +336,63 @@ internal class AskViewModel(
                         mutable.update { it.copy(phase = AskPhase.Running(AskStatus.Thinking)) }
                     }
                     is AgentEvent.StreamToken -> {
+                        val needsSep = separateNextThinking && event.thinking.isNotEmpty()
+                        if (event.thinking.isNotEmpty()) separateNextThinking = false
                         updateAssistant(assistantId) { msg ->
+                            val nextThinking = if (event.thinking.isEmpty()) {
+                                msg.thinking
+                            } else if (needsSep && msg.thinking.isNotEmpty()) {
+                                msg.thinking + "\n\n" + event.thinking
+                            } else {
+                                msg.thinking + event.thinking
+                            }
                             msg.copy(
                                 text = msg.text + event.token,
-                                thinking = msg.thinking + event.thinking,
+                                thinking = nextThinking,
                                 isStreaming = true,
                             )
                         }
                     }
                     is AgentEvent.ToolCallStarted -> {
+                        separateNextThinking = true
+                        updateAssistant(assistantId) { msg ->
+                            msg.copy(
+                                toolCalls = msg.toolCalls + ChatToolCall(
+                                    id = event.callId.ifBlank { UUID.randomUUID().toString() },
+                                    toolName = event.toolName,
+                                    argumentsJson = event.argumentsJson,
+                                    isRunning = true,
+                                ),
+                            )
+                        }
                         mutable.update {
                             it.copy(phase = AskPhase.Running(AskStatus.ToolCalling(event.toolName)))
                         }
                     }
                     is AgentEvent.ToolCallFinished -> {
+                        updateAssistant(assistantId) { msg ->
+                            val byId = if (event.callId.isNotBlank()) {
+                                msg.toolCalls.indexOfLast { it.id == event.callId }
+                            } else {
+                                -1
+                            }
+                            val idx = if (byId >= 0) {
+                                byId
+                            } else {
+                                msg.toolCalls.indexOfLast { it.isRunning && it.toolName == event.toolName }
+                            }
+                            if (idx < 0) {
+                                msg
+                            } else {
+                                val updatedCalls = msg.toolCalls.toMutableList()
+                                updatedCalls[idx] = updatedCalls[idx].copy(
+                                    output = event.output,
+                                    isError = event.isError,
+                                    isRunning = false,
+                                )
+                                msg.copy(toolCalls = updatedCalls)
+                            }
+                        }
                         mutable.update { it.copy(phase = AskPhase.Running(AskStatus.Thinking)) }
                     }
                     is AgentEvent.ContextCompacted -> {
@@ -336,6 +409,8 @@ internal class AskViewModel(
                         updateAssistant(assistantId) { msg ->
                             msg.copy(
                                 text = event.response.text.ifBlank { msg.text },
+                                thinking = msg.thinking.ifBlank { event.response.thinking },
+                                toolCalls = msg.toolCalls.map { if (it.isRunning) it.copy(isRunning = false) else it },
                                 isStreaming = false,
                                 meta = event.response.metadata.toGenerationMeta(),
                             )
@@ -344,11 +419,16 @@ internal class AskViewModel(
                     }
                     AgentEvent.LoopCancelled -> {
                         finalizeCancelledAssistant(assistantId)
+                        executor.sessionManager.replaceHistory(mutable.value.messages.toLlmMessages())
                         persistCurrentConversation()
                     }
                     is AgentEvent.Error -> {
                         updateAssistant(assistantId) { msg ->
-                            msg.copy(isStreaming = false, error = event.error.toGenerationError())
+                            msg.copy(
+                                toolCalls = msg.toolCalls.map { if (it.isRunning) it.copy(isRunning = false) else it },
+                                isStreaming = false,
+                                error = event.error.toGenerationError(),
+                            )
                         }
                         persistCurrentConversation()
                     }
@@ -359,6 +439,9 @@ internal class AskViewModel(
 
     fun newChat() {
         if (mutable.value.saving) return
+        conversationEpoch++
+        loadJob?.cancel()
+        loadJob = null
         val runningTask = task
         task = null
         runningTask?.cancel()
@@ -379,20 +462,36 @@ internal class AskViewModel(
 
     fun loadConversation(conversationId: String) {
         if (mutable.value.busy) return
-        viewModelScope.launch {
+        val token = ++conversationEpoch
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             val stored = history.loadMessages(conversationId)
+            currentCoroutineContext().ensureActive()
+            if (conversationEpoch != token || mutable.value.busy) return@launch
             val loaded = stored.map { it.toChatMessage(vault) }
             executor.sessionManager.replaceHistory(loaded.toLlmMessages())
+            currentCoroutineContext().ensureActive()
+            if (conversationEpoch != token || mutable.value.busy) return@launch
+            var hasRestoredChoice = false
             mutable.update { current ->
-                val savedModelId = current.conversations.firstOrNull { it.id == conversationId }?.modelId
-                val restored = savedModelId?.let { id ->
-                    current.models.firstOrNull { it.id == id }?.let { model ->
-                        val effort = current.choice?.effort?.takeIf { it in model.efforts } ?: model.defaultEffort
-                        val route = current.choice?.route?.takeIf { it in model.supportedRoutes } ?: model.defaultRoute
-                        ModelChoice(model, effort, route)
-                    }
+                if (conversationEpoch != token || current.busy) return@update current
+                val savedSummary = current.conversations.firstOrNull { it.id == conversationId }
+                val savedModelId = savedSummary?.modelId
+                val savedEffort = savedSummary?.thinkingEffort?.let { name ->
+                    ThinkingEffort.entries.firstOrNull { it.name == name }
                 }
-                if (restored != null) picked = true
+                val restored = if (savedModelId != null) {
+                    current.models.firstOrNull { it.id == savedModelId }?.let { model ->
+                        normalizeChoice(model, savedEffort ?: current.choice?.effort, current.choice?.route)
+                    }
+                } else if (savedEffort != null) {
+                    current.choice?.let { choice ->
+                        normalizeChoice(choice.model, savedEffort, choice.route)
+                    }
+                } else {
+                    null
+                }
+                if (restored != null) hasRestoredChoice = true
                 current.copy(
                     conversationId = conversationId,
                     messages = loaded,
@@ -401,6 +500,7 @@ internal class AskViewModel(
                     issue = null,
                 )
             }
+            if (hasRestoredChoice) picked = true
         }
     }
 
@@ -408,6 +508,9 @@ internal class AskViewModel(
         if (mutable.value.saving) return
         val isCurrent = conversationId == mutable.value.conversationId
         if (isCurrent) {
+            conversationEpoch++
+            loadJob?.cancel()
+            loadJob = null
             val runningTask = task
             task = null
             runningTask?.cancel()
@@ -449,14 +552,24 @@ internal class AskViewModel(
         runningTask?.cancel()
         viewModelScope.launch {
             executor.interrupt()
+            var cleanedMessages: List<ChatMessage> = emptyList()
             mutable.update { current ->
                 val cleaned = current.messages.mapNotNull { msg ->
-                    if (!msg.isStreaming) msg
-                    else if (msg.text.isBlank()) null
-                    else msg.copy(isStreaming = false)
+                    if (!msg.isStreaming) {
+                        msg
+                    } else if (msg.text.isBlank() && msg.thinking.isBlank() && msg.toolCalls.isEmpty()) {
+                        null
+                    } else {
+                        msg.copy(
+                            isStreaming = false,
+                            toolCalls = msg.toolCalls.map { if (it.isRunning) it.copy(isRunning = false) else it },
+                        )
+                    }
                 }
+                cleanedMessages = cleaned
                 current.copy(messages = cleaned, phase = AskPhase.Idle)
             }
+            executor.sessionManager.replaceHistory(cleanedMessages.toLlmMessages())
             persistCurrentConversation()
         }
     }
@@ -484,10 +597,11 @@ internal class AskViewModel(
             createdAt = createdAt,
             updatedAt = now,
             modelId = current.choice?.model?.id,
+            thinkingEffort = current.choice?.effort?.name,
         )
         history.saveConversation(
             summary = summary,
-            messages = persistedMessages.mapIndexed { index, msg -> msg.toStored(now + index) },
+            messages = persistedMessages.map { msg -> msg.toStored(msg.createdAt) },
         )
     }
 
@@ -504,9 +618,16 @@ internal class AskViewModel(
     private fun finalizeCancelledAssistant(assistantId: String) {
         mutable.update { current ->
             val updated = current.messages.mapNotNull { msg ->
-                if (msg.id != assistantId) msg
-                else if (msg.text.isBlank()) null
-                else msg.copy(isStreaming = false)
+                if (msg.id != assistantId) {
+                    msg
+                } else if (msg.text.isBlank() && msg.thinking.isBlank() && msg.toolCalls.isEmpty()) {
+                    null
+                } else {
+                    msg.copy(
+                        isStreaming = false,
+                        toolCalls = msg.toolCalls.map { if (it.isRunning) it.copy(isRunning = false) else it },
+                    )
+                }
             }
             current.copy(messages = updated)
         }
@@ -518,35 +639,56 @@ internal class AskViewModel(
         streamingAssistantId: String? = null,
         action: suspend () -> Unit,
     ) {
-        if (task?.isActive == true) return
-        task = viewModelScope.launch {
-            mutable.update { it.copy(phase = phase, issue = null) }
+        if (mutable.value.busy || task?.isActive == true) return
+        mutable.update { it.copy(phase = phase, issue = null) }
+        val currentJob = viewModelScope.launch(start = CoroutineStart.LAZY) {
             try {
                 action()
             } catch (_: TimeoutCancellationException) {
                 streamingAssistantId?.let(::finalizeCancelledAssistant)
+                executor.sessionManager.replaceHistory(mutable.value.messages.toLlmMessages())
+                persistCurrentConversation()
                 mutable.update { it.copy(issue = AskIssue.Timeout) }
             } catch (cancel: CancellationException) {
                 streamingAssistantId?.let(::finalizeCancelledAssistant)
                 throw cancel
-            } catch (_: Exception) {
+            } catch (error: Exception) {
                 streamingAssistantId?.let { id ->
-                    updateAssistant(id) { it.copy(isStreaming = false, error = it.error ?: GenerationError.Failed()) }
+                    updateAssistant(id) {
+                        it.copy(
+                            isStreaming = false,
+                            toolCalls = it.toolCalls.map { c -> if (c.isRunning) c.copy(isRunning = false) else c },
+                            error = it.error ?: GenerationError.Failed(error.message),
+                        )
+                    }
                 }
+                persistCurrentConversation()
                 if (streamingAssistantId == null) {
                     mutable.update { it.copy(issue = failure) }
                 }
-            } catch (_: LinkageError) {
+            } catch (error: LinkageError) {
                 streamingAssistantId?.let { id ->
-                    updateAssistant(id) { it.copy(isStreaming = false, error = it.error ?: GenerationError.Failed()) }
+                    updateAssistant(id) {
+                        it.copy(
+                            isStreaming = false,
+                            toolCalls = it.toolCalls.map { c -> if (c.isRunning) c.copy(isRunning = false) else c },
+                            error = it.error ?: GenerationError.Failed(error.message),
+                        )
+                    }
                 }
+                persistCurrentConversation()
                 if (streamingAssistantId == null) {
                     mutable.update { it.copy(issue = failure) }
                 }
             } finally {
-                mutable.update { it.copy(phase = AskPhase.Idle) }
+                if (task === coroutineContext[Job]) {
+                    task = null
+                    mutable.update { it.copy(phase = AskPhase.Idle) }
+                }
             }
         }
+        task = currentJob
+        currentJob.start()
     }
 }
 
@@ -572,6 +714,16 @@ private fun buildSystemInstruction(
     }
 }.trimEnd()
 
+private fun normalizeChoice(
+    model: AnswerModel,
+    preferredEffort: ThinkingEffort?,
+    preferredRoute: InferenceRoute?,
+): ModelChoice = ModelChoice(
+    model = model,
+    effort = ThinkingCapabilities.clampEffort(model, preferredEffort),
+    route = preferredRoute?.takeIf { it in model.supportedRoutes } ?: model.defaultRoute,
+)
+
 private fun restoredChoice(
     installed: List<AnswerModel>,
     modelId: String?,
@@ -581,9 +733,7 @@ private fun restoredChoice(
     val model = installed.firstOrNull { it.id == modelId }
         ?: return installed.firstOrNull()?.let { ModelChoice(it, it.defaultEffort, it.defaultRoute) }
     val storedEffort = ThinkingEffort.entries.firstOrNull { it.name == effortName }
-    val effort = storedEffort?.let { s ->
-        model.efforts.lastOrNull { it <= s } ?: model.efforts.firstOrNull()
-    } ?: model.defaultEffort
+    val effort = ThinkingCapabilities.clampEffort(model, storedEffort)
     val storedRoute = InferenceRoute.entries.firstOrNull { it.name == routeName }
     val route = storedRoute?.takeIf { it in model.supportedRoutes } ?: model.defaultRoute
     return ModelChoice(model, effort, route)
@@ -596,14 +746,56 @@ private object NoopAskHistoryRepository : AskHistoryRepository {
     override suspend fun deleteConversation(conversationId: String) = Unit
 }
 
-private fun List<ChatMessage>.toLlmMessages(): List<LlmMessage> =
-    filter { it.text.isNotBlank() && it.error == null }
-        .map { msg ->
-            LlmMessage(
-                role = if (msg.role == ChatRole.User) LlmRole.User else LlmRole.Model,
-                content = msg.text,
-            )
+private fun List<ChatMessage>.toLlmMessages(): List<LlmMessage> = buildList {
+    for (msg in this@toLlmMessages) {
+        if (msg.error != null) continue
+        when (msg.role) {
+            ChatRole.User -> {
+                if (msg.text.isNotBlank()) {
+                    add(LlmMessage(role = LlmRole.User, content = msg.text))
+                }
+            }
+            ChatRole.Assistant -> {
+                val completedCalls = msg.toolCalls.filter { it.output != null }
+                if (completedCalls.isNotEmpty()) {
+                    add(
+                        LlmMessage(
+                            role = LlmRole.Model,
+                            content = "",
+                            toolCalls = completedCalls.map { call ->
+                                LlmToolCall(
+                                    id = call.id,
+                                    name = call.toolName,
+                                    argumentsJson = call.argumentsJson,
+                                )
+                            },
+                        ),
+                    )
+                    for (call in completedCalls) {
+                        val outputText = call.output.orEmpty()
+                        val toolContent = if (call.isError) {
+                            "Tool '${call.toolName}' error:\n$outputText"
+                        } else {
+                            "Tool '${call.toolName}' result:\n$outputText"
+                        }
+                        add(
+                            LlmMessage(
+                                role = LlmRole.Tool,
+                                content = toolContent,
+                                toolCallId = call.id,
+                                toolName = call.toolName,
+                                isToolError = call.isError,
+                            ),
+                        )
+                    }
+                }
+                if (msg.text.isNotBlank()) {
+                    add(LlmMessage(role = LlmRole.Model, content = msg.text))
+                }
+            }
         }
+    }
+}
 
 private fun ChatMessage.toStored(createdAt: Long): StoredChatMessage = StoredChatMessage(
     id = id,
@@ -615,6 +807,15 @@ private fun ChatMessage.toStored(createdAt: Long): StoredChatMessage = StoredCha
     savedNotePath = savedNoteId?.path?.relativePath,
     createdAt = createdAt,
     fallbackUsed = meta?.fallbackUsed ?: false,
+    toolCalls = toolCalls.map {
+        StoredToolCall(
+            id = it.id,
+            toolName = it.toolName,
+            argumentsJson = it.argumentsJson,
+            output = it.output,
+            isError = it.isError,
+        )
+    },
 )
 
 private fun StoredChatMessage.toChatMessage(vault: Vault): ChatMessage = ChatMessage(
@@ -622,12 +823,23 @@ private fun StoredChatMessage.toChatMessage(vault: Vault): ChatMessage = ChatMes
     role = ChatRole.entries.firstOrNull { it.name == role } ?: ChatRole.Assistant,
     text = text,
     thinking = thinking,
+    toolCalls = toolCalls.map {
+        ChatToolCall(
+            id = it.id,
+            toolName = it.toolName,
+            argumentsJson = it.argumentsJson,
+            output = it.output,
+            isError = it.isError,
+            isRunning = false,
+        )
+    },
     isStreaming = false,
     meta = origin?.let { name -> InferenceOrigin.entries.firstOrNull { it.name == name } }?.let {
         GenerationMeta(it, fallbackUsed = fallbackUsed)
     },
     error = errorCode?.toStoredGenerationError(),
     savedNoteId = savedNotePath?.let { NoteId(vault.id, NotePath(it)) },
+    createdAt = createdAt,
 )
 
 private fun GenerationError.toStoredCode(): String = when (this) {

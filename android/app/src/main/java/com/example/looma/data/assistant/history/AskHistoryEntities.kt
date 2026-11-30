@@ -16,6 +16,7 @@ internal data class AskConversationEntity(
     val createdAt: Long,
     val updatedAt: Long,
     val modelId: String?,
+    val thinkingEffort: String? = null,
 )
 
 @Entity(
@@ -42,4 +43,5 @@ internal data class AskMessageEntity(
     val savedNotePath: String?,
     val createdAt: Long,
     val fallbackUsed: Boolean = false,
+    val toolCallsJson: String = "",
 )

@@ -133,6 +133,11 @@ internal fun AskModelSheet(
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
     )
     var page by rememberSaveable { mutableStateOf(AskSheetPage.Model) }
+    LaunchedEffect(choice?.model?.efforts) {
+        if (page == AskSheetPage.Effort && (choice == null || choice.model.efforts.size < 2)) {
+            page = AskSheetPage.Model
+        }
+    }
     val isEffort = page == AskSheetPage.Effort
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -426,8 +431,18 @@ private fun ModelWheel(
                         )
                     }
                     val effort = choice?.effort?.takeIf { choice.model.id == model.id }
-                    if (isCentered && effort != null && model.efforts.size > 1) {
-                        EffortMeterButton(efforts = model.efforts, current = effort, onClick = onOpenEffort)
+                    if (isCentered && effort != null) {
+                        if (model.efforts.size > 1) {
+                            EffortMeterButton(efforts = model.efforts, current = effort, onClick = onOpenEffort)
+                        } else if (effort != ThinkingEffort.Off) {
+                            Text(
+                                text = stringResource(R.string.ask_effort_always_on),
+                                modifier = Modifier.padding(horizontal = 8.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
             }
@@ -488,88 +503,120 @@ private fun EffortPage(choice: ModelChoice?, onEffort: (ThinkingEffort) -> Unit)
     ) {
         if (choice == null || efforts.size < 2) {
             Text(
-                stringResource(R.string.ask_models_empty),
+                stringResource(R.string.ask_effort_unsupported),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             return@Column
         }
-        val label = stringResource(choice.effort.labelRes())
+        val label = if (efforts.size == 2 && choice.effort != ThinkingEffort.Off) {
+            stringResource(R.string.ask_effort_on)
+        } else {
+            stringResource(choice.effort.labelRes())
+        }
         SwapText(
             text = label,
             modifier = Modifier.fillMaxWidth(),
             style = MaterialTheme.typography.headlineSmall,
             textAlign = TextAlign.Center,
         )
-        val sliderState = remember(efforts) {
-            SliderState(
-                value = efforts.indexOf(choice.effort).toFloat(),
-                steps = efforts.size - 2,
-                trackRange = 0f..(efforts.size - 1).toFloat(),
-            )
-        }
-        LaunchedEffect(choice.effort) {
-            val index = efforts.indexOf(choice.effort).toFloat()
-            if (sliderState.value != index) sliderState.value = index
-        }
-        val interaction = remember { MutableInteractionSource() }
-        val trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
-        val fillColor = MaterialTheme.colorScheme.primary
-        val onFillColor = MaterialTheme.colorScheme.onPrimary
-        val dotColor = MaterialTheme.colorScheme.onSurfaceVariant
-        Slider(
-            state = sliderState,
-            onValueChange = { value ->
-                sliderState.value = value
-                efforts.getOrNull(value.roundToInt())?.let(onEffort)
-            },
-            modifier = Modifier.fillMaxWidth().semantics { stateDescription = label },
-            interactionSource = interaction,
-            thumb = { Box(Modifier.size(1.dp)) },
-            track = { state ->
-                val count = efforts.size
-                val fraction = (state.value / (count - 1).coerceAtLeast(1)).coerceIn(0f, 1f)
-                Canvas(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(EffortTrackHeight)
-                        .clip(CircleShape),
-                ) {
-                    val radius = size.height / 2f
-                    drawRoundRect(
-                        color = trackColor,
-                        cornerRadius = CornerRadius(radius, radius),
-                    )
-                    val fillWidth = (size.height + (size.width - size.height) * fraction).coerceIn(size.height, size.width)
-                    drawRoundRect(
-                        color = fillColor,
-                        size = Size(fillWidth, size.height),
-                        cornerRadius = CornerRadius(radius, radius),
-                    )
-                    val barX = (fillWidth - 14.dp.toPx()).coerceIn(radius, size.width - 14.dp.toPx())
-                    val barHalf = 11.dp.toPx()
-                    drawLine(
-                        color = onFillColor,
-                        start = Offset(barX, size.height / 2f - barHalf),
-                        end = Offset(barX, size.height / 2f + barHalf),
-                        strokeWidth = 3.dp.toPx(),
-                        cap = StrokeCap.Round,
-                    )
-                    val dotRadius = 2.5.dp.toPx()
-                    val stepSpan = (size.width - size.height) / (count - 1).coerceAtLeast(1)
-                    for (i in 0 until count) {
-                        val cx = radius + stepSpan * i
-                        if (abs(cx - barX) > 10.dp.toPx()) {
-                            drawCircle(
-                                color = if (cx < fillWidth) onFillColor else dotColor,
-                                radius = dotRadius,
-                                center = Offset(cx, size.height / 2f),
-                            )
-                        }
+        if (efforts.size == 2) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+            ) {
+                efforts.forEachIndexed { index, effort ->
+                    val optionLabel = if (effort == ThinkingEffort.Off) {
+                        stringResource(R.string.ask_effort_off)
+                    } else {
+                        stringResource(R.string.ask_effort_on)
+                    }
+                    FilledTonalToggleButton(
+                        checked = choice.effort == effort,
+                        onCheckedChange = { if (it) onEffort(effort) },
+                        shapes = if (index == 0) {
+                            ButtonGroupDefaults.connectedLeadingButtonShapes()
+                        } else {
+                            ButtonGroupDefaults.connectedTrailingButtonShapes()
+                        },
+                        modifier = Modifier.weight(1f).semantics { role = Role.RadioButton },
+                    ) {
+                        Text(optionLabel, maxLines = 1)
                     }
                 }
-            },
-        )
+            }
+        } else {
+            val initialIndex = efforts.indexOf(choice.effort).coerceAtLeast(0).toFloat()
+            val sliderState = remember(efforts) {
+                SliderState(
+                    value = initialIndex,
+                    steps = efforts.size - 2,
+                    trackRange = 0f..(efforts.size - 1).toFloat(),
+                )
+            }
+            LaunchedEffect(choice.effort) {
+                val index = efforts.indexOf(choice.effort).coerceAtLeast(0).toFloat()
+                if (sliderState.value != index) sliderState.value = index
+            }
+            val interaction = remember { MutableInteractionSource() }
+            val trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+            val fillColor = MaterialTheme.colorScheme.primary
+            val onFillColor = MaterialTheme.colorScheme.onPrimary
+            val dotColor = MaterialTheme.colorScheme.onSurfaceVariant
+            Slider(
+                state = sliderState,
+                onValueChange = { value ->
+                    sliderState.value = value
+                    efforts.getOrNull(value.roundToInt())?.let(onEffort)
+                },
+                modifier = Modifier.fillMaxWidth().semantics { stateDescription = label },
+                interactionSource = interaction,
+                thumb = { Box(Modifier.size(1.dp)) },
+                track = { state ->
+                    val count = efforts.size
+                    val fraction = (state.value / (count - 1).coerceAtLeast(1)).coerceIn(0f, 1f)
+                    Canvas(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(EffortTrackHeight)
+                            .clip(CircleShape),
+                    ) {
+                        val radius = size.height / 2f
+                        drawRoundRect(
+                            color = trackColor,
+                            cornerRadius = CornerRadius(radius, radius),
+                        )
+                        val fillWidth = (size.height + (size.width - size.height) * fraction).coerceIn(size.height, size.width)
+                        drawRoundRect(
+                            color = fillColor,
+                            size = Size(fillWidth, size.height),
+                            cornerRadius = CornerRadius(radius, radius),
+                        )
+                        val barX = (fillWidth - 14.dp.toPx()).coerceIn(radius, size.width - 14.dp.toPx())
+                        val barHalf = 11.dp.toPx()
+                        drawLine(
+                            color = onFillColor,
+                            start = Offset(barX, size.height / 2f - barHalf),
+                            end = Offset(barX, size.height / 2f + barHalf),
+                            strokeWidth = 3.dp.toPx(),
+                            cap = StrokeCap.Round,
+                        )
+                        val dotRadius = 2.5.dp.toPx()
+                        val stepSpan = (size.width - size.height) / (count - 1).coerceAtLeast(1)
+                        for (i in 0 until count) {
+                            val cx = radius + stepSpan * i
+                            if (abs(cx - barX) > 10.dp.toPx()) {
+                                drawCircle(
+                                    color = if (cx < fillWidth) onFillColor else dotColor,
+                                    radius = dotRadius,
+                                    center = Offset(cx, size.height / 2f),
+                                )
+                            }
+                        }
+                    }
+                },
+            )
+        }
         Text(
             stringResource(R.string.ask_effort_hint),
             style = MaterialTheme.typography.bodyMedium,

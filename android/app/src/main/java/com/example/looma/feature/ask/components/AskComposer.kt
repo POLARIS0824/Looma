@@ -47,6 +47,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.looma.R
 import com.example.looma.data.assistant.ModelChoice
+import com.example.looma.data.assistant.ThinkingEffort
 import com.example.looma.ui.components.LoomaIcon
 import com.example.looma.ui.components.PageMaxWidth
 import com.example.looma.ui.components.pageMargin
@@ -166,7 +167,13 @@ private fun ModelChip(choice: ModelChoice?, sheetOpen: Boolean, onModel: () -> U
                 shapes = SplitButtonDefaults.leadingButtonShapesFor(height),
                 contentPadding = SplitButtonDefaults.leadingButtonContentPaddingFor(height),
             ) {
-                SwapText(choice.model.displayLabel())
+                val modelLabel = choice.model.displayLabel()
+                val chipLabel = if (choice.effort != ThinkingEffort.Off && choice.model.efforts.size > 1) {
+                    "$modelLabel · ${stringResource(choice.effort.labelRes())}"
+                } else {
+                    modelLabel
+                }
+                SwapText(chipLabel)
             }
         },
         trailingButton = {

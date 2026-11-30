@@ -2,6 +2,9 @@ package com.example.looma.data.assistant.history
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
 
 internal data class AskConversationSummary(
     val id: String,
@@ -10,6 +13,15 @@ internal data class AskConversationSummary(
     val createdAt: Long,
     val updatedAt: Long,
     val modelId: String?,
+    val thinkingEffort: String? = null,
+)
+
+internal data class StoredToolCall(
+    val id: String,
+    val toolName: String,
+    val argumentsJson: String,
+    val output: String?,
+    val isError: Boolean,
 )
 
 internal data class StoredChatMessage(
@@ -22,6 +34,7 @@ internal data class StoredChatMessage(
     val savedNotePath: String?,
     val createdAt: Long,
     val fallbackUsed: Boolean = false,
+    val toolCalls: List<StoredToolCall> = emptyList(),
 )
 
 internal interface AskHistoryRepository {
@@ -60,6 +73,7 @@ private fun AskConversationEntity.toSummary(): AskConversationSummary = AskConve
     createdAt = createdAt,
     updatedAt = updatedAt,
     modelId = modelId,
+    thinkingEffort = thinkingEffort,
 )
 
 private fun AskConversationSummary.toEntity(): AskConversationEntity = AskConversationEntity(
@@ -69,6 +83,7 @@ private fun AskConversationSummary.toEntity(): AskConversationEntity = AskConver
     createdAt = createdAt,
     updatedAt = updatedAt,
     modelId = modelId,
+    thinkingEffort = thinkingEffort,
 )
 
 private fun AskMessageEntity.toStored(): StoredChatMessage = StoredChatMessage(
@@ -81,6 +96,7 @@ private fun AskMessageEntity.toStored(): StoredChatMessage = StoredChatMessage(
     savedNotePath = savedNotePath,
     createdAt = createdAt,
     fallbackUsed = fallbackUsed,
+    toolCalls = decodeToolCalls(toolCallsJson),
 )
 
 private fun StoredChatMessage.toEntity(conversationId: String, orderIndex: Int): AskMessageEntity = AskMessageEntity(
@@ -95,4 +111,40 @@ private fun StoredChatMessage.toEntity(conversationId: String, orderIndex: Int):
     savedNotePath = savedNotePath,
     createdAt = createdAt,
     fallbackUsed = fallbackUsed,
+    toolCallsJson = encodeToolCalls(toolCalls),
 )
+
+private fun encodeToolCalls(calls: List<StoredToolCall>): String {
+    if (calls.isEmpty()) return ""
+    val array = JSONArray()
+    for (call in calls) {
+        val obj = JSONObject()
+            .put("id", call.id)
+            .put("toolName", call.toolName)
+            .put("argumentsJson", call.argumentsJson)
+            .put("isError", call.isError)
+        if (call.output != null) obj.put("output", call.output)
+        array.put(obj)
+    }
+    return array.toString()
+}
+
+private fun decodeToolCalls(raw: String): List<StoredToolCall> {
+    if (raw.isBlank()) return emptyList()
+    return try {
+        val array = JSONArray(raw)
+        buildList(array.length()) {
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                val name = obj.optString("toolName").takeIf { it.isNotBlank() } ?: continue
+                val id = obj.optString("id").takeIf { it.isNotBlank() } ?: "tool-$i"
+                val args = obj.optString("argumentsJson", "{}")
+                val output = if (obj.isNull("output")) null else obj.optString("output", "")
+                val isError = obj.optBoolean("isError", false)
+                add(StoredToolCall(id = id, toolName = name, argumentsJson = args, output = output, isError = isError))
+            }
+        }
+    } catch (_: JSONException) {
+        emptyList()
+    }
+}
