@@ -314,7 +314,7 @@ internal class VaultRelocation(
     }
 
     private fun relocateFiles(files: Map<File, File>, recovered: RelocationChanges): RelocationResult<Unit> {
-        val moving = files.filter { it.key != it.value }
+        val moving = files.filter { relative(it.key) != relative(it.value) }
         if (moving.isEmpty()) return RelocationResult(Unit, 0, 0, recovered)
         val destinations = moving.mapKeys { relative(it.key) }.mapValues { relative(it.value) }
         val folder = moving.keys.singleOrNull()?.takeIf { it.isDirectory }?.let(::relative)
@@ -481,7 +481,7 @@ internal class VaultRelocation(
                         val direct = File(parent, java.net.URLDecoder.decode(raw, "UTF-8")).canonicalFile
                         if (direct == newImage) return@retargetSpans null
                     }
-                    val path = newImage.relativeTo(parent).invariantSeparatorsPath
+                    val path = relativePathBetween(relative(parent), relative(newImage))
                     val replacement = if (standard) {
                         path.split('/').joinToString("/") { java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20") } +
                             imageTarget.substringAfter('#', "").let { if (it.isEmpty()) "" else "#$it" }
@@ -832,6 +832,17 @@ internal class VaultRelocation(
         }
         if (!file.canonicalFile.toPath().startsWith(root.toPath()) || file.canonicalFile == root) throw VaultFileException(VaultFileFailure.INVALID_PATH)
         return file
+    }
+
+    private fun relativePathBetween(fromDir: String, toPath: String): String {
+        val fromParts = if (fromDir.isEmpty()) emptyList() else fromDir.split('/')
+        val toParts = if (toPath.isEmpty()) emptyList() else toPath.split('/')
+        var common = 0
+        while (common < fromParts.size && common < toParts.size && fromParts[common] == toParts[common]) {
+            common++
+        }
+        val up = List(fromParts.size - common) { ".." }
+        return (up + toParts.drop(common)).joinToString("/")
     }
 
     private fun isCaseFoldEquivalent(move: Move): Boolean =
