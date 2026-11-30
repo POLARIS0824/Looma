@@ -4,12 +4,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.looma.data.assistant.AnswerModel
 import com.example.looma.data.assistant.AnswerModels
-import com.example.looma.data.assistant.GenerationError
-import com.example.looma.data.assistant.GenerationMeta
 import com.example.looma.data.assistant.GeneratorAvailability
-import com.example.looma.data.assistant.InferenceOrigin
-import com.example.looma.data.assistant.InferenceRoute
+import com.example.looma.data.assistant.HybridStrategy
 import com.example.looma.data.assistant.ModelChoice
+import com.example.looma.data.assistant.ModelSource
 import com.example.looma.data.assistant.ThinkingCapabilities
 import com.example.looma.data.assistant.ThinkingEffort
 import com.example.looma.data.assistant.history.AskConversationSummary
@@ -19,12 +17,14 @@ import com.example.looma.data.assistant.history.StoredToolCall
 import com.example.looma.data.assistant.runtime.AgentEvent
 import com.example.looma.data.assistant.runtime.AgentRequest
 import com.example.looma.data.assistant.runtime.AgentRuntimeExecutor
+import com.example.looma.data.assistant.runtime.InferenceOrigin
+import com.example.looma.data.assistant.runtime.InferenceTrace
+import com.example.looma.data.assistant.runtime.LlmError
 import com.example.looma.data.assistant.runtime.LlmMessage
 import com.example.looma.data.assistant.runtime.LlmRole
 import com.example.looma.data.assistant.runtime.LlmToolCall
+import com.example.looma.data.assistant.runtime.RouteReason
 import com.example.looma.data.assistant.sessions.CompactionResult
-import com.example.looma.data.assistant.toGenerationError
-import com.example.looma.data.assistant.toGenerationMeta
 import com.example.looma.data.assistant.tools.AgentSkillSummary
 import com.example.looma.data.assistant.tools.SkillCatalog
 import com.example.looma.data.assistant.tools.ToolsProvider
@@ -50,7 +50,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-internal enum class AskIssue { Run, Timeout, NoModel, Save }
+internal enum class AskIssue { Run, Timeout, NoModel, ModelUnavailable, Save }
 
 internal enum class ChatRole { User, Assistant }
 
@@ -70,8 +70,8 @@ internal data class ChatMessage(
     val thinking: String = "",
     val toolCalls: List<ChatToolCall> = emptyList(),
     val isStreaming: Boolean = false,
-    val meta: GenerationMeta? = null,
-    val error: GenerationError? = null,
+    val meta: InferenceTrace? = null,
+    val error: LlmError? = null,
     val savedNoteId: NoteId? = null,
     val createdAt: Long = System.currentTimeMillis(),
 )
@@ -102,6 +102,21 @@ internal data class AskState(
 ) {
     val busy: Boolean get() = phase != AskPhase.Idle
     val saving: Boolean get() = phase is AskPhase.Saving
+    val modelUnavailable: Boolean
+        get() = choice != null && (
+            choice.model.availability is GeneratorAvailability.Unavailable ||
+                (choice.strategy != null && choice.strategy !in choice.model.strategies)
+            )
+    val displayIssue: AskIssue? get() = issue ?: AskIssue.ModelUnavailable.takeIf { modelUnavailable }
+}
+
+internal fun interface HybridAsk {
+    fun stream(
+        strategy: HybridStrategy,
+        request: AgentRequest,
+        tools: ToolsProvider,
+        conversationUsesCloud: Boolean,
+    ): Flow<AgentEvent>
 }
 
 internal interface AskModelSettings {
@@ -122,6 +137,7 @@ internal class AskViewModel(
     private val modelSettings: AskModelSettings,
     private val history: AskHistoryRepository = NoopAskHistoryRepository,
     private val skills: SkillCatalog? = null,
+    private val hybrid: HybridAsk? = null,
 ) : ViewModel() {
     constructor(
         vault: Vault,
@@ -132,6 +148,7 @@ internal class AskViewModel(
         settings: SettingsRepository,
         history: AskHistoryRepository = NoopAskHistoryRepository,
         skills: SkillCatalog? = null,
+        hybrid: HybridAsk? = null,
     ) : this(
         vault = vault,
         executor = executor,
@@ -144,6 +161,7 @@ internal class AskViewModel(
         },
         history = history,
         skills = skills,
+        hybrid = hybrid,
     )
     private val mutable = MutableStateFlow(
         models.installed().let { installed ->
@@ -177,19 +195,15 @@ internal class AskViewModel(
                     val settingsChanged = lastStored != null && (
                         lastStored?.askModelId != stored.askModelId ||
                             lastStored?.askEffort != stored.askEffort ||
-                            lastStored?.askRoute != stored.askRoute
+                            lastStored?.askStrategy != stored.askStrategy
                         )
                     lastStored = stored
                     mutable.update { current ->
                         val next = if (!picked || settingsChanged) {
                             picked = false
-                            restoredChoice(installed, stored.askModelId, stored.askEffort, stored.askRoute)
+                            restoredChoice(installed, stored.askModelId, stored.askEffort, stored.askStrategy)
                         } else {
-                            current.choice?.let { prev ->
-                                installed.firstOrNull { it.id == prev.model.id }?.let { updated ->
-                                    normalizeChoice(updated, prev.effort, prev.route)
-                                }
-                            } ?: installed.firstOrNull()?.let { ModelChoice(it, it.defaultEffort, it.defaultRoute) }
+                            keptChoice(installed, current.choice)
                         }
                         current.copy(models = installed, choice = next)
                     }
@@ -211,16 +225,7 @@ internal class AskViewModel(
         models.refresh()
         val installed = models.installed()
         mutable.update { current ->
-            if (current.models == installed) return@update current
-            val kept = current.choice?.let { prev ->
-                installed.firstOrNull { it.id == prev.model.id }?.let { updated ->
-                    normalizeChoice(updated, prev.effort, prev.route)
-                }
-            }
-            current.copy(
-                models = installed,
-                choice = kept ?: installed.firstOrNull()?.let { ModelChoice(it, it.defaultEffort, it.defaultRoute) },
-            )
+            if (current.models == installed) current else current.copy(models = installed, choice = keptChoice(installed, current.choice))
         }
         if (mutable.value.choice?.model?.availability is GeneratorAvailability.Downloadable) {
             prepareSelectedModel()
@@ -230,7 +235,7 @@ internal class AskViewModel(
     fun select(model: AnswerModel) = pick { current ->
         if (model !in current.models) return@pick current
         val prev = current.choice
-        current.copy(choice = normalizeChoice(model, prev?.effort, prev?.route))
+        current.copy(choice = normalizeChoice(model, prev?.effort, prev?.strategy))
     }
 
     fun setEffort(effort: ThinkingEffort) = pick { current ->
@@ -238,9 +243,9 @@ internal class AskViewModel(
         if (effort !in choice.model.efforts) current else current.copy(choice = choice.copy(effort = effort))
     }
 
-    fun setRoute(route: InferenceRoute) = pick { current ->
+    fun setStrategy(strategy: HybridStrategy) = pick { current ->
         val choice = current.choice ?: return@pick current
-        if (route !in choice.model.supportedRoutes) current else current.copy(choice = choice.copy(route = route))
+        if (strategy !in choice.model.strategies) current else current.copy(choice = choice.copy(strategy = strategy))
     }
 
     fun prepareSelectedModel() {
@@ -288,10 +293,13 @@ internal class AskViewModel(
         priorHistory: List<LlmMessage>? = null,
     ) {
         val choice = mutable.value.choice
-        val backend = choice?.let { models.backend(it) }
+        val backend = choice?.takeIf { !mutable.value.modelUnavailable }?.let { models.backend(it.model) }
         if (backend == null) {
-            mutable.update { it.copy(issue = AskIssue.NoModel) }
+            mutable.update { it.copy(issue = if (choice == null) AskIssue.NoModel else AskIssue.ModelUnavailable) }
             return
+        }
+        val conversationUsesCloud = mutable.value.messages.any { msg ->
+            msg.meta?.origin == InferenceOrigin.Cloud && msg.toolCalls.any { it.toolName != RETRIEVE_CONTEXT_TOOL }
         }
 
         val assistantId = UUID.randomUUID().toString()
@@ -327,7 +335,13 @@ internal class AskViewModel(
                 thinkingEffort = choice.effort,
             )
             var separateNextThinking = false
-            executor.executeStream(backend, request, tools).collect { event ->
+            val strategy = choice.strategy
+            val events = if (choice.model.source == ModelSource.Hybrid && strategy != null && hybrid != null) {
+                hybrid.stream(strategy, request, tools, conversationUsesCloud)
+            } else {
+                executor.executeStream(backend, request, tools)
+            }
+            events.collect { event ->
                 when (event) {
                     AgentEvent.LoopInitiated -> {
                         mutable.update { it.copy(phase = AskPhase.Running(AskStatus.Thinking)) }
@@ -412,7 +426,7 @@ internal class AskViewModel(
                                 thinking = msg.thinking.ifBlank { event.response.thinking },
                                 toolCalls = msg.toolCalls.map { if (it.isRunning) it.copy(isRunning = false) else it },
                                 isStreaming = false,
-                                meta = event.response.metadata.toGenerationMeta(),
+                                meta = event.response.trace,
                             )
                         }
                         persistCurrentConversation()
@@ -427,7 +441,7 @@ internal class AskViewModel(
                             msg.copy(
                                 toolCalls = msg.toolCalls.map { if (it.isRunning) it.copy(isRunning = false) else it },
                                 isStreaming = false,
-                                error = event.error.toGenerationError(),
+                                error = event.error,
                             )
                         }
                         persistCurrentConversation()
@@ -482,11 +496,11 @@ internal class AskViewModel(
                 }
                 val restored = if (savedModelId != null) {
                     current.models.firstOrNull { it.id == savedModelId }?.let { model ->
-                        normalizeChoice(model, savedEffort ?: current.choice?.effort, current.choice?.route)
+                        normalizeChoice(model, savedEffort ?: current.choice?.effort, current.choice?.strategy)
                     }
                 } else if (savedEffort != null) {
                     current.choice?.let { choice ->
-                        normalizeChoice(choice.model, savedEffort, choice.route)
+                        normalizeChoice(choice.model, savedEffort, choice.strategy)
                     }
                 } else {
                     null
@@ -652,27 +666,14 @@ internal class AskViewModel(
             } catch (cancel: CancellationException) {
                 streamingAssistantId?.let(::finalizeCancelledAssistant)
                 throw cancel
-            } catch (error: Exception) {
+            } catch (error: Throwable) {
+                if (error !is Exception && error !is LinkageError) throw error
                 streamingAssistantId?.let { id ->
                     updateAssistant(id) {
                         it.copy(
                             isStreaming = false,
                             toolCalls = it.toolCalls.map { c -> if (c.isRunning) c.copy(isRunning = false) else c },
-                            error = it.error ?: GenerationError.Failed(error.message),
-                        )
-                    }
-                }
-                persistCurrentConversation()
-                if (streamingAssistantId == null) {
-                    mutable.update { it.copy(issue = failure) }
-                }
-            } catch (error: LinkageError) {
-                streamingAssistantId?.let { id ->
-                    updateAssistant(id) {
-                        it.copy(
-                            isStreaming = false,
-                            toolCalls = it.toolCalls.map { c -> if (c.isRunning) c.copy(isRunning = false) else c },
-                            error = it.error ?: GenerationError.Failed(error.message),
+                            error = it.error ?: LlmError.Failed(error.message),
                         )
                     }
                 }
@@ -714,29 +715,39 @@ private fun buildSystemInstruction(
     }
 }.trimEnd()
 
+private const val RETRIEVE_CONTEXT_TOOL = "retrieve_context"
+
 private fun normalizeChoice(
     model: AnswerModel,
     preferredEffort: ThinkingEffort?,
-    preferredRoute: InferenceRoute?,
+    preferredStrategy: HybridStrategy?,
+    keepUnsupportedStrategy: Boolean = false,
 ): ModelChoice = ModelChoice(
     model = model,
     effort = ThinkingCapabilities.clampEffort(model, preferredEffort),
-    route = preferredRoute?.takeIf { it in model.supportedRoutes } ?: model.defaultRoute,
+    strategy = preferredStrategy?.takeIf { model.strategies.isNotEmpty() && (keepUnsupportedStrategy || it in model.strategies) }
+        ?: model.defaultStrategy,
 )
+
+private fun keptChoice(installed: List<AnswerModel>, previous: ModelChoice?): ModelChoice? =
+    previous?.let { prev ->
+        installed.firstOrNull { it.id == prev.model.id }?.let { normalizeChoice(it, prev.effort, prev.strategy, keepUnsupportedStrategy = true) }
+    } ?: installed.firstOrNull()?.let { normalizeChoice(it, null, null) }
 
 private fun restoredChoice(
     installed: List<AnswerModel>,
     modelId: String?,
     effortName: String?,
-    routeName: String?,
+    strategyName: String?,
 ): ModelChoice? {
     val model = installed.firstOrNull { it.id == modelId }
-        ?: return installed.firstOrNull()?.let { ModelChoice(it, it.defaultEffort, it.defaultRoute) }
-    val storedEffort = ThinkingEffort.entries.firstOrNull { it.name == effortName }
-    val effort = ThinkingCapabilities.clampEffort(model, storedEffort)
-    val storedRoute = InferenceRoute.entries.firstOrNull { it.name == routeName }
-    val route = storedRoute?.takeIf { it in model.supportedRoutes } ?: model.defaultRoute
-    return ModelChoice(model, effort, route)
+        ?: return installed.firstOrNull()?.let { normalizeChoice(it, null, null) }
+    return normalizeChoice(
+        model = model,
+        preferredEffort = ThinkingEffort.entries.firstOrNull { it.name == effortName },
+        preferredStrategy = HybridStrategy.entries.firstOrNull { it.name == strategyName },
+        keepUnsupportedStrategy = true,
+    )
 }
 
 private object NoopAskHistoryRepository : AskHistoryRepository {
@@ -756,7 +767,7 @@ private fun List<ChatMessage>.toLlmMessages(): List<LlmMessage> = buildList {
                 }
             }
             ChatRole.Assistant -> {
-                val completedCalls = msg.toolCalls.filter { it.output != null }
+                val completedCalls = msg.toolCalls.filter { it.output != null && it.toolName != RETRIEVE_CONTEXT_TOOL }
                 if (completedCalls.isNotEmpty()) {
                     add(
                         LlmMessage(
@@ -806,7 +817,7 @@ private fun ChatMessage.toStored(createdAt: Long): StoredChatMessage = StoredCha
     errorCode = error?.toStoredCode(),
     savedNotePath = savedNoteId?.path?.relativePath,
     createdAt = createdAt,
-    fallbackUsed = meta?.fallbackUsed ?: false,
+    routeReason = meta?.reason?.name,
     toolCalls = toolCalls.map {
         StoredToolCall(
             id = it.id,
@@ -835,27 +846,36 @@ private fun StoredChatMessage.toChatMessage(vault: Vault): ChatMessage = ChatMes
     },
     isStreaming = false,
     meta = origin?.let { name -> InferenceOrigin.entries.firstOrNull { it.name == name } }?.let {
-        GenerationMeta(it, fallbackUsed = fallbackUsed)
+        InferenceTrace(it, RouteReason.entries.firstOrNull { reason -> reason.name == routeReason })
     },
-    error = errorCode?.toStoredGenerationError(),
+    error = errorCode?.toStoredError(),
     savedNoteId = savedNotePath?.let { NoteId(vault.id, NotePath(it)) },
     createdAt = createdAt,
 )
 
-private fun GenerationError.toStoredCode(): String = when (this) {
-    GenerationError.Offline -> "offline"
-    GenerationError.OnDeviceUnavailable -> "unavailable"
-    GenerationError.AppCheckFailed -> "auth_failed"
-    GenerationError.QuotaExceeded -> "quota_exceeded"
-    is GenerationError.Failed -> if (message == null) "failed" else "failed:$message"
+private fun LlmError.toStoredCode(): String = when (this) {
+    LlmError.Offline -> "offline"
+    LlmError.OnDeviceUnavailable -> "unavailable"
+    LlmError.OnDeviceBusy -> "busy"
+    LlmError.OnDeviceDeclined -> "declined"
+    LlmError.ContextTooLong -> "context_too_long"
+    LlmError.AppCheckFailed -> "app_check"
+    LlmError.QuotaExceeded -> "quota_exceeded"
+    is LlmError.AuthFailed -> if (message == null) "auth_failed" else "auth_failed:$message"
+    is LlmError.Failed -> if (message == null) "failed" else "failed:$message"
 }
 
-private fun String.toStoredGenerationError(): GenerationError = when {
-    this == "offline" -> GenerationError.Offline
-    this == "unavailable" -> GenerationError.OnDeviceUnavailable
-    this == "auth_failed" -> GenerationError.AppCheckFailed
-    this == "quota_exceeded" -> GenerationError.QuotaExceeded
-    this == "failed" -> GenerationError.Failed()
-    startsWith("failed:") -> GenerationError.Failed(removePrefix("failed:"))
-    else -> GenerationError.Failed(this)
+private fun String.toStoredError(): LlmError = when {
+    this == "offline" -> LlmError.Offline
+    this == "unavailable" -> LlmError.OnDeviceUnavailable
+    this == "busy" -> LlmError.OnDeviceBusy
+    this == "declined" -> LlmError.OnDeviceDeclined
+    this == "context_too_long" -> LlmError.ContextTooLong
+    this == "app_check" -> LlmError.AppCheckFailed
+    this == "quota_exceeded" -> LlmError.QuotaExceeded
+    this == "auth_failed" -> LlmError.AuthFailed()
+    startsWith("auth_failed:") -> LlmError.AuthFailed(removePrefix("auth_failed:"))
+    this == "failed" -> LlmError.Failed()
+    startsWith("failed:") -> LlmError.Failed(removePrefix("failed:"))
+    else -> LlmError.Failed(this)
 }

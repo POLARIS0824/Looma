@@ -89,7 +89,7 @@ import androidx.navigationevent.compose.rememberNavigationEventState
 import com.example.looma.R
 import com.example.looma.data.assistant.AnswerModel
 import com.example.looma.data.assistant.GeneratorAvailability
-import com.example.looma.data.assistant.InferenceRoute
+import com.example.looma.data.assistant.HybridStrategy
 import com.example.looma.data.assistant.ModelChoice
 import com.example.looma.data.assistant.ThinkingEffort
 import com.example.looma.ui.components.LoomaIcon
@@ -122,7 +122,7 @@ internal fun AskModelSheet(
     choice: ModelChoice?,
     onSelect: (AnswerModel) -> Unit,
     onEffort: (ThinkingEffort) -> Unit,
-    onRoute: (InferenceRoute) -> Unit,
+    onStrategy: (HybridStrategy) -> Unit,
     onPrepareModel: () -> Unit,
     onManageModels: () -> Unit,
     onDismiss: () -> Unit,
@@ -188,7 +188,7 @@ internal fun AskModelSheet(
                     models = models,
                     choice = choice,
                     onSelect = onSelect,
-                    onRoute = onRoute,
+                    onStrategy = onStrategy,
                     onPrepareModel = onPrepareModel,
                     onOpenEffort = { page = AskSheetPage.Effort },
                     onManageModels = onManageModels,
@@ -204,7 +204,7 @@ private fun ModelPage(
     models: List<AnswerModel>,
     choice: ModelChoice?,
     onSelect: (AnswerModel) -> Unit,
-    onRoute: (InferenceRoute) -> Unit,
+    onStrategy: (HybridStrategy) -> Unit,
     onPrepareModel: () -> Unit,
     onOpenEffort: () -> Unit,
     onManageModels: () -> Unit,
@@ -224,7 +224,7 @@ private fun ModelPage(
             )
         } else {
             ModelWheel(models = models, choice = choice, onSelect = onSelect, onOpenEffort = onOpenEffort)
-            val routes = choice?.model?.supportedRoutes.orEmpty()
+            val routes = choice?.model?.strategies.orEmpty()
             var displayRoutes by remember { mutableStateOf(routes) }
             if (routes.size > 1) displayRoutes = routes
             AnimatedVisibility(
@@ -243,8 +243,8 @@ private fun ModelPage(
                     ) {
                         displayRoutes.forEachIndexed { index, route ->
                             FilledTonalToggleButton(
-                                checked = choice?.route == route,
-                                onCheckedChange = { if (it) onRoute(route) },
+                                checked = choice?.strategy == route,
+                                onCheckedChange = { if (it) onStrategy(route) },
                                 shapes = when (index) {
                                     0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
                                     displayRoutes.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
@@ -264,7 +264,7 @@ private fun ModelPage(
                         }
                     }
                     Crossfade(
-                        targetState = choice?.route?.let { stringResource(it.descriptionRes()) }.orEmpty(),
+                        targetState = choice?.strategy?.let { stringResource(it.descriptionRes()) }.orEmpty(),
                         animationSpec = motion.fastEffectsSpec(),
                         label = "routeDescription",
                     ) { description ->

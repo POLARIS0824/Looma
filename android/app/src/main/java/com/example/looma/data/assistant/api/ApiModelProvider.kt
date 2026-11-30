@@ -3,24 +3,18 @@ package com.example.looma.data.assistant.api
 import com.example.looma.data.assistant.AnswerModel
 import com.example.looma.data.assistant.ApiConnection
 import com.example.looma.data.assistant.ConnectionStatus
-import com.example.looma.data.assistant.GenerationError
-import com.example.looma.data.assistant.GenerationMeta
 import com.example.looma.data.assistant.GeneratorAvailability
-import com.example.looma.data.assistant.InferenceOrigin
-import com.example.looma.data.assistant.InferenceRoute
 import com.example.looma.data.assistant.LlmBackendProvider
 import com.example.looma.data.assistant.ModelSource
 import com.example.looma.data.assistant.ThinkingCapabilities
 import com.example.looma.data.assistant.ThinkingEffort
 import com.example.looma.data.assistant.apiModelId
-import com.example.looma.data.assistant.runtime.LlmError
+import com.example.looma.data.assistant.runtime.ContextLimits
+import com.example.looma.data.assistant.runtime.InferenceOrigin
+import com.example.looma.data.assistant.runtime.InferenceTrace
+import com.example.looma.data.assistant.runtime.LlmEvent
 import com.example.looma.data.assistant.runtime.LlmGenerateRequest
-import com.example.looma.data.assistant.runtime.LlmGenerateResponse
-import com.example.looma.data.assistant.runtime.LlmResult
 import com.example.looma.data.assistant.runtime.LlmRuntimeBackend
-import com.example.looma.data.assistant.runtime.LlmStreamChunk
-import com.example.looma.data.assistant.toLlmError
-import com.example.looma.data.assistant.toLlmMetadata
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,6 +24,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -40,52 +35,27 @@ internal class ApiRuntimeBackend(
     override val sessionKey: String,
     private val client: KtorApiClient,
 ) : LlmRuntimeBackend {
-    override val contextBudgetChars: Int = 24_000
-    override val maxContextTokens: Int = 32_768
-    override val supportsStatefulSession: Boolean = false
+    override val limits = ContextLimits(maxInputTokens = 32_768, maxOutputTokens = 8_192)
     override val supportsNativeToolCalling: Boolean = true
     private val activeJob = AtomicReference<Job?>(null)
 
-    override suspend fun generate(request: LlmGenerateRequest): LlmResult<LlmGenerateResponse> =
-        when (
-            val result = client.generate(
-                connection = connection,
-                modelId = modelId,
-                messages = request.messages,
-                systemInstruction = request.systemInstruction,
-                tools = request.tools,
-                maxOutputTokens = request.maxOutputTokens,
-                responseMimeType = request.responseMimeType,
-                thinkingEffort = request.thinkingEffort,
-            )
-        ) {
-            is ApiResult.Success -> LlmResult.Success(
-                value = result.value,
-                metadata = GenerationMeta(InferenceOrigin.Cloud).toLlmMetadata(),
-            )
-            is ApiResult.Failure -> toLlmFailure(result)
-        }
-
-    override fun generateStream(request: LlmGenerateRequest): Flow<LlmResult<LlmStreamChunk>> = flow {
+    override fun stream(request: LlmGenerateRequest): Flow<LlmEvent> = flow {
         val job = currentCoroutineContext()[Job]
         activeJob.set(job)
         try {
-            val metadata = GenerationMeta(InferenceOrigin.Cloud).toLlmMetadata()
-            client.generateStream(
-                connection = connection,
-                modelId = modelId,
-                messages = request.messages,
-                systemInstruction = request.systemInstruction,
-                tools = request.tools,
-                maxOutputTokens = request.maxOutputTokens,
-                responseMimeType = request.responseMimeType,
-                thinkingEffort = request.thinkingEffort,
-            ).collect { result ->
-                when (result) {
-                    is ApiResult.Success -> emit(LlmResult.Success(result.value, metadata))
-                    is ApiResult.Failure -> emit(toLlmFailure(result))
-                }
-            }
+            emit(LlmEvent.Trace(InferenceTrace(InferenceOrigin.Cloud)))
+            emitAll(
+                client.stream(
+                    connection = connection,
+                    modelId = modelId,
+                    messages = request.messages,
+                    systemInstruction = request.systemInstruction,
+                    tools = request.tools,
+                    maxOutputTokens = request.maxOutputTokens,
+                    responseMimeType = request.responseMimeType,
+                    thinkingEffort = request.thinkingEffort,
+                ),
+            )
         } finally {
             activeJob.compareAndSet(job, null)
         }
@@ -94,19 +64,6 @@ internal class ApiRuntimeBackend(
     override suspend fun stop() {
         activeJob.getAndSet(null)?.cancel()
     }
-
-    private fun toLlmFailure(failure: ApiResult.Failure): LlmResult.Failure =
-        if (failure.httpStatus == 401 || failure.httpStatus == 403) {
-            LlmResult.Failure(
-                LlmError(
-                    LlmError.AUTH_FAILED,
-                    (failure.error as? GenerationError.Failed)?.message
-                        ?: "Authentication failed (HTTP ${failure.httpStatus})",
-                )
-            )
-        } else {
-            LlmResult.Failure(failure.error.toLlmError())
-        }
 }
 
 internal class ApiModelProvider(
@@ -119,7 +76,7 @@ internal class ApiModelProvider(
             .map(::toAnswerModels)
             .stateIn(scope, SharingStarted.Eagerly, toAnswerModels(connections.value))
 
-    override fun backend(model: AnswerModel, route: InferenceRoute?): LlmRuntimeBackend? {
+    override fun backend(model: AnswerModel): LlmRuntimeBackend? {
         for (connection in connections.value) {
             if (connection.baseUrl.isBlank()) continue
             val match = connection.models.firstOrNull { apiModel ->
@@ -146,8 +103,6 @@ internal class ApiModelProvider(
                         efforts = ThinkingCapabilities.effortsForApiModel(connection.provider, apiModel.id),
                         defaultEffort = ThinkingEffort.Off,
                         availability = availability,
-                        supportedRoutes = listOf(InferenceRoute.CloudOnly),
-                        defaultRoute = InferenceRoute.CloudOnly,
                         displayName = apiModel.id,
                         description = connection.name,
                     )

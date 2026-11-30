@@ -3,11 +3,6 @@ package com.example.looma.data.assistant.runtime
 import com.example.looma.data.assistant.ThinkingEffort
 import com.example.looma.data.assistant.sessions.CompactionResult
 
-internal data class AgentStep(
-    val label: String,
-    val metadata: LlmMetadata = LlmMetadata(),
-)
-
 internal data class AgentRequest(
     val question: String,
     val systemInstruction: String? = null,
@@ -20,8 +15,7 @@ internal data class AgentRequest(
 internal data class AgentResponse(
     val text: String,
     val thinking: String = "",
-    val steps: List<AgentStep> = emptyList(),
-    val metadata: LlmMetadata = LlmMetadata(),
+    val trace: InferenceTrace? = null,
     val finishReason: LlmFinishReason? = null,
 )
 

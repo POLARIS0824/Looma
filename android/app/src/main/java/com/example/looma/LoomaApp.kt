@@ -29,6 +29,14 @@ import com.example.looma.data.assistant.api.ApiModelProvider
 import com.example.looma.data.assistant.api.KtorApiClient
 import com.example.looma.data.assistant.firebase.FirebaseBootstrap
 import com.example.looma.data.assistant.firebase.FirebaseHybridModelProvider
+import com.example.looma.data.assistant.hybrid.HybridAskOrchestrator
+import com.example.looma.data.assistant.hybrid.VaultPassageRetriever
+import com.example.looma.feature.ask.HybridAsk
+import android.app.ActivityManager
+import android.net.ConnectivityManager
+import com.example.looma.data.assistant.local.LocalModelRepository
+import kotlinx.coroutines.flow.map
+import android.net.NetworkCapabilities
 import com.example.looma.data.folder.FolderRepository
 import com.example.looma.data.image.ImageUploader
 import com.example.looma.data.index.NoteIndexDatabase
@@ -79,21 +87,25 @@ class LoomaApp : Application(), SingletonImageLoader.Factory {
         SearchHistoryRepository(vaultRepository, indexDatabase.searchHistoryDao())
     }
     val settingsRepository by lazy { SettingsRepository(this) }
-    private val modelSession = LocalModelSession()
+    private val modelSession = LocalModelSession(lowMemory = ::isLowMemoryDevice)
+    internal val localModelRepository by lazy { LocalModelRepository(this) }
     val semanticSearchRepository by lazy {
         SemanticSearchRepository(this, noteRepository, vaultRepository, settingsRepository, modelSession)
     }
     private val weaveFeedbackStore by lazy { WeaveFeedbackStore(this) }
     internal val evidence by lazy { VaultEvidence(vaultRepository, noteRepository, semanticSearchRepository, weaveFeedbackStore) }
-    private val localGenerator by lazy { LocalGenerator(this, modelSession) }
+    private val localGenerator by lazy { LocalGenerator(this, modelSession, localModelRepository) }
     private val apiConnectionStore by lazy { ApiConnectionStore(this) }
     private val ktorApiClient by lazy { KtorApiClient(httpClient) }
     internal val modelSettingsRepository: ModelSettingsRepository by lazy {
         LoomaModelSettingsRepository(
             store = apiConnectionStore,
             apiClient = ktorApiClient,
+            local = localModelRepository,
             generator = localGenerator,
-            onDefaultModelChanged = { id -> settingsRepository.setAskModelId(id) },
+            defaultModel = settingsRepository.settings.map { it.askModelId },
+            saveDefaultModel = settingsRepository::setAskModelId,
+            firebaseConfigured = firebaseConfigured,
         )
     }
     private val apiModelProvider by lazy { ApiModelProvider(modelSettingsRepository.connections, ktorApiClient) }
@@ -106,6 +118,15 @@ class LoomaApp : Application(), SingletonImageLoader.Factory {
     internal val llmSessionManager: LlmSessionManager by lazy { DefaultLlmSessionManager() }
     internal val agentRuntimeExecutor: AgentRuntimeExecutor by lazy {
         DefaultAgentRuntimeExecutor(sessionManager = llmSessionManager)
+    }
+    internal val hybridAsk: HybridAsk by lazy {
+        val orchestrator = HybridAskOrchestrator(
+            executor = agentRuntimeExecutor,
+            provider = firebaseHybridModelProvider,
+            retriever = VaultPassageRetriever(semanticSearchRepository, vaultRepository, noteRepository),
+            isOnline = ::isOnline,
+        )
+        HybridAsk(orchestrator::stream)
     }
     internal val askHistoryRepository: AskHistoryRepository by lazy {
         RoomAskHistoryRepository(indexDatabase.askHistoryDao())
@@ -126,6 +147,24 @@ class LoomaApp : Application(), SingletonImageLoader.Factory {
             ),
         )
     }
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_BACKGROUND) modelSession.releaseIdle()
+    }
+
+    private fun isLowMemoryDevice(): Boolean {
+        val manager = getSystemService(ActivityManager::class.java) ?: return false
+        val info = ActivityManager.MemoryInfo().also(manager::getMemoryInfo)
+        return manager.isLowRamDevice || info.totalMem < LOW_MEMORY_BYTES
+    }
+
+    private fun isOnline(): Boolean {
+        val manager = getSystemService(ConnectivityManager::class.java) ?: return true
+        val capabilities = manager.getNetworkCapabilities(manager.activeNetwork) ?: return false
+        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
+
     val folderRepository by lazy { FolderRepository(noteRepository) }
     val imageUploader by lazy { ImageUploader(this, vaultRepository, httpClient) }
     val syncRepository by lazy {
@@ -158,4 +197,8 @@ class LoomaApp : Application(), SingletonImageLoader.Factory {
                     .build()
             }
             .build()
+
+    private companion object {
+        const val LOW_MEMORY_BYTES = 6_000_000_000L
+    }
 }

@@ -399,7 +399,12 @@ class SemanticSearchRepository internal constructor(
     }
 
     private suspend fun <T> withModel(releaseWhenIdle: Boolean = false, block: suspend (EmbeddingGemma) -> T): T =
-        session.use(LocalModelSession.Model.Embedding, if (releaseWhenIdle) 15_000 else null, ::closeModel) {
+        session.use(
+            LocalModelSession.Model.Embedding,
+            if (releaseWhenIdle) 15_000 else null,
+            ::closeModel,
+            waitForGeneration = !releaseWhenIdle,
+        ) {
             val active = model ?: openEmbeddingModel().also { model = it }
             coroutineContext.ensureActive()
             block(active)

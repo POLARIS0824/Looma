@@ -57,7 +57,7 @@ data class SettingsPreferencesData(
     val syncCredentialsUnavailable: Boolean = false,
     val askModelId: String? = null,
     val askEffort: String? = null,
-    val askRoute: String? = null,
+    val askStrategy: String? = null,
 )
 
 class SettingsPreferences internal constructor(
@@ -119,7 +119,7 @@ class SettingsPreferences internal constructor(
                     syncCredentialsUnavailable = encryptedSyncCredentials != null && syncCredentials == null,
                     askModelId = preferences[KEY_ASK_MODEL],
                     askEffort = preferences[KEY_ASK_EFFORT],
-                    askRoute = preferences[KEY_ASK_ROUTE],
+                    askStrategy = preferences[KEY_ASK_STRATEGY],
                 )
             }
             .flowOn(Dispatchers.IO)
@@ -272,11 +272,11 @@ class SettingsPreferences internal constructor(
         dataStore.edit { it[KEY_EMBEDDING_BACKEND] = backend }
     }
 
-    suspend fun saveAskModel(modelId: String, effort: String, route: String?) {
+    suspend fun saveAskModel(modelId: String, effort: String, strategy: String?) {
         dataStore.edit {
             it[KEY_ASK_MODEL] = modelId
             it[KEY_ASK_EFFORT] = effort
-            if (route == null) it.remove(KEY_ASK_ROUTE) else it[KEY_ASK_ROUTE] = route
+            if (strategy == null) it.remove(KEY_ASK_STRATEGY) else it[KEY_ASK_STRATEGY] = strategy
         }
     }
 
@@ -315,6 +315,6 @@ class SettingsPreferences internal constructor(
         val KEY_EMBEDDING_BACKEND = stringPreferencesKey("key_embedding_backend")
         val KEY_ASK_MODEL = stringPreferencesKey("key_ask_model")
         val KEY_ASK_EFFORT = stringPreferencesKey("key_ask_effort")
-        val KEY_ASK_ROUTE = stringPreferencesKey("key_ask_route")
+        val KEY_ASK_STRATEGY = stringPreferencesKey("key_ask_strategy")
     }
 }

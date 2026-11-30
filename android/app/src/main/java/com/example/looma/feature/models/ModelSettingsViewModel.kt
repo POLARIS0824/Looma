@@ -19,6 +19,7 @@ internal data class ModelSettingsUiState(
     val connections: List<ApiConnection> = emptyList(),
     val defaultModelId: String? = null,
     val localImport: LocalImport = LocalImport.Idle,
+    val firebaseModelId: String? = null,
 )
 
 internal class ModelSettingsViewModel(private val repository: ModelSettingsRepository) : ViewModel() {
@@ -27,8 +28,9 @@ internal class ModelSettingsViewModel(private val repository: ModelSettingsRepos
         repository.connections,
         repository.defaultModelId,
         repository.localImport,
-        ::ModelSettingsUiState,
-    ).stateIn(
+    ) { local, connections, defaultId, import ->
+        ModelSettingsUiState(local, connections, defaultId, import, repository.firebaseModelId)
+    }.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5_000),
         ModelSettingsUiState(
@@ -36,6 +38,7 @@ internal class ModelSettingsViewModel(private val repository: ModelSettingsRepos
             repository.connections.value,
             repository.defaultModelId.value,
             repository.localImport.value,
+            repository.firebaseModelId,
         ),
     )
 
@@ -44,6 +47,8 @@ internal class ModelSettingsViewModel(private val repository: ModelSettingsRepos
     fun download(id: String) = repository.download(id)
 
     fun cancelDownload(id: String) = repository.cancelDownload(id)
+
+    fun deleteLocal(id: String) = repository.deleteLocal(id)
 
     fun importLocal(uri: Uri) = repository.importLocal(uri)
 }

@@ -14,6 +14,7 @@ internal class CreateNoteTool(
         name = TOOL_NAME,
         description = "Create a new Markdown note in the current vault with the given title and content.",
         parametersSchemaJson = """{"type":"object","properties":{"title":{"type":"string","description":"Note title (1-72 characters, non-blank)."},"content":{"type":"string","description":"Markdown body content for the new note (non-blank)."}},"required":["title","content"]}""",
+        readOnly = false,
     )
 
     override suspend fun execute(args: JSONObject): ToolResult {

@@ -2,9 +2,9 @@ package com.example.looma.data.assistant
 
 import android.net.Uri
 import com.example.looma.data.assistant.api.ApiConnectionStore
-import com.example.looma.data.assistant.api.ApiResult
+import com.example.looma.data.assistant.firebase.FirebaseHybridModelProvider
+import com.example.looma.data.assistant.local.LocalModelRepository
 import com.example.looma.data.assistant.api.KtorApiClient
-import com.example.looma.data.assistant.api.StoredApiState
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -12,14 +12,18 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 internal sealed interface LocalModelState {
     data object NotDownloaded : LocalModelState
+    data object Failed : LocalModelState
     data class Downloading(val fraction: Float) : LocalModelState
     data object Ready : LocalModelState
 }
@@ -80,6 +84,7 @@ internal interface ModelSettingsRepository {
     val connections: StateFlow<List<ApiConnection>>
     val defaultModelId: StateFlow<String?>
     val localImport: StateFlow<LocalImport>
+    val firebaseModelId: String?
     fun download(id: String)
     fun cancelDownload(id: String)
     fun deleteLocal(id: String)
@@ -91,98 +96,58 @@ internal interface ModelSettingsRepository {
     fun setDefault(modelId: String)
 }
 
-internal interface ModelCatalogStore {
-    val state: Flow<StoredApiState>
-    suspend fun saveConnections(connections: List<ApiConnection>)
-    suspend fun saveDefaultModelId(modelId: String?)
-}
-
-internal interface LocalModelSource {
-    val installed: Boolean
-    val installedBytes: Long
-    suspend fun install(uri: Uri)
-}
-
 internal class LoomaModelSettingsRepository(
-    private val store: ModelCatalogStore,
+    private val store: ApiConnectionStore,
     private val apiClient: KtorApiClient,
-    private val generator: LocalModelSource,
-    private val onDefaultModelChanged: suspend (String?) -> Unit = {},
+    private val local: LocalModelRepository,
+    private val generator: LocalGenerator,
+    private val defaultModel: Flow<String?>,
+    private val saveDefaultModel: suspend (String?) -> Unit,
+    firebaseConfigured: Boolean,
 ) : ModelSettingsRepository {
-
-    constructor(
-        store: ApiConnectionStore,
-        apiClient: KtorApiClient,
-        generator: LocalGenerator,
-        onDefaultModelChanged: suspend (String?) -> Unit = {},
-    ) : this(
-        store = object : ModelCatalogStore {
-            override val state: Flow<StoredApiState> = store.state
-            override suspend fun saveConnections(connections: List<ApiConnection>) = store.saveConnections(connections)
-            override suspend fun saveDefaultModelId(modelId: String?) = store.saveDefaultModelId(modelId)
-        },
-        apiClient = apiClient,
-        generator = object : LocalModelSource {
-            override val installed: Boolean get() = generator.installed
-            override val installedBytes: Long get() = generator.installedBytes
-            override suspend fun install(uri: Uri) = generator.install(uri)
-        },
-        onDefaultModelChanged = onDefaultModelChanged,
-    )
-
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val connectionJobs = mutableMapOf<String, Job>()
-    private val mutableLocal = MutableStateFlow(catalog(imported()))
     private val mutableConnections = MutableStateFlow<List<ApiConnection>>(emptyList())
-    private val mutableDefault = MutableStateFlow(AnswerModels.LocalModel.id.takeIf { generator.installed })
     private val mutableImport = MutableStateFlow(LocalImport.Idle)
 
-    override val localModels = mutableLocal.asStateFlow()
+    override val localModels = local.entries
     override val connections = mutableConnections.asStateFlow()
-    override val defaultModelId = mutableDefault.asStateFlow()
+    override val defaultModelId: StateFlow<String?> = defaultModel
+        .map { it?.takeIf(String::isNotBlank) }
+        .stateIn(scope, SharingStarted.Eagerly, null)
     override val localImport = mutableImport.asStateFlow()
+    override val firebaseModelId: String? = FirebaseHybridModelProvider.MODEL_ID.takeIf { firebaseConfigured }
 
     init {
         scope.launch {
-            val stored = store.state.first()
-            mutableConnections.value = stored.connections
-            mutableDefault.value = stored.defaultModelId ?: AnswerModels.LocalModel.id.takeIf { generator.installed }
+            mutableConnections.value = store.connections.first()
             clearMissingDefault()
         }
     }
 
-    override fun download(id: String) = Unit
+    override fun download(id: String) {
+        scope.launch { local.download(id) }
+    }
 
-    override fun cancelDownload(id: String) = Unit
+    override fun cancelDownload(id: String) {
+        scope.launch { local.cancelDownload(id) }
+    }
 
     override fun deleteLocal(id: String) {
-        if (id == AnswerModels.LocalModel.id) return
-        if (mutableDefault.value == id) {
-            mutableDefault.value = null
-            scope.launch {
-                store.saveDefaultModelId(null)
-                onDefaultModelChanged(null)
-            }
+        scope.launch {
+            local.installed.value.firstOrNull { it.id == id }?.let { generator.releaseIfUsing(it.file) }
+            local.delete(id)
+            if (defaultModelId.value == id) saveDefaultModel(null)
         }
     }
 
     override fun importLocal(uri: Uri) {
-        importLocalWith { generator.install(uri) }
-    }
-
-    internal fun importLocalWith(installAction: suspend () -> Unit) {
         if (mutableImport.value == LocalImport.Running) return
         mutableImport.value = LocalImport.Running
         scope.launch {
-            val result = runCatching { installAction() }
-            mutableLocal.value = catalog(imported())
+            val result = runCatching { generator.import(uri) }
             mutableImport.value = if (result.isSuccess) LocalImport.Idle else LocalImport.Failed
-            if (result.isSuccess && mutableDefault.value == null) {
-                val localId = AnswerModels.LocalModel.id
-                mutableDefault.value = localId
-                store.saveDefaultModelId(localId)
-                onDefaultModelChanged(localId)
-            }
+            if (result.isSuccess && defaultModelId.value == null) saveDefaultModel(LocalModelRepository.IMPORTED_MODEL_ID)
         }
     }
 
@@ -194,31 +159,13 @@ internal class LoomaModelSettingsRepository(
             val saved = if (changed && previous != null) c.copy(status = ConnectionStatus.Unchecked) else c
             if (previous == null) list + saved else list.map { if (it.id == c.id) saved else it }
         }
-        val defaultCleared = clearMissingDefault()
-        val snapshot = mutableConnections.value
-        val defaultSnapshot = mutableDefault.value
-        scope.launch {
-            store.saveConnections(snapshot)
-            if (defaultCleared) {
-                store.saveDefaultModelId(defaultSnapshot)
-                onDefaultModelChanged(defaultSnapshot)
-            }
-        }
+        persistConnections()
     }
 
     override fun deleteConnection(id: String) {
         connectionJobs.remove(id)?.cancel()
         mutableConnections.update { list -> list.filterNot { it.id == id } }
-        val defaultCleared = clearMissingDefault()
-        val snapshot = mutableConnections.value
-        val defaultSnapshot = mutableDefault.value
-        scope.launch {
-            store.saveConnections(snapshot)
-            if (defaultCleared) {
-                store.saveDefaultModelId(defaultSnapshot)
-                onDefaultModelChanged(defaultSnapshot)
-            }
-        }
+        persistConnections()
     }
 
     override fun testConnection(id: String) {
@@ -226,10 +173,7 @@ internal class LoomaModelSettingsRepository(
         val connection = mutableConnections.value.firstOrNull { it.id == id } ?: return
         connectionJobs[id] = scope.launch {
             updateConnection(id) { it.copy(status = ConnectionStatus.Checking) }
-            val nextStatus = when (apiClient.testConnection(connection)) {
-                is ApiResult.Success -> ConnectionStatus.Ok
-                is ApiResult.Failure -> ConnectionStatus.Failed
-            }
+            val nextStatus = if (apiClient.testConnection(connection).isSuccess) ConnectionStatus.Ok else ConnectionStatus.Failed
             updateConnection(id) { it.copy(status = nextStatus) }
             store.saveConnections(mutableConnections.value)
         }
@@ -240,25 +184,20 @@ internal class LoomaModelSettingsRepository(
         val connection = mutableConnections.value.firstOrNull { it.id == id } ?: return
         connectionJobs[id] = scope.launch {
             updateConnection(id) { it.copy(status = ConnectionStatus.Checking) }
-            when (val result = apiClient.listModels(connection)) {
-                is ApiResult.Success -> {
-                    val ids = result.value
-                    val fetchedSet = ids.toHashSet()
-                    updateConnection(id) { current ->
-                        val known = current.models.associateBy { it.id }
-                        val hadEnabled = current.models.any { it.enabled }
-                        val fetched = ids.mapIndexed { index, modelId ->
-                            known[modelId] ?: ApiModel(
-                                id = modelId,
-                                enabled = !hadEnabled && (ids.size <= 5 || index < 3),
-                            )
-                        }
-                        val custom = current.models.filter { it.id !in fetchedSet }
-                        current.copy(status = ConnectionStatus.Ok, models = fetched + custom)
+            val result = apiClient.listModels(connection)
+            val ids = result.getOrNull()
+            if (ids == null) {
+                updateConnection(id) { it.copy(status = ConnectionStatus.Failed) }
+            } else {
+                val fetchedSet = ids.toHashSet()
+                updateConnection(id) { current ->
+                    val known = current.models.associateBy { it.id }
+                    val hadEnabled = current.models.any { it.enabled }
+                    val fetched = ids.mapIndexed { index, modelId ->
+                        known[modelId] ?: ApiModel(id = modelId, enabled = !hadEnabled && (ids.size <= 5 || index < 3))
                     }
-                }
-                is ApiResult.Failure -> {
-                    updateConnection(id) { it.copy(status = ConnectionStatus.Failed) }
+                    val custom = current.models.filter { it.id !in fetchedSet }
+                    current.copy(status = ConnectionStatus.Ok, models = fetched + custom)
                 }
             }
             store.saveConnections(mutableConnections.value)
@@ -266,10 +205,14 @@ internal class LoomaModelSettingsRepository(
     }
 
     override fun setDefault(modelId: String) {
-        mutableDefault.value = modelId
+        scope.launch { saveDefaultModel(modelId) }
+    }
+
+    private fun persistConnections() {
+        val snapshot = mutableConnections.value
         scope.launch {
-            store.saveDefaultModelId(modelId)
-            onDefaultModelChanged(modelId)
+            store.saveConnections(snapshot)
+            clearMissingDefault()
         }
     }
 
@@ -277,31 +220,12 @@ internal class LoomaModelSettingsRepository(
         mutableConnections.update { list -> list.map { if (it.id == id) change(it) else it } }
     }
 
-    private fun clearMissingDefault(): Boolean {
-        val current = mutableDefault.value ?: return false
-        if (!current.startsWith("api:")) return false
+    private suspend fun clearMissingDefault() {
+        val current = defaultModel.first()?.takeIf(String::isNotBlank) ?: return
+        if (!current.startsWith("api:")) return
         val exists = mutableConnections.value.any { connection ->
             connection.models.any { it.enabled && apiModelId(connection.id, it.id) == current }
         }
-        if (!exists) {
-            mutableDefault.value = null
-            return true
-        }
-        return false
-    }
-
-    private fun imported(): LocalModelEntry? = if (generator.installed) {
-        LocalModelEntry(
-            id = AnswerModels.LocalModel.id,
-            name = "",
-            sizeBytes = generator.installedBytes,
-            description = null,
-            recommended = false,
-            state = LocalModelState.Ready,
-        )
-    } else {
-        null
+        if (!exists) saveDefaultModel(null)
     }
 }
-
-private fun catalog(imported: LocalModelEntry?): List<LocalModelEntry> = listOfNotNull(imported)

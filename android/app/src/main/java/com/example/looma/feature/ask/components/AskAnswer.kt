@@ -60,7 +60,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.looma.R
-import com.example.looma.data.assistant.GenerationError
+import com.example.looma.data.assistant.runtime.LlmError
 import com.example.looma.domain.model.NoteId
 import com.example.looma.feature.ask.AskIssue
 import com.example.looma.feature.ask.AskStatus
@@ -339,11 +339,12 @@ private fun AssistantMessage(
         if (!message.isStreaming) {
             val error = message.error
             if (error != null) {
-                val errorText = if (error is GenerationError.Failed && !error.message.isNullOrBlank()) {
-                    error.message
-                } else {
-                    stringResource(error.messageRes())
+                val detail = when (error) {
+                    is LlmError.Failed -> error.message
+                    is LlmError.AuthFailed -> error.message
+                    else -> null
                 }
+                val errorText = detail?.takeIf { it.isNotBlank() } ?: stringResource(error.messageRes())
                 if (isLast) {
                     ErrorBanner(
                         message = errorText,
@@ -358,8 +359,9 @@ private fun AssistantMessage(
                 val meta = message.meta
                 if (meta != null) {
                     val origin = stringResource(meta.originLabelRes())
-                    val label = if (meta.fallbackUsed) {
-                        stringResource(R.string.ask_origin_with_fallback, origin, stringResource(R.string.ask_meta_fallback))
+                    val reason = meta.reason
+                    val label = if (reason != null) {
+                        stringResource(R.string.ask_origin_with_reason, origin, stringResource(reason.labelRes()))
                     } else {
                         origin
                     }
@@ -393,12 +395,16 @@ private fun AssistantMessage(
     }
 }
 
-private fun GenerationError.messageRes(): Int = when (this) {
-    GenerationError.Offline -> R.string.ask_error_offline
-    GenerationError.OnDeviceUnavailable -> R.string.ask_error_on_device_unavailable
-    GenerationError.AppCheckFailed -> R.string.ask_error_app_check
-    GenerationError.QuotaExceeded -> R.string.ask_error_quota
-    is GenerationError.Failed -> R.string.ask_model_failed
+private fun LlmError.messageRes(): Int = when (this) {
+    LlmError.Offline -> R.string.ask_error_offline
+    LlmError.OnDeviceUnavailable -> R.string.ask_error_on_device_unavailable
+    LlmError.OnDeviceBusy -> R.string.ask_error_on_device_busy
+    LlmError.OnDeviceDeclined -> R.string.ask_nano_cannot_answer
+    LlmError.ContextTooLong -> R.string.ask_error_context_too_long
+    LlmError.AppCheckFailed -> R.string.ask_error_app_check
+    LlmError.QuotaExceeded -> R.string.ask_error_quota
+    is LlmError.AuthFailed -> R.string.ask_model_failed
+    is LlmError.Failed -> R.string.ask_model_failed
 }
 
 @Composable
@@ -412,12 +418,20 @@ private fun AskIssueBanner(
             AskIssue.Run -> R.string.ask_run_failed
             AskIssue.Timeout -> R.string.ask_timeout
             AskIssue.NoModel -> R.string.ask_no_model_selected
+            AskIssue.ModelUnavailable -> R.string.ask_model_unavailable_body
             AskIssue.Save -> R.string.ask_save_failed
         },
     )
     when {
         issue == AskIssue.NoModel && onManageModels != null -> {
             ErrorBanner(message = message, actionLabel = stringResource(R.string.models_manage), onAction = onManageModels)
+        }
+        issue == AskIssue.ModelUnavailable && onManageModels != null -> {
+            ErrorBanner(
+                message = message,
+                actionLabel = stringResource(R.string.ask_model_unavailable_action),
+                onAction = onManageModels,
+            )
         }
         onRetry != null -> {
             ErrorBanner(message = message, actionLabel = stringResource(R.string.ask_retry), onAction = onRetry)
@@ -651,6 +665,7 @@ private fun toolActionLabel(toolName: String): String = when (toolName.trim().lo
     "get_note_links" -> stringResource(R.string.ask_tool_get_note_links)
     "create_note" -> stringResource(R.string.ask_tool_create_note)
     "load_skill" -> stringResource(R.string.ask_tool_load_skill)
+    "retrieve_context" -> stringResource(R.string.ask_tool_retrieve_context)
     else -> stringResource(R.string.ask_tool, toolName)
 }
 

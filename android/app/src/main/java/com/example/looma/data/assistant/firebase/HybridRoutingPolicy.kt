@@ -1,62 +1,67 @@
 package com.example.looma.data.assistant.firebase
 
-import com.example.looma.data.assistant.InferenceOrigin
-import com.example.looma.data.assistant.InferenceRoute
+import com.example.looma.data.assistant.runtime.LlmError
+import com.example.looma.data.assistant.runtime.RouteReason
+
+internal enum class RouteTarget { OnDevice, Cloud }
+
+internal data class RouteDecision(val target: RouteTarget, val reason: RouteReason? = null)
+
+internal data class RouteSignals(
+    val online: Boolean,
+    val nanoReady: Boolean,
+    val question: String,
+    val questionTokens: Int,
+    val conversationUsesCloud: Boolean,
+)
 
 internal object HybridRoutingPolicy {
-    const val CLOUD_FALLBACK_MODEL = "gemini-4-hydrogen"
-    const val ON_DEVICE_CHAR_BUDGET = 10_000
-    const val CLOUD_CHAR_BUDGET = 24_000
+    const val CLOUD_MODEL = "gemini-4-hydrogen"
+    const val NANO_MAX_INPUT_TOKENS = 4_000
+    const val NANO_PROMPT_BUDGET_TOKENS = 3_000
+    const val NANO_MAX_OUTPUT_TOKENS = 256
+    const val NANO_MAX_QUESTION_TOKENS = 400
+    private const val SUPPORTED_SCRIPT_RATIO = 0.8
 
-    fun resolveEffectiveRoute(
-        requested: InferenceRoute?,
-        multiStep: Boolean,
-        promptChars: Int,
-        onDeviceReady: Boolean = true,
-        hasTools: Boolean = false,
-    ): InferenceRoute = when (requested) {
-        InferenceRoute.OnDeviceOnly -> InferenceRoute.OnDeviceOnly
-        InferenceRoute.CloudOnly -> InferenceRoute.CloudOnly
-        InferenceRoute.PreferCloud -> InferenceRoute.PreferCloud
-        null -> InferenceRoute.PreferCloud
-        InferenceRoute.PreferOnDevice ->
-            if (!onDeviceReady || hasTools) {
-                InferenceRoute.CloudOnly
-            } else if (multiStep || promptChars > ON_DEVICE_CHAR_BUDGET) {
-                InferenceRoute.PreferCloud
-            } else {
-                InferenceRoute.PreferOnDevice
-            }
+    fun decide(signals: RouteSignals): RouteDecision = when {
+        !signals.nanoReady -> RouteDecision(RouteTarget.Cloud, RouteReason.OnDeviceUnavailable)
+        !signals.online -> RouteDecision(RouteTarget.OnDevice, RouteReason.Offline)
+        signals.conversationUsesCloud -> RouteDecision(RouteTarget.Cloud, RouteReason.ConversationUsesCloud)
+        !isNanoLanguage(signals.question) -> RouteDecision(RouteTarget.Cloud, RouteReason.Language)
+        signals.questionTokens > NANO_MAX_QUESTION_TOKENS -> RouteDecision(RouteTarget.Cloud, RouteReason.ContextTooLong)
+        else -> RouteDecision(RouteTarget.OnDevice)
     }
 
-    fun contextBudgetFor(route: InferenceRoute?, multiStep: Boolean): Int = when (route) {
-        InferenceRoute.OnDeviceOnly -> ON_DEVICE_CHAR_BUDGET
-        InferenceRoute.CloudOnly, InferenceRoute.PreferCloud, null -> CLOUD_CHAR_BUDGET
-        InferenceRoute.PreferOnDevice ->
-            if (multiStep) CLOUD_CHAR_BUDGET else ON_DEVICE_CHAR_BUDGET
+    fun escalationFor(error: LlmError): RouteReason? = when (error) {
+        LlmError.OnDeviceBusy -> RouteReason.OnDeviceBusy
+        LlmError.ContextTooLong -> RouteReason.ContextTooLong
+        LlmError.OnDeviceUnavailable -> RouteReason.OnDeviceUnavailable
+        else -> null
     }
 
-    fun evaluateFallback(
-        requested: InferenceRoute,
-        effective: InferenceRoute,
-        actualOrigin: InferenceOrigin,
-        multiStep: Boolean,
-        promptChars: Int,
-        onDeviceReady: Boolean = true,
-        hasTools: Boolean = false,
-    ): Pair<Boolean, String?> = when {
-        requested == InferenceRoute.PreferOnDevice && actualOrigin == InferenceOrigin.Cloud -> {
-            val reason = when {
-                !onDeviceReady -> "on_device_unavailable"
-                hasTools -> "tools_unsupported_on_device"
-                effective == InferenceRoute.PreferCloud && promptChars > ON_DEVICE_CHAR_BUDGET -> "context_limit"
-                effective == InferenceRoute.PreferCloud && multiStep -> "multi_step"
-                else -> "on_device_fallback"
+    fun degradationFor(error: LlmError): RouteReason? = when (error) {
+        LlmError.Offline -> RouteReason.Offline
+        LlmError.QuotaExceeded -> RouteReason.CloudQuota
+        LlmError.AppCheckFailed -> RouteReason.CloudAppCheck
+        else -> null
+    }
+
+    fun isNanoLanguage(text: String): Boolean {
+        var letters = 0
+        var supported = 0
+        for (ch in text) {
+            if (!ch.isLetter()) continue
+            letters++
+            val block = Character.UnicodeBlock.of(ch)
+            if (
+                ch.code < 0x250 ||
+                block == Character.UnicodeBlock.HANGUL_SYLLABLES ||
+                block == Character.UnicodeBlock.HANGUL_JAMO ||
+                block == Character.UnicodeBlock.HANGUL_COMPATIBILITY_JAMO
+            ) {
+                supported++
             }
-            true to reason
         }
-        requested == InferenceRoute.PreferCloud && actualOrigin == InferenceOrigin.OnDevice ->
-            true to "cloud_fallback"
-        else -> false to null
+        return letters == 0 || supported >= letters * SUPPORTED_SCRIPT_RATIO
     }
 }

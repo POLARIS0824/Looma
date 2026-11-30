@@ -73,7 +73,7 @@ class SettingsRepository(
                 syncCredentialsUnavailable = data.syncCredentialsUnavailable,
                 askModelId = data.askModelId,
                 askEffort = data.askEffort,
-                askRoute = data.askRoute,
+                askStrategy = data.askStrategy,
             )
         }
 
@@ -118,7 +118,7 @@ class SettingsRepository(
     }
 
     internal suspend fun setAskModel(choice: ModelChoice) {
-        preferences.saveAskModel(choice.model.id, choice.effort.name, choice.route?.name)
+        preferences.saveAskModel(choice.model.id, choice.effort.name, choice.strategy?.name)
     }
 
     internal suspend fun setAskModelId(id: String?) {
@@ -129,7 +129,7 @@ class SettingsRepository(
             preferences.saveAskModel(
                 modelId = id,
                 effort = current.askEffort ?: ThinkingEffort.Off.name,
-                route = current.askRoute,
+                strategy = null,
             )
         }
     }

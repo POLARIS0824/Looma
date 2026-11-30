@@ -31,6 +31,10 @@
     <string name="models_local_subtitle">Works offline and your notes never leave this device. Larger models answer better but use more memory and battery.</string>
     <string name="models_local_status_default">Default model</string>
     <string name="models_local_status_downloading">Downloading</string>
+    <string name="models_local_status_ready">Downloaded</string>
+    <string name="models_local_status_ready_detail">Select it below to use it by default</string>
+    <string name="models_local_status_download_failed">Download failed</string>
+    <string name="models_local_status_download_failed_detail">Check your connection, then tap download to resume</string>
     <string name="models_local_status_importing">Importing</string>
     <string name="models_local_status_none">No model yet</string>
     <string name="models_local_status_none_title">Download a model</string>
@@ -77,4 +81,8 @@
     <string name="models_edit_status_ok">Last check: connected</string>
     <string name="models_edit_status_failed">Last check: could not connect. Check the base URL and API key.</string>
     <string name="models_edit_test">Test</string>
+    <string name="models_local_delete">Delete %1$s</string>
+    <string name="models_work_channel">Model downloads</string>
+    <string name="models_work_download">Downloading %1$s</string>
+    <string name="models_firebase_supporting">Gemini through Firebase AI Logic</string>
 </resources>

@@ -161,7 +161,7 @@ internal fun AskScreen(
             AskEmpty(
                 vaultName = state.vaultName,
                 hasModel = state.models.any { it.availability !is GeneratorAvailability.Unavailable },
-                issue = state.issue,
+                issue = state.displayIssue,
                 onManageModels = manageModels,
                 contentPadding = padding,
             )
@@ -172,7 +172,7 @@ internal fun AskScreen(
                 saving = state.saving,
                 busy = state.busy,
                 compacted = state.compactionNotice != null,
-                issue = state.issue,
+                issue = state.displayIssue,
                 onSaveMessage = { message -> saveTarget = message.id },
                 onOpenSaved = openNote,
                 onRetry = model::retry,
@@ -211,7 +211,7 @@ internal fun AskScreen(
             choice = state.choice,
             onSelect = model::select,
             onEffort = model::setEffort,
-            onRoute = model::setRoute,
+            onStrategy = model::setStrategy,
             onPrepareModel = model::prepareSelectedModel,
             onManageModels = {
                 focus.clearFocus(force = true)

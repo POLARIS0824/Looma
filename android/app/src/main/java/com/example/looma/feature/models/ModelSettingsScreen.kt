@@ -163,7 +163,18 @@ private fun defaultModelOptions(state: ModelSettingsUiState): List<DefaultModelO
             )
         }
     }
-    return local + api
+    val firebase = state.firebaseModelId?.let { id ->
+        listOf(
+            DefaultModelOption(
+                id = id,
+                name = stringResource(R.string.ask_model_hybrid),
+                iconRes = R.drawable.ic_cloud,
+                supporting = stringResource(R.string.models_firebase_supporting),
+                enabled = true,
+            ),
+        )
+    }.orEmpty()
+    return firebase + local + api
 }
 
 @Composable
@@ -256,7 +267,7 @@ private fun ModelSettingsPreview() {
             state = ModelSettingsUiState(
                 localModels = ModelPreviewData.local,
                 connections = ModelPreviewData.connections,
-                defaultModelId = "gemma-3n-e2b",
+                defaultModelId = "local:gemma-4-e2b",
             ),
             onOpenLocal = {},
             onOpenApi = {},

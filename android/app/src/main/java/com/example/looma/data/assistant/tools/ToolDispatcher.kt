@@ -48,8 +48,8 @@ internal class ToolDispatcher {
             )
         }
 
-    fun extractToolCall(rawModelOutput: String, provider: ToolsProvider? = null): ParsedToolCall? =
-        extractToolCalls(rawModelOutput, provider).firstOrNull()
+    fun isReadOnly(provider: ToolsProvider, name: String): Boolean =
+        findTool(provider, name)?.spec?.readOnly ?: true
 
     fun extractToolCalls(rawModelOutput: String, provider: ToolsProvider? = null): List<ParsedToolCall> {
         val trimmed = rawModelOutput.trim()

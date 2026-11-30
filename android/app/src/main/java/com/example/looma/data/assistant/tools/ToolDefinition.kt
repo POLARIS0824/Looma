@@ -6,6 +6,7 @@ internal data class ToolSpec(
     val name: String,
     val description: String,
     val parametersSchemaJson: String = DEFAULT_PARAMETERS_SCHEMA_JSON,
+    val readOnly: Boolean = true,
 ) {
     companion object {
         const val DEFAULT_PARAMETERS_SCHEMA_JSON = """{"type":"object","properties":{}}"""

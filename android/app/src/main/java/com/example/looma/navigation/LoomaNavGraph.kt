@@ -279,6 +279,7 @@ internal fun LoomaNavGraph(
                             settings = app.settingsRepository,
                             history = app.askHistoryRepository,
                             skills = app.skillCatalog,
+                            hybrid = app.hybridAsk,
                         )
                     }
                     AskScreen(

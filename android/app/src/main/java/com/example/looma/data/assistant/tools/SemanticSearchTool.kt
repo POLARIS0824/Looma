@@ -1,5 +1,6 @@
 package com.example.looma.data.assistant.tools
 
+import com.example.looma.data.inference.LocalModelBusyException
 import com.example.looma.data.note.NoteRepository
 import com.example.looma.data.search.SemanticIndexMissingException
 import com.example.looma.data.search.SemanticModelMissingException
@@ -55,6 +56,8 @@ internal class SemanticSearchTool(
             return ToolResult("Semantic search index has not been built for this vault yet.", isError = true)
         } catch (_: SemanticVaultChangedException) {
             return ToolResult("Vault changed during search; please try again.", isError = true)
+        } catch (_: LocalModelBusyException) {
+            return ToolResult("Semantic search is paused while the local model is answering. Use keyword_search instead.", isError = true)
         } catch (e: Exception) {
             return ToolResult(e.message ?: "Semantic search failed.", isError = true)
         }

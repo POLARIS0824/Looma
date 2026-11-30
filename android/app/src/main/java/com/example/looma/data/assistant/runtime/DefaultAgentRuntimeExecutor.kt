@@ -1,20 +1,21 @@
 package com.example.looma.data.assistant.runtime
 
-import com.example.looma.data.assistant.sessions.CompactionResult
 import com.example.looma.data.assistant.sessions.ContextCompactor
 import com.example.looma.data.assistant.sessions.DefaultLlmSessionManager
 import com.example.looma.data.assistant.sessions.LlmSessionManager
 import com.example.looma.data.assistant.sessions.SummarizationContextCompactor
 import com.example.looma.data.assistant.tools.ParsedToolCall
 import com.example.looma.data.assistant.tools.ToolDispatcher
+import com.example.looma.data.assistant.tools.ToolResult
 import com.example.looma.data.assistant.tools.ToolSpec
 import com.example.looma.data.assistant.tools.ToolsProvider
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.isActive
@@ -28,119 +29,6 @@ internal class DefaultAgentRuntimeExecutor(
     private val activeJob = AtomicReference<Job?>(null)
     private val activeBackend = AtomicReference<LlmRuntimeBackend?>(null)
 
-    override suspend fun execute(
-        backend: LlmRuntimeBackend,
-        request: AgentRequest,
-        tools: ToolsProvider?,
-        onStep: (AgentStep) -> Unit,
-    ): LlmResult<AgentResponse> = coroutineScope {
-        val job = currentCoroutineContext()[Job]
-        activeJob.getAndSet(job)?.cancel()
-        activeBackend.set(backend)
-        try {
-            val useNativeTools = backend.supportsNativeToolCalling && tools != null
-            val toolSpecs = tools?.specs().orEmpty()
-            val systemInstruction = buildSystemInstruction(request.systemInstruction, tools, useNativeTools)
-            sessionManager.ensureSession(backend, systemInstruction)
-
-            val steps = mutableListOf<AgentStep>()
-            val thinkingTotal = StringBuilder()
-            val maxSteps = request.maxSteps.coerceAtLeast(1)
-            var nextMessages = listOf(LlmMessage(LlmRole.User, request.question))
-
-            for (stepIndex in 0 until maxSteps) {
-                if (stepIndex == 0) {
-                    contextCompactor?.compactIfNeeded(sessionManager, backend)
-                }
-                val stepLabel = if (stepIndex == 0) "generate" else steps.lastOrNull()?.label ?: "tool"
-                if (stepIndex == 0) {
-                    val initialStep = AgentStep(label = stepLabel)
-                    steps.add(initialStep)
-                    onStep(initialStep)
-                }
-
-                when (
-                    val outcome = sessionManager.generateTurnResponse(
-                        inputMessages = nextMessages,
-                        tools = if (useNativeTools) toolSpecs else emptyList(),
-                        responseMimeType = request.responseMimeType,
-                        maxOutputTokens = request.maxOutputTokens,
-                        thinkingEffort = request.thinkingEffort,
-                    )
-                ) {
-                    is LlmResult.Failure -> return@coroutineScope outcome
-                    is LlmResult.Success -> {
-                        val response = outcome.value
-                        if (response.thinking.isNotEmpty()) {
-                            thinkingTotal.append(response.thinking)
-                        }
-                        val toolCalls = resolveToolCalls(tools, response.toolCalls, response.text)
-                        if (toolCalls.isEmpty()) {
-                            return@coroutineScope LlmResult.Success(
-                                value = AgentResponse(
-                                    text = response.text,
-                                    thinking = thinkingTotal.toString(),
-                                    steps = steps,
-                                    metadata = outcome.metadata,
-                                    finishReason = response.finishReason,
-                                ),
-                                metadata = outcome.metadata,
-                            )
-                        }
-                        val toolMessages = executeToolCalls(
-                            tools = tools!!,
-                            toolCalls = toolCalls,
-                            useNativeTools = useNativeTools,
-                            metadata = outcome.metadata,
-                            steps = steps,
-                            onStep = onStep,
-                            maxOutputChars = maxToolOutputChars(backend),
-                        )
-                        if (stepIndex == maxSteps - 1) {
-                            val finalMessages = appendFinalAnswerPrompt(toolMessages, useNativeTools)
-                            return@coroutineScope when (
-                                val finalOutcome = sessionManager.generateTurnResponse(
-                                    inputMessages = finalMessages,
-                                    tools = emptyList(),
-                                    responseMimeType = request.responseMimeType,
-                                    maxOutputTokens = request.maxOutputTokens,
-                                    thinkingEffort = request.thinkingEffort,
-                                )
-                            ) {
-                                is LlmResult.Failure -> finalOutcome
-                                is LlmResult.Success -> {
-                                    val finalResponse = finalOutcome.value
-                                    if (finalResponse.thinking.isNotEmpty()) {
-                                        thinkingTotal.append(finalResponse.thinking)
-                                    }
-                                    val leakedCalls = resolveToolCalls(tools, finalResponse.toolCalls, finalResponse.text)
-                                    if (leakedCalls.isNotEmpty()) {
-                                        LlmResult.Failure(LlmError(LlmError.FAILED, "Max agent steps reached"))
-                                    } else {
-                                        LlmResult.Success(
-                                            value = AgentResponse(
-                                                text = finalResponse.text,
-                                                thinking = thinkingTotal.toString(),
-                                                steps = steps,
-                                                metadata = finalOutcome.metadata,
-                                                finishReason = finalResponse.finishReason,
-                                            ),
-                                            metadata = finalOutcome.metadata,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        nextMessages = toolMessages
-                    }
-                }
-            }
-            LlmResult.Failure(LlmError(LlmError.FAILED, "Max agent steps reached"))
-        } finally {
-            activeJob.compareAndSet(job, null)
-        }
-    }
-
     override fun executeStream(
         backend: LlmRuntimeBackend,
         request: AgentRequest,
@@ -149,207 +37,7 @@ internal class DefaultAgentRuntimeExecutor(
         activeJob.getAndSet(null)?.cancel()
         send(AgentEvent.LoopInitiated)
         val runJob = launch(start = CoroutineStart.LAZY) {
-            activeBackend.set(backend)
-            val useNativeTools = backend.supportsNativeToolCalling && tools != null
-            val toolSpecs = tools?.specs().orEmpty()
-            val systemInstruction = buildSystemInstruction(request.systemInstruction, tools, useNativeTools)
-            sessionManager.ensureSession(backend, systemInstruction)
-
-            val steps = mutableListOf<AgentStep>()
-            val thinkingTotal = StringBuilder()
-            val maxSteps = request.maxSteps.coerceAtLeast(1)
-            var nextMessages = listOf(LlmMessage(LlmRole.User, request.question))
-
-            for (stepIndex in 0 until maxSteps) {
-                val compaction = if (stepIndex == 0) {
-                    contextCompactor?.compactIfNeeded(sessionManager, backend)
-                } else {
-                    null
-                }
-                if (compaction != null && compaction.compacted) {
-                    send(AgentEvent.ContextCompacted(compaction))
-                }
-                val stepLabel = if (stepIndex == 0) "generate" else steps.lastOrNull()?.label ?: "tool"
-                if (stepIndex == 0) {
-                    steps.add(AgentStep(label = stepLabel))
-                }
-                send(AgentEvent.StepStarted(label = stepLabel))
-
-                val textBuilder = StringBuilder()
-                val pendingBuffer = StringBuilder()
-                val nativeToolCalls = mutableListOf<LlmToolCall>()
-                var bufferMode = if (tools != null && !useNativeTools) {
-                    StreamBufferMode.UNDECIDED
-                } else {
-                    StreamBufferMode.PASSTHROUGH
-                }
-                var lastMetadata = LlmMetadata()
-                var lastFinishReason: LlmFinishReason? = null
-                var failed = false
-
-                sessionManager.generateTurnStream(
-                    inputMessages = nextMessages,
-                    tools = if (useNativeTools) toolSpecs else emptyList(),
-                    responseMimeType = request.responseMimeType,
-                    maxOutputTokens = request.maxOutputTokens,
-                    thinkingEffort = request.thinkingEffort,
-                ).collect { outcome ->
-                    when (outcome) {
-                        is LlmResult.Failure -> {
-                            failed = true
-                            send(AgentEvent.Error(outcome.error))
-                        }
-                        is LlmResult.Success -> {
-                            lastMetadata = outcome.metadata
-                            val chunk = outcome.value
-                            val token = chunk.text
-                            val thinking = chunk.thinking
-                            if (chunk.toolCalls.isNotEmpty()) {
-                                nativeToolCalls.addAll(chunk.toolCalls)
-                            }
-                            if (chunk.finishReason != null) {
-                                lastFinishReason = chunk.finishReason
-                            }
-                            textBuilder.append(token)
-                            if (thinking.isNotEmpty()) {
-                                thinkingTotal.append(thinking)
-                            }
-                            when (bufferMode) {
-                                StreamBufferMode.PASSTHROUGH -> {
-                                    if (token.isNotEmpty() || thinking.isNotEmpty()) {
-                                        send(AgentEvent.StreamToken(token = token, thinking = thinking))
-                                    }
-                                }
-                                StreamBufferMode.BUFFERING -> {
-                                    pendingBuffer.append(token)
-                                    if (thinking.isNotEmpty()) {
-                                        send(AgentEvent.StreamToken(token = "", thinking = thinking))
-                                    }
-                                }
-                                StreamBufferMode.UNDECIDED -> {
-                                    pendingBuffer.append(token)
-                                    val firstNonWs = pendingBuffer.firstOrNull { !it.isWhitespace() }
-                                    when {
-                                        firstNonWs == null -> {
-                                            if (thinking.isNotEmpty()) {
-                                                send(AgentEvent.StreamToken(token = "", thinking = thinking))
-                                            }
-                                        }
-                                        firstNonWs == '{' -> {
-                                            bufferMode = StreamBufferMode.BUFFERING
-                                            if (thinking.isNotEmpty()) {
-                                                send(AgentEvent.StreamToken(token = "", thinking = thinking))
-                                            }
-                                        }
-                                        else -> {
-                                            bufferMode = StreamBufferMode.PASSTHROUGH
-                                            val flushed = pendingBuffer.toString()
-                                            pendingBuffer.clear()
-                                            if (flushed.isNotEmpty() || thinking.isNotEmpty()) {
-                                                send(AgentEvent.StreamToken(token = flushed, thinking = thinking))
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                if (failed) return@launch
-
-                val cleaned = textBuilder.toString()
-                val toolCalls = resolveToolCalls(tools, nativeToolCalls, cleaned)
-                if (toolCalls.isEmpty()) {
-                    if (pendingBuffer.isNotEmpty()) {
-                        send(AgentEvent.StreamToken(token = pendingBuffer.toString()))
-                    }
-                    send(
-                        AgentEvent.LoopTerminated(
-                            AgentResponse(
-                                text = cleaned,
-                                thinking = thinkingTotal.toString(),
-                                steps = steps,
-                                metadata = lastMetadata,
-                                finishReason = lastFinishReason,
-                            ),
-                        ),
-                    )
-                    return@launch
-                }
-                val toolMessages = executeToolCallsStream(
-                    tools = tools!!,
-                    toolCalls = toolCalls,
-                    useNativeTools = useNativeTools,
-                    metadata = lastMetadata,
-                    steps = steps,
-                    emitEvent = { send(it) },
-                    maxOutputChars = maxToolOutputChars(backend),
-                )
-                if (stepIndex == maxSteps - 1) {
-                    send(AgentEvent.StepStarted(label = "generate"))
-                    val finalTextBuilder = StringBuilder()
-                    val finalNativeToolCalls = mutableListOf<LlmToolCall>()
-                    var finalFailed = false
-                    var finalMetadata = lastMetadata
-                    var finalFinishReason: LlmFinishReason? = null
-                    val finalMessages = appendFinalAnswerPrompt(toolMessages, useNativeTools)
-                    sessionManager.generateTurnStream(
-                        inputMessages = finalMessages,
-                        tools = emptyList(),
-                        responseMimeType = request.responseMimeType,
-                        maxOutputTokens = request.maxOutputTokens,
-                        thinkingEffort = request.thinkingEffort,
-                    ).collect { outcome ->
-                        when (outcome) {
-                            is LlmResult.Failure -> {
-                                finalFailed = true
-                                send(AgentEvent.Error(outcome.error))
-                            }
-                            is LlmResult.Success -> {
-                                finalMetadata = outcome.metadata
-                                val chunk = outcome.value
-                                val token = chunk.text
-                                val thinking = chunk.thinking
-                                if (chunk.toolCalls.isNotEmpty()) {
-                                    finalNativeToolCalls.addAll(chunk.toolCalls)
-                                }
-                                if (chunk.finishReason != null) {
-                                    finalFinishReason = chunk.finishReason
-                                }
-                                finalTextBuilder.append(token)
-                                if (thinking.isNotEmpty()) {
-                                    thinkingTotal.append(thinking)
-                                    send(AgentEvent.StreamToken(token = "", thinking = thinking))
-                                }
-                            }
-                        }
-                    }
-                    if (!finalFailed) {
-                        val finalText = finalTextBuilder.toString()
-                        if (resolveToolCalls(tools, finalNativeToolCalls, finalText).isNotEmpty()) {
-                            send(AgentEvent.Error(LlmError(LlmError.FAILED, "Max agent steps reached")))
-                        } else {
-                            if (finalText.isNotEmpty()) {
-                                send(AgentEvent.StreamToken(token = finalText))
-                            }
-                            send(
-                                AgentEvent.LoopTerminated(
-                                    AgentResponse(
-                                        text = finalText,
-                                        thinking = thinkingTotal.toString(),
-                                        steps = steps,
-                                        metadata = finalMetadata,
-                                        finishReason = finalFinishReason,
-                                    ),
-                                ),
-                            )
-                        }
-                    }
-                    return@launch
-                }
-                nextMessages = toolMessages
-            }
-            send(AgentEvent.Error(LlmError(LlmError.FAILED, "Max agent steps reached")))
+            backend.withTurn { runLoop(backend, request, tools) { send(it) } }
         }
         activeJob.getAndSet(runJob)?.cancel()
         runJob.start()
@@ -366,11 +54,6 @@ internal class DefaultAgentRuntimeExecutor(
         }
     }
 
-    override suspend fun compactContext(): CompactionResult {
-        val compactor = contextCompactor ?: return CompactionResult(compacted = false)
-        return sessionManager.compactIfNeeded(compactor)
-    }
-
     override suspend fun interrupt() {
         activeJob.getAndSet(null)?.cancel()
         activeBackend.get()?.stop()
@@ -382,9 +65,122 @@ internal class DefaultAgentRuntimeExecutor(
         sessionManager.resetSession()
     }
 
-    override suspend fun cleanUp() {
-        resetSession()
-        activeBackend.set(null)
+    private suspend fun runLoop(
+        backend: LlmRuntimeBackend,
+        request: AgentRequest,
+        tools: ToolsProvider?,
+        emit: suspend (AgentEvent) -> Unit,
+    ) {
+        activeBackend.set(backend)
+        val useNativeTools = backend.supportsNativeToolCalling && tools != null
+        val toolSpecs = tools?.specs().orEmpty()
+        sessionManager.ensureSession(backend, buildSystemInstruction(request.systemInstruction, toolSpecs, useNativeTools))
+        contextCompactor?.compactIfNeeded(sessionManager, backend)
+            ?.takeIf { it.compacted }
+            ?.let { emit(AgentEvent.ContextCompacted(it)) }
+
+        val thinkingTotal = StringBuilder()
+        val maxSteps = request.maxSteps.coerceAtLeast(1)
+        var nextMessages = listOf(LlmMessage(LlmRole.User, request.question))
+
+        for (step in 0..maxSteps) {
+            val finalTurn = step == maxSteps
+            emit(AgentEvent.StepStarted(if (step == 0 || finalTurn) "generate" else "tool"))
+            val turn = streamTurn(
+                messages = nextMessages,
+                tools = if (useNativeTools && !finalTurn) toolSpecs else emptyList(),
+                bufferToolJson = tools != null && !useNativeTools,
+                request = request,
+                thinkingTotal = thinkingTotal,
+                emit = emit,
+            ) ?: return
+            val toolCalls = resolveToolCalls(tools, turn.toolCalls, turn.text)
+            if (toolCalls.isNotEmpty() && finalTurn) {
+                emit(AgentEvent.Error(LlmError.Failed("Max agent steps reached")))
+                return
+            }
+            if (toolCalls.isEmpty()) {
+                if (turn.pending.isNotEmpty()) emit(AgentEvent.StreamToken(token = turn.pending))
+                emit(
+                    AgentEvent.LoopTerminated(
+                        AgentResponse(
+                            text = turn.text,
+                            thinking = thinkingTotal.toString(),
+                            trace = turn.trace,
+                            finishReason = turn.finishReason,
+                        ),
+                    ),
+                )
+                return
+            }
+            val toolMessages = executeTools(tools!!, toolCalls, useNativeTools, maxToolOutputChars(backend), emit)
+            nextMessages = if (step == maxSteps - 1) {
+                appendFinalAnswerPrompt(toolMessages, useNativeTools)
+            } else {
+                toolMessages
+            }
+        }
+    }
+
+    private suspend fun streamTurn(
+        messages: List<LlmMessage>,
+        tools: List<ToolSpec>,
+        bufferToolJson: Boolean,
+        request: AgentRequest,
+        thinkingTotal: StringBuilder,
+        emit: suspend (AgentEvent) -> Unit,
+    ): TurnOutput? {
+        val text = StringBuilder()
+        val pending = StringBuilder()
+        val toolCalls = mutableListOf<LlmToolCall>()
+        var mode = if (bufferToolJson) BufferMode.Undecided else BufferMode.Passthrough
+        var trace: InferenceTrace? = null
+        var finishReason: LlmFinishReason? = null
+        var failed = false
+        sessionManager.streamTurn(
+            inputMessages = messages,
+            tools = tools,
+            responseMimeType = request.responseMimeType,
+            maxOutputTokens = request.maxOutputTokens,
+            thinkingEffort = request.thinkingEffort,
+        ).collect { event ->
+            when (event) {
+                is LlmEvent.Failed -> {
+                    failed = true
+                    emit(AgentEvent.Error(event.error))
+                }
+                is LlmEvent.Trace -> trace = event.trace
+                is LlmEvent.ToolCall -> toolCalls.add(event.call)
+                is LlmEvent.Finished -> finishReason = event.reason
+                is LlmEvent.ThinkingDelta -> if (event.text.isNotEmpty()) {
+                    thinkingTotal.append(event.text)
+                    emit(AgentEvent.StreamToken(token = "", thinking = event.text))
+                }
+                is LlmEvent.TextDelta -> {
+                    text.append(event.text)
+                    when (mode) {
+                        BufferMode.Passthrough -> if (event.text.isNotEmpty()) {
+                            emit(AgentEvent.StreamToken(token = event.text))
+                        }
+                        BufferMode.Buffering -> pending.append(event.text)
+                        BufferMode.Undecided -> {
+                            pending.append(event.text)
+                            when (pending.firstOrNull { !it.isWhitespace() }) {
+                                null -> Unit
+                                '{' -> mode = BufferMode.Buffering
+                                else -> {
+                                    mode = BufferMode.Passthrough
+                                    emit(AgentEvent.StreamToken(token = pending.toString()))
+                                    pending.clear()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (failed) return null
+        return TurnOutput(text.toString(), pending.toString(), toolCalls, trace, finishReason)
     }
 
     private fun resolveToolCalls(
@@ -393,113 +189,73 @@ internal class DefaultAgentRuntimeExecutor(
         text: String,
     ): List<ParsedToolCall> {
         if (tools == null) return emptyList()
-        if (nativeToolCalls.isNotEmpty()) {
-            return toolDispatcher.fromNativeToolCalls(nativeToolCalls)
-        }
+        if (nativeToolCalls.isNotEmpty()) return toolDispatcher.fromNativeToolCalls(nativeToolCalls)
         return toolDispatcher.extractToolCalls(text, tools)
     }
 
-    private suspend fun executeToolCalls(
+    private suspend fun executeTools(
         tools: ToolsProvider,
         toolCalls: List<ParsedToolCall>,
         useNativeTools: Boolean,
-        metadata: LlmMetadata,
-        steps: MutableList<AgentStep>,
-        onStep: (AgentStep) -> Unit,
         maxOutputChars: Int,
-    ): List<LlmMessage> = executeToolCallsInternal(
-        tools = tools,
-        toolCalls = toolCalls,
-        useNativeTools = useNativeTools,
-        metadata = metadata,
-        steps = steps,
-        onStep = onStep,
-        emitEvent = null,
-        maxOutputChars = maxOutputChars,
-    )
-
-    private suspend fun executeToolCallsStream(
-        tools: ToolsProvider,
-        toolCalls: List<ParsedToolCall>,
-        useNativeTools: Boolean,
-        metadata: LlmMetadata,
-        steps: MutableList<AgentStep>,
-        emitEvent: suspend (AgentEvent) -> Unit,
-        maxOutputChars: Int,
-    ): List<LlmMessage> = executeToolCallsInternal(
-        tools = tools,
-        toolCalls = toolCalls,
-        useNativeTools = useNativeTools,
-        metadata = metadata,
-        steps = steps,
-        onStep = null,
-        emitEvent = emitEvent,
-        maxOutputChars = maxOutputChars,
-    )
-
-    private suspend fun executeToolCallsInternal(
-        tools: ToolsProvider,
-        toolCalls: List<ParsedToolCall>,
-        useNativeTools: Boolean,
-        metadata: LlmMetadata,
-        steps: MutableList<AgentStep>,
-        onStep: ((AgentStep) -> Unit)?,
-        emitEvent: (suspend (AgentEvent) -> Unit)?,
-        maxOutputChars: Int,
+        emit: suspend (AgentEvent) -> Unit,
     ): List<LlmMessage> {
-        val toolMessages = mutableListOf<LlmMessage>()
-        val textParts = mutableListOf<String>()
-        for (toolCall in toolCalls) {
-            val toolStep = AgentStep(label = toolCall.name, metadata = metadata)
-            steps.add(toolStep)
-            onStep?.invoke(toolStep)
-            emitEvent?.invoke(AgentEvent.ToolCallStarted(toolCall.name, toolCall.argumentsJson, toolCall.id))
-            val dispatched = toolDispatcher.dispatch(tools, toolCall)
-            val result = if (dispatched.output.length > maxOutputChars) {
-                dispatched.copy(output = dispatched.output.take(maxOutputChars) + TRUNCATED_OUTPUT_SUFFIX)
-            } else {
-                dispatched
+        val results = arrayOfNulls<ToolResult>(toolCalls.size)
+        var index = 0
+        while (index < toolCalls.size) {
+            val readOnly = toolDispatcher.isReadOnly(tools, toolCalls[index].name)
+            var end = index + 1
+            if (readOnly) {
+                while (end < toolCalls.size && toolDispatcher.isReadOnly(tools, toolCalls[end].name)) end++
             }
-            emitEvent?.invoke(AgentEvent.ToolCallFinished(toolCall.name, result.output, result.isError, toolCall.id))
-            if (useNativeTools) {
-                toolMessages.add(
-                    LlmMessage(
-                        role = LlmRole.Tool,
-                        content = result.output,
-                        toolCallId = toolCall.id.ifBlank { null },
-                        toolName = toolCall.name,
-                        isToolError = result.isError,
-                    ),
-                )
-            } else {
-                textParts.add(formatToolResult(toolCall.name, result.output, result.isError))
+            val group = index until end
+            group.forEach { i ->
+                val call = toolCalls[i]
+                emit(AgentEvent.ToolCallStarted(call.name, call.argumentsJson, call.id))
             }
+            coroutineScope {
+                group.map { i ->
+                    async {
+                        val call = toolCalls[i]
+                        val result = toolDispatcher.dispatch(tools, call).truncated(maxOutputChars)
+                        results[i] = result
+                        emit(AgentEvent.ToolCallFinished(call.name, result.output, result.isError, call.id))
+                    }
+                }.awaitAll()
+            }
+            index = end
         }
         if (!useNativeTools) {
-            toolMessages.add(LlmMessage(role = LlmRole.User, content = textParts.joinToString("\n\n")))
+            val combined = toolCalls.indices.joinToString("\n\n") { i ->
+                val result = results[i]!!
+                val name = toolCalls[i].name
+                if (result.isError) "Tool '$name' error:\n${result.output}" else "Tool '$name' result:\n${result.output}"
+            }
+            return listOf(LlmMessage(role = LlmRole.User, content = combined))
         }
-        return toolMessages
+        return toolCalls.indices.map { i ->
+            val result = results[i]!!
+            LlmMessage(
+                role = LlmRole.Tool,
+                content = result.output,
+                toolCallId = toolCalls[i].id.ifBlank { null },
+                toolName = toolCalls[i].name,
+                isToolError = result.isError,
+            )
+        }
     }
 
-    private fun appendFinalAnswerPrompt(
-        toolMessages: List<LlmMessage>,
-        useNativeTools: Boolean,
-    ): List<LlmMessage> {
-        if (useNativeTools) {
-            return toolMessages + LlmMessage(role = LlmRole.User, content = FINAL_ANSWER_SUFFIX)
-        }
+    private fun ToolResult.truncated(maxChars: Int): ToolResult =
+        if (output.length > maxChars) copy(output = output.take(maxChars) + TRUNCATED_OUTPUT_SUFFIX) else this
+
+    private fun appendFinalAnswerPrompt(toolMessages: List<LlmMessage>, useNativeTools: Boolean): List<LlmMessage> {
+        if (useNativeTools) return toolMessages + LlmMessage(role = LlmRole.User, content = FINAL_ANSWER_SUFFIX)
         val combined = toolMessages.joinToString("\n\n") { it.content }
         return listOf(LlmMessage(role = LlmRole.User, content = "$combined\n\n$FINAL_ANSWER_SUFFIX"))
     }
 
-    private fun buildSystemInstruction(
-        base: String?,
-        tools: ToolsProvider?,
-        useNativeTools: Boolean,
-    ): String? {
-        if (useNativeTools) return base
-        val specs = tools?.specs().orEmpty()
-        if (specs.isEmpty()) return base
+    private fun buildSystemInstruction(base: String?, specs: List<ToolSpec>, useNativeTools: Boolean): String? {
+        if (useNativeTools || specs.isEmpty()) return base
         val toolsBlock = buildString {
             appendLine("Available tools (when you need a tool, respond ONLY with JSON {\"tool\":\"<name>\",\"arguments\":{...}}):")
             specs.forEach { spec ->
@@ -517,18 +273,18 @@ internal class DefaultAgentRuntimeExecutor(
         return if (base.isNullOrBlank()) toolsBlock else "$base\n\n$toolsBlock"
     }
 
-    private fun formatToolResult(name: String, output: String, isError: Boolean): String =
-        if (isError) "Tool '$name' error:\n$output" else "Tool '$name' result:\n$output"
-
     private fun maxToolOutputChars(backend: LlmRuntimeBackend): Int =
-        (DefaultLlmSessionManager.effectiveMaxTokens(backend) / TOOL_OUTPUT_CONTEXT_DIVISOR)
-            .coerceAtLeast(MIN_TOOL_OUTPUT_CHARS)
+        (backend.limits.maxInputTokens / TOOL_OUTPUT_CONTEXT_DIVISOR).coerceAtLeast(MIN_TOOL_OUTPUT_CHARS)
 
-    private enum class StreamBufferMode {
-        UNDECIDED,
-        BUFFERING,
-        PASSTHROUGH,
-    }
+    private class TurnOutput(
+        val text: String,
+        val pending: String,
+        val toolCalls: List<LlmToolCall>,
+        val trace: InferenceTrace?,
+        val finishReason: LlmFinishReason?,
+    )
+
+    private enum class BufferMode { Undecided, Buffering, Passthrough }
 
     private companion object {
         const val TOOL_OUTPUT_CONTEXT_DIVISOR = 4

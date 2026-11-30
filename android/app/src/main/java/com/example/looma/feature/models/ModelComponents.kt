@@ -22,7 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.looma.R
-import com.example.looma.data.assistant.AnswerModels
+import com.example.looma.data.assistant.local.LocalModelRepository
 import com.example.looma.data.assistant.ApiConnection
 import com.example.looma.data.assistant.ApiModel
 import com.example.looma.data.assistant.ApiProvider
@@ -49,7 +49,7 @@ internal fun ConnectionStatus.labelRes(): Int = when (this) {
 
 @Composable
 internal fun LocalModelEntry.displayName(): String =
-    if (id == AnswerModels.LocalModel.id) stringResource(R.string.models_imported_name) else name
+    if (id == LocalModelRepository.IMPORTED_MODEL_ID) stringResource(R.string.models_imported_name) else name
 
 @Composable
 internal fun ModelTopBar(title: String, onNavigateUp: () -> Unit, scrollBehavior: TopAppBarScrollBehavior) {
@@ -114,9 +114,8 @@ internal fun ModelTextField(
 
 internal object ModelPreviewData {
     val local = listOf(
-        LocalModelEntry("gemma-3n-e2b", "Gemma 3n E2B", 1_300_000_000L, null, recommended = true, LocalModelState.Ready),
-        LocalModelEntry("gemma-3n-e4b", "Gemma 3n E4B", 2_900_000_000L, null, recommended = false, LocalModelState.Downloading(0.42f)),
-        LocalModelEntry("qwen3-1.7b", "Qwen3 1.7B", 1_700_000_000L, null, recommended = false, LocalModelState.NotDownloaded),
+        LocalModelEntry("local:gemma-4-e2b", "Gemma 4 E2B", 2_588_147_712L, null, recommended = true, LocalModelState.Ready),
+        LocalModelEntry("local:gemma-4-e4b", "Gemma 4 E4B", 3_659_530_240L, null, recommended = false, LocalModelState.Downloading(0.42f)),
     )
     val connections = listOf(
         ApiConnection(

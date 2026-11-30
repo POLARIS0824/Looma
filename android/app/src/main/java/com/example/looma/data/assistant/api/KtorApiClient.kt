@@ -1,13 +1,13 @@
 package com.example.looma.data.assistant.api
 
 import com.example.looma.data.assistant.ApiConnection
-import com.example.looma.data.assistant.GenerationError
 import com.example.looma.data.assistant.ThinkingEffort
 import com.example.looma.data.assistant.runtime.LlmFinishReason
-import com.example.looma.data.assistant.runtime.LlmGenerateResponse
+import com.example.looma.data.assistant.runtime.LlmError
+import com.example.looma.data.assistant.runtime.LlmEvent
+import com.example.looma.data.assistant.runtime.LlmException
 import com.example.looma.data.assistant.runtime.LlmMessage
 import com.example.looma.data.assistant.runtime.LlmReasoningBlock
-import com.example.looma.data.assistant.runtime.LlmStreamChunk
 import com.example.looma.data.assistant.runtime.LlmToolCall
 import com.example.looma.data.assistant.runtime.ThinkingStreamParser
 import com.example.looma.data.assistant.tools.ToolSpec
@@ -41,20 +41,17 @@ import org.json.JSONObject
 internal class KtorApiClient(
     private val httpClient: HttpClient,
 ) {
-    suspend fun listModels(connection: ApiConnection): ApiResult<List<String>> {
+    suspend fun listModels(connection: ApiConnection): Result<List<String>> {
         val protocol = connection.provider.protocol()
-        return execute(connection, protocol.buildListModelsRequest(connection)) { body ->
-            ApiResult.Success(protocol.parseModelIds(body))
+        return when (val result = execute(connection, protocol.buildListModelsRequest(connection))) {
+            is ApiResult.Success -> Result.success(protocol.parseModelIds(result.value))
+            is ApiResult.Failure -> Result.failure(LlmException(result.error))
         }
     }
 
-    suspend fun testConnection(connection: ApiConnection): ApiResult<Unit> =
-        when (val result = listModels(connection)) {
-            is ApiResult.Success -> ApiResult.Success(Unit)
-            is ApiResult.Failure -> result
-        }
+    suspend fun testConnection(connection: ApiConnection): Result<Unit> = listModels(connection).map { }
 
-    suspend fun generate(
+    fun stream(
         connection: ApiConnection,
         modelId: String,
         messages: List<LlmMessage>,
@@ -63,35 +60,9 @@ internal class KtorApiClient(
         maxOutputTokens: Int? = null,
         responseMimeType: String? = null,
         thinkingEffort: ThinkingEffort? = null,
-    ): ApiResult<LlmGenerateResponse> {
-        val protocol = connection.provider.protocol()
-        val request = protocol.buildGenerateRequest(
-            connection = connection,
-            modelId = modelId,
-            messages = messages,
-            systemInstruction = systemInstruction,
-            tools = tools,
-            maxOutputTokens = maxOutputTokens,
-            responseMimeType = responseMimeType,
-            thinkingEffort = thinkingEffort,
-        )
-        return execute(connection, request) { body ->
-            protocol.parseGeneratedResponse(body)
-        }
-    }
-
-    fun generateStream(
-        connection: ApiConnection,
-        modelId: String,
-        messages: List<LlmMessage>,
-        systemInstruction: String? = null,
-        tools: List<ToolSpec> = emptyList(),
-        maxOutputTokens: Int? = null,
-        responseMimeType: String? = null,
-        thinkingEffort: ThinkingEffort? = null,
-    ): Flow<ApiResult<LlmStreamChunk>> = flow {
+    ): Flow<LlmEvent> = flow {
         if (!isValidBaseUrl(connection.baseUrl)) {
-            emit(ApiResult.Failure(GenerationError.Failed("Invalid base URL")))
+            emit(LlmEvent.Failed(LlmError.Failed("Invalid base URL")))
             return@flow
         }
         val protocol = connection.provider.protocol()
@@ -120,7 +91,7 @@ internal class KtorApiClient(
                 val code = response.status.value
                 if (code !in 200..299) {
                     val body = response.bodyAsText()
-                    emit(ApiResult.Failure(mapHttpError(code, body), httpStatus = code))
+                    emit(LlmEvent.Failed(mapHttpError(code, body)))
                     return@execute
                 }
                 val channel = response.bodyAsChannel()
@@ -163,26 +134,16 @@ internal class KtorApiClient(
                                 event.text to ""
                             }
                             val combinedThinking = event.thinking + inlineThinking
-                            if (visibleText.isNotEmpty() || combinedThinking.isNotEmpty() || event.toolCalls.isNotEmpty()) {
-                                emit(
-                                    ApiResult.Success(
-                                        LlmStreamChunk(
-                                            text = visibleText,
-                                            thinking = combinedThinking,
-                                            toolCalls = event.toolCalls,
-                                            done = false,
-                                        ),
-                                    ),
-                                )
-                            }
+                            if (combinedThinking.isNotEmpty()) emit(LlmEvent.ThinkingDelta(combinedThinking))
+                            if (visibleText.isNotEmpty()) emit(LlmEvent.TextDelta(visibleText))
+                            event.toolCalls.forEach { emit(LlmEvent.ToolCall(it)) }
                             false
                         }
                         is ApiStreamEvent.Done -> {
                             if (thinkingParser != null) {
                                 val (remText, remThinking) = thinkingParser.flush()
-                                if (remText.isNotEmpty() || remThinking.isNotEmpty()) {
-                                    emit(ApiResult.Success(LlmStreamChunk(text = remText, thinking = remThinking, done = false)))
-                                }
+                                if (remThinking.isNotEmpty()) emit(LlmEvent.ThinkingDelta(remThinking))
+                                if (remText.isNotEmpty()) emit(LlmEvent.TextDelta(remText))
                             }
                             val accumulatedCalls = buildAccumulatedToolCalls(toolCallAccumulators)
                             if (accumulatedCalls.isNotEmpty()) sawToolCalls = true
@@ -190,20 +151,12 @@ internal class KtorApiClient(
                                 event.finishReason ?: lastFinishReason,
                                 sawToolCalls,
                             )
-                            emit(
-                                ApiResult.Success(
-                                    LlmStreamChunk(
-                                        toolCalls = accumulatedCalls,
-                                        finishReason = finalFinishReason,
-                                        done = true,
-                                        reasoning = buildReasoningBlocks(reasoningAccumulators),
-                                    ),
-                                ),
-                            )
+                            accumulatedCalls.forEach { emit(LlmEvent.ToolCall(it)) }
+                            emit(LlmEvent.Finished(finalFinishReason, buildReasoningBlocks(reasoningAccumulators)))
                             true
                         }
                         is ApiStreamEvent.Error -> {
-                            emit(ApiResult.Failure(event.error))
+                            emit(LlmEvent.Failed(event.error))
                             true
                         }
                         ApiStreamEvent.Ignore -> false
@@ -262,20 +215,16 @@ internal class KtorApiClient(
                 if (!finished) {
                     if (thinkingParser != null) {
                         val (remText, remThinking) = thinkingParser.flush()
-                        if (remText.isNotEmpty() || remThinking.isNotEmpty()) {
-                            emit(ApiResult.Success(LlmStreamChunk(text = remText, thinking = remThinking, done = false)))
-                        }
+                        if (remThinking.isNotEmpty()) emit(LlmEvent.ThinkingDelta(remThinking))
+                        if (remText.isNotEmpty()) emit(LlmEvent.TextDelta(remText))
                     }
                     val accumulatedCalls = buildAccumulatedToolCalls(toolCallAccumulators)
                     if (accumulatedCalls.isNotEmpty()) sawToolCalls = true
+                    accumulatedCalls.forEach { emit(LlmEvent.ToolCall(it)) }
                     emit(
-                        ApiResult.Success(
-                            LlmStreamChunk(
-                                toolCalls = accumulatedCalls,
-                                finishReason = resolveFinishReason(lastFinishReason, sawToolCalls),
-                                done = true,
-                                reasoning = buildReasoningBlocks(reasoningAccumulators),
-                            ),
+                        LlmEvent.Finished(
+                            resolveFinishReason(lastFinishReason, sawToolCalls),
+                            buildReasoningBlocks(reasoningAccumulators),
                         ),
                     )
                 }
@@ -283,25 +232,24 @@ internal class KtorApiClient(
         } catch (error: CancellationException) {
             throw error
         } catch (_: UnknownHostException) {
-            emit(ApiResult.Failure(GenerationError.Offline))
+            emit(LlmEvent.Failed(LlmError.Offline))
         } catch (_: ConnectException) {
-            emit(ApiResult.Failure(GenerationError.Offline))
+            emit(LlmEvent.Failed(LlmError.Offline))
         } catch (_: NoRouteToHostException) {
-            emit(ApiResult.Failure(GenerationError.Offline))
+            emit(LlmEvent.Failed(LlmError.Offline))
         } catch (error: IOException) {
-            emit(ApiResult.Failure(GenerationError.Failed(error.message)))
+            emit(LlmEvent.Failed(LlmError.Failed(error.message)))
         } catch (error: Exception) {
-            emit(ApiResult.Failure(GenerationError.Failed(error.message)))
+            emit(LlmEvent.Failed(LlmError.Failed(error.message)))
         }
     }.flowOn(Dispatchers.IO)
 
-    private suspend fun <T> execute(
+    private suspend fun execute(
         connection: ApiConnection,
         request: ApiHttpRequest,
-        onSuccess: (String) -> ApiResult<T>,
-    ): ApiResult<T> {
+    ): ApiResult {
         if (!isValidBaseUrl(connection.baseUrl)) {
-            return ApiResult.Failure(GenerationError.Failed("Invalid base URL"))
+            return ApiResult.Failure(LlmError.Failed("Invalid base URL"))
         }
         return withContext(Dispatchers.IO) {
             try {
@@ -321,22 +269,22 @@ internal class KtorApiClient(
                 val code = response.status.value
                 val body = response.bodyAsText()
                 if (code in 200..299) {
-                    onSuccess(body)
+                    ApiResult.Success(body)
                 } else {
-                    ApiResult.Failure(mapHttpError(code, body), httpStatus = code)
+                    ApiResult.Failure(mapHttpError(code, body))
                 }
             } catch (error: CancellationException) {
                 throw error
             } catch (_: UnknownHostException) {
-                ApiResult.Failure(GenerationError.Offline)
+                ApiResult.Failure(LlmError.Offline)
             } catch (_: ConnectException) {
-                ApiResult.Failure(GenerationError.Offline)
+                ApiResult.Failure(LlmError.Offline)
             } catch (_: NoRouteToHostException) {
-                ApiResult.Failure(GenerationError.Offline)
+                ApiResult.Failure(LlmError.Offline)
             } catch (error: IOException) {
-                ApiResult.Failure(GenerationError.Failed(error.message))
+                ApiResult.Failure(LlmError.Failed(error.message))
             } catch (error: Exception) {
-                ApiResult.Failure(GenerationError.Failed(error.message))
+                ApiResult.Failure(LlmError.Failed(error.message))
             }
         }
     }
@@ -351,10 +299,10 @@ internal class KtorApiClient(
         }
     }
 
-    private fun mapHttpError(code: Int, body: String): GenerationError = when (code) {
-        429 -> GenerationError.QuotaExceeded
-        401, 403 -> GenerationError.Failed("Authentication failed (HTTP $code)")
-        else -> GenerationError.Failed(extractErrorMessage(body) ?: "HTTP $code")
+    private fun mapHttpError(code: Int, body: String): LlmError = when (code) {
+        429 -> LlmError.QuotaExceeded
+        401, 403 -> LlmError.AuthFailed(extractErrorMessage(body) ?: "Authentication failed (HTTP $code)")
+        else -> LlmError.Failed(extractErrorMessage(body) ?: "HTTP $code")
     }
 
     private fun extractErrorMessage(body: String): String? = try {
@@ -393,6 +341,11 @@ internal class KtorApiClient(
         } else {
             reason
         }
+
+    private sealed interface ApiResult {
+        data class Success(val value: String) : ApiResult
+        data class Failure(val error: LlmError) : ApiResult
+    }
 
     private class MutableToolCall {
         var id: String = ""

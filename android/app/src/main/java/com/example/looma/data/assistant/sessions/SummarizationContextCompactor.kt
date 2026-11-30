@@ -2,9 +2,10 @@ package com.example.looma.data.assistant.sessions
 
 import com.example.looma.data.assistant.ThinkingEffort
 import com.example.looma.data.assistant.runtime.LlmMessage
-import com.example.looma.data.assistant.runtime.LlmResult
 import com.example.looma.data.assistant.runtime.LlmRole
 import com.example.looma.data.assistant.runtime.LlmRuntimeBackend
+import com.example.looma.data.assistant.runtime.TokenEstimator
+import com.example.looma.data.assistant.runtime.collectText
 import kotlin.math.min
 
 internal class SummarizationContextCompactor(
@@ -18,9 +19,9 @@ internal class SummarizationContextCompactor(
     ): CompactionResult {
         val messages = sessionManager.messages
         if (messages.size <= 2) return CompactionResult(compacted = false)
-        val maxTokens = DefaultLlmSessionManager.effectiveMaxTokens(backend)
+        val maxTokens = backend.limits.maxInputTokens
         if (maxTokens <= 0) return CompactionResult(compacted = false)
-        val estimatedTokens = DefaultLlmSessionManager.estimateTokenCount(sessionManager.systemInstruction, messages)
+        val estimatedTokens = TokenEstimator.conversation(sessionManager.systemInstruction, messages)
         if (!force && estimatedTokens < (maxTokens * thresholdRatio).toInt()) {
             return CompactionResult(compacted = false, tokensBefore = estimatedTokens, tokensAfter = estimatedTokens)
         }
@@ -58,13 +59,12 @@ internal class SummarizationContextCompactor(
         val summaryPrompt =
             "Summarize the core points of our conversation so far in less than $wordLimit words, " +
                 "ensuring no important context is lost.\n\n$transcript"
-        val outcome = sessionManager.generateResponse(
-            summaryPrompt,
+        val summary = sessionManager.streamTurn(
+            inputMessages = listOf(LlmMessage(LlmRole.User, summaryPrompt)),
             ephemeral = true,
             maxOutputTokens = availableSummaryTokens,
             thinkingEffort = ThinkingEffort.Off,
-        )
-        val summary = (outcome as? LlmResult.Success)?.value?.trim().orEmpty()
+        ).collectText().getOrNull().orEmpty()
         if (summary.isBlank()) {
             return fallbackCompaction(sessionManager, backend, estimatedTokens)
         }
@@ -73,15 +73,11 @@ internal class SummarizationContextCompactor(
             LlmMessage(LlmRole.Model, summary),
         )
         sessionManager.replaceHistory(compactedHistory)
-        val tokensAfter = DefaultLlmSessionManager.estimateTokenCount(
-            sessionManager.systemInstruction,
-            compactedHistory,
-        )
         return CompactionResult(
             compacted = true,
             strategy = CompactionStrategy.Summarization,
             tokensBefore = estimatedTokens,
-            tokensAfter = tokensAfter,
+            tokensAfter = TokenEstimator.conversation(sessionManager.systemInstruction, compactedHistory),
         )
     }
 

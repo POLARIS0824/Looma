@@ -1,0 +1,30 @@
+{
+  "models": [
+    {
+      "id": "gemma-4-e2b",
+      "name": "Gemma 4 E2B",
+      "url": "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm",
+      "sha256": "181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c",
+      "bytes": 2588147712,
+      "minRamBytes": 6000000000,
+      "recommended": true,
+      "description": {
+        "en": "Fast and light. Good for everyday questions about your notes. Uses about 2 GB of memory while answering.",
+        "zh": "速度快、占用小，适合日常笔记问答。回答时约占用 2 GB 内存。"
+      }
+    },
+    {
+      "id": "gemma-4-e4b",
+      "name": "Gemma 4 E4B",
+      "url": "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/main/gemma-4-E4B-it.litertlm",
+      "sha256": "0b2a8980ce155fd97673d8e820b4d29d9c7d99b8fa6806f425d969b145bd52e0",
+      "bytes": 3659530240,
+      "minRamBytes": 8000000000,
+      "recommended": false,
+      "description": {
+        "en": "Better answers for long notes and harder questions. Slower, and uses about 3 GB of memory while answering.",
+        "zh": "回答质量更高，适合长笔记和复杂问题。速度较慢，回答时约占用 3 GB 内存。"
+      }
+    }
+  ]
+}

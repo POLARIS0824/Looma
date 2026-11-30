@@ -49,56 +49,107 @@ internal data class LlmGenerateRequest(
     val ephemeral: Boolean = false,
 )
 
-internal data class LlmGenerateResponse(
-    val text: String = "",
-    val thinking: String = "",
-    val toolCalls: List<LlmToolCall> = emptyList(),
-    val finishReason: LlmFinishReason? = null,
-    val reasoning: List<LlmReasoningBlock> = emptyList(),
-)
-
-internal data class LlmStreamChunk(
-    val text: String = "",
-    val thinking: String = "",
-    val toolCalls: List<LlmToolCall> = emptyList(),
-    val finishReason: LlmFinishReason? = null,
-    val done: Boolean = false,
-    val reasoning: List<LlmReasoningBlock> = emptyList(),
-)
-
-internal data class LlmError(
-    val code: String,
-    val message: String? = null,
-) {
-    companion object {
-        const val OFFLINE = "offline"
-        const val QUOTA_EXCEEDED = "quota_exceeded"
-        const val UNAVAILABLE = "unavailable"
-        const val AUTH_FAILED = "auth_failed"
-        const val APP_CHECK_FAILED = "app_check_failed"
-        const val FAILED = "failed"
-    }
+internal sealed interface LlmError {
+    data object Offline : LlmError
+    data object QuotaExceeded : LlmError
+    data class AuthFailed(val message: String? = null) : LlmError
+    data object AppCheckFailed : LlmError
+    data object OnDeviceUnavailable : LlmError
+    data object OnDeviceBusy : LlmError
+    data object OnDeviceDeclined : LlmError
+    data object ContextTooLong : LlmError
+    data class Failed(val message: String? = null) : LlmError
 }
 
-internal data class LlmMetadata(
-    val attributes: Map<String, String> = emptyMap(),
+internal class LlmException(val error: LlmError) : Exception(
+    when (error) {
+        is LlmError.Failed -> error.message
+        is LlmError.AuthFailed -> error.message
+        else -> error.toString()
+    },
 )
 
-internal sealed interface LlmResult<out T> {
-    data class Success<T>(val value: T, val metadata: LlmMetadata = LlmMetadata()) : LlmResult<T>
-    data class Failure(val error: LlmError) : LlmResult<Nothing>
+internal enum class InferenceOrigin { OnDevice, Cloud, LocalFile }
+
+internal enum class RouteReason {
+    NeedsTools,
+    NeedsMoreContext,
+    ComplexReasoning,
+    Unverified,
+    Language,
+    ContextTooLong,
+    ConversationUsesCloud,
+    OnDeviceUnavailable,
+    OnDeviceBusy,
+    Offline,
+    CloudQuota,
+    CloudAppCheck,
 }
+
+internal data class InferenceTrace(
+    val origin: InferenceOrigin,
+    val reason: RouteReason? = null,
+)
+
+internal sealed interface LlmEvent {
+    data class TextDelta(val text: String) : LlmEvent
+    data class ThinkingDelta(val text: String) : LlmEvent
+    data class ToolCall(val call: LlmToolCall) : LlmEvent
+    data class Trace(val trace: InferenceTrace) : LlmEvent
+    data class Finished(
+        val reason: LlmFinishReason? = null,
+        val reasoning: List<LlmReasoningBlock> = emptyList(),
+    ) : LlmEvent
+    data class Failed(val error: LlmError) : LlmEvent
+}
+
+internal data class ContextLimits(
+    val maxInputTokens: Int,
+    val maxOutputTokens: Int,
+)
 
 internal interface LlmRuntimeBackend {
     val modelId: String
     val sessionKey: String get() = modelId
-    val contextBudgetChars: Int
-    val maxContextTokens: Int
-    val supportsStatefulSession: Boolean get() = false
+    val limits: ContextLimits
     val supportsNativeToolCalling: Boolean get() = false
 
-    suspend fun generate(request: LlmGenerateRequest): LlmResult<LlmGenerateResponse>
-    fun generateStream(request: LlmGenerateRequest): Flow<LlmResult<LlmStreamChunk>>
+    fun stream(request: LlmGenerateRequest): Flow<LlmEvent>
+    suspend fun <T> withTurn(block: suspend () -> T): T = block()
     suspend fun resetSession() {}
     suspend fun stop() {}
+}
+
+internal suspend fun Flow<LlmEvent>.collectText(): Result<String> {
+    val text = StringBuilder()
+    var error: LlmError? = null
+    collect { event ->
+        when (event) {
+            is LlmEvent.TextDelta -> text.append(event.text)
+            is LlmEvent.Failed -> error = event.error
+            else -> Unit
+        }
+    }
+    return error?.let { Result.failure(LlmException(it)) } ?: Result.success(text.toString().trim())
+}
+
+internal object TokenEstimator {
+    private const val CHARS_PER_TOKEN = 4
+
+    fun text(value: String?): Int {
+        if (value.isNullOrEmpty()) return 0
+        var ascii = 0
+        var nonAscii = 0
+        for (ch in value) {
+            if (ch.code < 128) ascii++ else nonAscii++
+        }
+        return ascii / CHARS_PER_TOKEN + nonAscii
+    }
+
+    fun message(message: LlmMessage): Int =
+        4 + text(message.content) + text(message.toolName) +
+            message.toolCalls.sumOf { 2 + text(it.name) + text(it.argumentsJson) }
+
+    fun conversation(systemInstruction: String?, messages: List<LlmMessage>): Int =
+        text(systemInstruction) + messages.sumOf(::message)
 }

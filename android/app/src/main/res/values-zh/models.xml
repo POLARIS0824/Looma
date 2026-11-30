@@ -28,6 +28,10 @@
     <string name="models_local_subtitle">离线可用，笔记不会离开这台设备。模型越大回答越好，也更耗内存和电量。</string>
     <string name="models_local_status_default">默认模型</string>
     <string name="models_local_status_downloading">正在下载</string>
+    <string name="models_local_status_ready">已下载</string>
+    <string name="models_local_status_ready_detail">在下方选中即可设为默认模型</string>
+    <string name="models_local_status_download_failed">下载失败</string>
+    <string name="models_local_status_download_failed_detail">检查网络后点下载即可继续</string>
     <string name="models_local_status_importing">正在导入</string>
     <string name="models_local_status_none">还没有模型</string>
     <string name="models_local_status_none_title">下载一个模型</string>
@@ -74,4 +78,8 @@
     <string name="models_edit_status_ok">上次检查：连接成功</string>
     <string name="models_edit_status_failed">上次检查：连接失败，请检查 Base URL 和 API key。</string>
     <string name="models_edit_test">测试</string>
+    <string name="models_local_delete">删除 %1$s</string>
+    <string name="models_work_channel">模型下载</string>
+    <string name="models_work_download">正在下载 %1$s</string>
+    <string name="models_firebase_supporting">通过 Firebase AI Logic 使用 Gemini</string>
 </resources>

@@ -3,6 +3,7 @@ package com.example.looma.data.assistant.sessions
 import com.example.looma.data.assistant.runtime.LlmMessage
 import com.example.looma.data.assistant.runtime.LlmRole
 import com.example.looma.data.assistant.runtime.LlmRuntimeBackend
+import com.example.looma.data.assistant.runtime.TokenEstimator
 
 internal class TruncationContextCompactor(
     private val thresholdRatio: Float = 0.90f,
@@ -15,20 +16,20 @@ internal class TruncationContextCompactor(
     ): CompactionResult {
         val messages = sessionManager.messages
         if (messages.size <= 2) return CompactionResult(compacted = false)
-        val maxTokens = DefaultLlmSessionManager.effectiveMaxTokens(backend)
+        val maxTokens = backend.limits.maxInputTokens
         if (maxTokens <= 0) return CompactionResult(compacted = false)
-        val estimatedTokens = DefaultLlmSessionManager.estimateTokenCount(sessionManager.systemInstruction, messages)
+        val estimatedTokens = TokenEstimator.conversation(sessionManager.systemInstruction, messages)
         if (!force && estimatedTokens < (maxTokens * thresholdRatio).toInt()) {
             return CompactionResult(compacted = false, tokensBefore = estimatedTokens, tokensAfter = estimatedTokens)
         }
 
-        val systemTokens = DefaultLlmSessionManager.estimateTextTokens(sessionManager.systemInstruction)
+        val systemTokens = TokenEstimator.text(sessionManager.systemInstruction)
         val budgetTokens = ((maxTokens * targetRatio).toInt() - systemTokens).coerceAtLeast(1)
 
         var usedTokens = 0
         var startIndex = messages.size
         for (i in messages.indices.reversed()) {
-            val msgTokens = DefaultLlmSessionManager.estimateMessageTokens(messages[i])
+            val msgTokens = TokenEstimator.message(messages[i])
             if (startIndex < messages.size && usedTokens + msgTokens > budgetTokens) break
             usedTokens += msgTokens
             startIndex = i
@@ -58,7 +59,7 @@ internal class TruncationContextCompactor(
             }
         }
         sessionManager.replaceHistory(kept)
-        val tokensAfter = DefaultLlmSessionManager.estimateTokenCount(sessionManager.systemInstruction, kept)
+        val tokensAfter = TokenEstimator.conversation(sessionManager.systemInstruction, kept)
         return CompactionResult(
             compacted = true,
             strategy = CompactionStrategy.Truncation,

@@ -22,7 +22,6 @@ serialization = "1.10.0"
 googleServices = "4.6.0"
 firebaseBom = "35.2.0"
 firebaseAiOnDevice = "16.0.0-beta08"
-firebaseAiKsp = "17.0.0"
 markdownRenderer = "0.46.0"
 benchmarkOrt = "1.23.2"
 mediaPipeRetrieval = "1.2.3"
@@ -68,7 +67,6 @@ kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-
 firebase-bom = { group = "com.google.firebase", name = "firebase-bom", version.ref = "firebaseBom" }
 firebase-ai = { group = "com.google.firebase", name = "firebase-ai" }
 firebase-ai-ondevice = { group = "com.google.firebase", name = "firebase-ai-ondevice", version.ref = "firebaseAiOnDevice" }
-firebase-ai-ksp-processor = { group = "com.google.firebase", name = "firebase-ai-ksp-processor", version.ref = "firebaseAiKsp" }
 firebase-appcheck-debug = { group = "com.google.firebase", name = "firebase-appcheck-debug" }
 firebase-appcheck-playintegrity = { group = "com.google.firebase", name = "firebase-appcheck-playintegrity" }
 kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "coroutines" }

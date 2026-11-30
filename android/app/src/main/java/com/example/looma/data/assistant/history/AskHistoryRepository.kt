@@ -33,7 +33,7 @@ internal data class StoredChatMessage(
     val errorCode: String?,
     val savedNotePath: String?,
     val createdAt: Long,
-    val fallbackUsed: Boolean = false,
+    val routeReason: String? = null,
     val toolCalls: List<StoredToolCall> = emptyList(),
 )
 
@@ -95,7 +95,7 @@ private fun AskMessageEntity.toStored(): StoredChatMessage = StoredChatMessage(
     errorCode = errorCode,
     savedNotePath = savedNotePath,
     createdAt = createdAt,
-    fallbackUsed = fallbackUsed,
+    routeReason = routeReason,
     toolCalls = decodeToolCalls(toolCallsJson),
 )
 
@@ -110,7 +110,7 @@ private fun StoredChatMessage.toEntity(conversationId: String, orderIndex: Int):
     errorCode = errorCode,
     savedNotePath = savedNotePath,
     createdAt = createdAt,
-    fallbackUsed = fallbackUsed,
+    routeReason = routeReason,
     toolCallsJson = encodeToolCalls(toolCalls),
 )
 

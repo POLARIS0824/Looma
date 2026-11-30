@@ -60,6 +60,7 @@ internal fun LocalModelsRoute(viewModel: ModelSettingsViewModel, onNavigateUp: (
         onSelectDefault = viewModel::setDefault,
         onDownload = viewModel::download,
         onCancelDownload = viewModel::cancelDownload,
+        onDelete = viewModel::deleteLocal,
         onImport = { picker.launch(arrayOf("*/*")) },
         onNavigateUp = onNavigateUp,
     )
@@ -71,6 +72,7 @@ internal fun LocalModelsScreen(
     onSelectDefault: (String) -> Unit,
     onDownload: (String) -> Unit,
     onCancelDownload: (String) -> Unit,
+    onDelete: (String) -> Unit,
     onImport: () -> Unit,
     onNavigateUp: () -> Unit,
     modifier: Modifier = Modifier,
@@ -110,6 +112,7 @@ internal fun LocalModelsScreen(
                     onSelectDefault = { onSelectDefault(entry.id) },
                     onDownload = { onDownload(entry.id) },
                     onCancelDownload = { onCancelDownload(entry.id) },
+                    onDelete = { onDelete(entry.id) },
                 )
             }
         }
@@ -121,6 +124,8 @@ private fun localStatus(state: ModelSettingsUiState): FeatureStatus {
     val context = LocalContext.current
     val downloading = state.localModels.firstOrNull { it.state is LocalModelState.Downloading }
     val default = state.localModels.firstOrNull { it.id == state.defaultModelId && it.state == LocalModelState.Ready }
+    val ready = state.localModels.firstOrNull { it.state == LocalModelState.Ready }
+    val failed = state.localModels.firstOrNull { it.state == LocalModelState.Failed }
     return when {
         state.localImport == LocalImport.Running -> FeatureStatus(
             label = stringResource(R.string.models_local_status_importing),
@@ -143,10 +148,21 @@ private fun localStatus(state: ModelSettingsUiState): FeatureStatus {
                 progress = FeatureProgress.Determinate(fraction),
             )
         }
+        failed != null -> FeatureStatus(
+            label = stringResource(R.string.models_local_status_download_failed),
+            title = failed.displayName(),
+            detail = stringResource(R.string.models_local_status_download_failed_detail),
+            tone = FeatureStatusTone.Error,
+        )
         default != null -> FeatureStatus(
             label = stringResource(R.string.models_local_status_default),
             title = default.displayName(),
             detail = stringResource(R.string.models_on_device_size, formatFileSize(context, default.sizeBytes)),
+        )
+        ready != null -> FeatureStatus(
+            label = stringResource(R.string.models_local_status_ready),
+            title = ready.displayName(),
+            detail = stringResource(R.string.models_local_status_ready_detail),
         )
         else -> FeatureStatus(
             label = stringResource(R.string.models_local_status_none),
@@ -165,6 +181,7 @@ private fun LocalModelItem(
     onSelectDefault: () -> Unit,
     onDownload: () -> Unit,
     onCancelDownload: () -> Unit,
+    onDelete: () -> Unit,
 ) {
     val context = LocalContext.current
     val ready = entry.state == LocalModelState.Ready
@@ -174,7 +191,7 @@ private fun LocalModelItem(
         selected = ready && selected,
         onClick = if (ready) onSelectDefault else onDownload,
         shapes = ListItemDefaults.segmentedShapes(index, count),
-        enabled = ready || entry.state == LocalModelState.NotDownloaded,
+        enabled = ready || entry.state == LocalModelState.NotDownloaded || entry.state == LocalModelState.Failed,
         colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         modifier = Modifier.fillMaxWidth().semantics { if (ready) role = Role.RadioButton },
         leadingContent = { LoomaIcon(iconRes = R.drawable.ic_memory, contentDescription = null) },
@@ -183,8 +200,16 @@ private fun LocalModelItem(
         },
         trailingContent = {
             when (val state = entry.state) {
-                LocalModelState.Ready -> RadioButton(selected = selected, onClick = null)
-                LocalModelState.NotDownloaded -> IconButton(onClick = onDownload, shapes = IconButtonDefaults.shapes()) {
+                LocalModelState.Ready -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onDelete, shapes = IconButtonDefaults.shapes()) {
+                        LoomaIcon(
+                            iconRes = R.drawable.ic_delete,
+                            contentDescription = stringResource(R.string.models_local_delete, name),
+                        )
+                    }
+                    RadioButton(selected = selected, onClick = null)
+                }
+                LocalModelState.NotDownloaded, LocalModelState.Failed -> IconButton(onClick = onDownload, shapes = IconButtonDefaults.shapes()) {
                     LoomaIcon(
                         iconRes = R.drawable.ic_download,
                         contentDescription = stringResource(R.string.models_local_download, name),
@@ -232,6 +257,7 @@ private fun PreviewScreen(state: ModelSettingsUiState) {
             onSelectDefault = {},
             onDownload = {},
             onCancelDownload = {},
+            onDelete = {},
             onImport = {},
             onNavigateUp = {},
         )
@@ -241,7 +267,7 @@ private fun PreviewScreen(state: ModelSettingsUiState) {
 @Preview(name = "本地模型 下载中", showBackground = true)
 @Composable
 private fun LocalModelsDownloadingPreview() =
-    PreviewScreen(ModelSettingsUiState(localModels = ModelPreviewData.local, defaultModelId = "gemma-3n-e2b"))
+    PreviewScreen(ModelSettingsUiState(localModels = ModelPreviewData.local, defaultModelId = "local:gemma-4-e2b"))
 
 @Preview(name = "本地模型 默认", showBackground = true)
 @Composable
@@ -250,7 +276,7 @@ private fun LocalModelsReadyPreview() = PreviewScreen(
         localModels = ModelPreviewData.local.map {
             if (it.state is LocalModelState.Downloading) it.copy(state = LocalModelState.NotDownloaded) else it
         },
-        defaultModelId = "gemma-3n-e2b",
+        defaultModelId = "local:gemma-4-e2b",
     ),
 )
 

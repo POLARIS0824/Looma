@@ -1,0 +1,173 @@
+package com.example.looma.data.assistant.local
+
+import android.content.Context
+import androidx.work.Constraints
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import androidx.work.await
+import androidx.work.workDataOf
+import com.example.looma.data.assistant.LocalModelEntry
+import com.example.looma.data.assistant.LocalModelState
+import com.example.looma.data.inference.ModelFileDownloader
+import com.example.looma.data.search.selectWorkInfo
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
+
+internal data class InstalledLocalModel(
+    val id: String,
+    val name: String?,
+    val file: File,
+    val spec: GenerationModelSpec?,
+)
+
+internal class LocalModelRepository(
+    private val context: Context,
+    scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+) {
+    val catalog = GenerationModelCatalog(context)
+    private val directory = File(context.noBackupFilesDir, "generation")
+    private val downloader = ModelFileDownloader(directory)
+    val importedFile: File = File(directory, IMPORTED_FILE_NAME)
+    private val manager by lazy { WorkManager.getInstance(context) }
+    private val version = MutableStateFlow(0)
+
+    init {
+        val legacy = File(context.noBackupFilesDir, LEGACY_FILE_NAME)
+        if (legacy.isFile && !importedFile.exists()) {
+            directory.mkdirs()
+            runCatching { Files.move(legacy.toPath(), importedFile.toPath(), StandardCopyOption.ATOMIC_MOVE) }
+        }
+    }
+
+    val entries: StateFlow<List<LocalModelEntry>> = entriesFlow()
+        .stateIn(scope, SharingStarted.Eagerly, currentEntries(emptyMap()))
+
+    val installed: StateFlow<List<InstalledLocalModel>> = entries
+        .map { currentInstalled() }
+        .flowOn(Dispatchers.IO)
+        .stateIn(scope, SharingStarted.Eagerly, currentInstalled())
+
+    fun changed() = version.update { it + 1 }
+
+    suspend fun download(id: String) {
+        val spec = specFor(id) ?: return
+        val request = OneTimeWorkRequestBuilder<GenerationModelDownloadWorker>()
+            .setConstraints(Constraints(requiredNetworkType = NetworkType.CONNECTED))
+            .setInputData(workDataOf(GenerationModelDownloadWorker.MODEL_ID to spec.id))
+            .build()
+        manager.enqueueUniqueWork(workName(spec), ExistingWorkPolicy.KEEP, request).await()
+    }
+
+    suspend fun cancelDownload(id: String) {
+        val spec = specFor(id) ?: return
+        manager.cancelUniqueWork(workName(spec)).await()
+    }
+
+    suspend fun delete(id: String) {
+        withContext(Dispatchers.IO) {
+            if (id == IMPORTED_MODEL_ID) {
+                Files.deleteIfExists(importedFile.toPath())
+            } else {
+                specFor(id)?.let { downloader.delete(it.file) }
+            }
+        }
+        changed()
+    }
+
+    suspend fun runDownload(specId: String, onProgress: suspend (Int) -> Unit) {
+        val spec = checkNotNull(catalog.spec(specId))
+        downloader.download(spec.file, onProgress)
+        changed()
+    }
+
+    fun stagingFile(): File {
+        directory.mkdirs()
+        return File.createTempFile("import-", ".litertlm", directory)
+    }
+
+    private fun specFor(id: String): GenerationModelSpec? = catalog.spec(id.removePrefix(CATALOG_PREFIX))
+
+    private fun entriesFlow(): Flow<List<LocalModelEntry>> {
+        val workFlows = catalog.models.map { spec ->
+            manager.getWorkInfosForUniqueWorkFlow(workName(spec)).map { spec.id to selectWorkInfo(it) { info -> info.state } }
+        }
+        val works: Flow<Map<String, WorkInfo?>> = if (workFlows.isEmpty()) {
+            MutableStateFlow(emptyMap())
+        } else {
+            combine(workFlows) { pairs -> pairs.toMap() }
+        }
+        return combine(works, version) { infos, _ -> currentEntries(infos) }.flowOn(Dispatchers.IO)
+    }
+
+    private fun currentEntries(works: Map<String, WorkInfo?>): List<LocalModelEntry> = buildList {
+        if (importedFile.isFile) {
+            add(
+                LocalModelEntry(
+                    id = IMPORTED_MODEL_ID,
+                    name = "",
+                    sizeBytes = importedFile.length(),
+                    description = null,
+                    recommended = false,
+                    state = LocalModelState.Ready,
+                ),
+            )
+        }
+        for (spec in catalog.models) {
+            val info = works[spec.id]
+            val state = when (info?.state) {
+                WorkInfo.State.RUNNING -> LocalModelState.Downloading(info.progress.getInt(GenerationModelDownloadWorker.PROGRESS, 0) / 100f)
+                WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> LocalModelState.Downloading(0f)
+                else -> when {
+                    downloader.exists(spec.file) -> LocalModelState.Ready
+                    info?.state == WorkInfo.State.FAILED -> LocalModelState.Failed
+                    else -> LocalModelState.NotDownloaded
+                }
+            }
+            add(
+                LocalModelEntry(
+                    id = "$CATALOG_PREFIX${spec.id}",
+                    name = spec.name,
+                    sizeBytes = spec.bytes,
+                    description = spec.localizedDescription(),
+                    recommended = spec.recommended && catalog.fitsDevice(spec),
+                    state = state,
+                ),
+            )
+        }
+    }
+
+    private fun currentInstalled(): List<InstalledLocalModel> = buildList {
+        if (importedFile.isFile) add(InstalledLocalModel(IMPORTED_MODEL_ID, null, importedFile, null))
+        for (spec in catalog.models) {
+            if (downloader.exists(spec.file)) {
+                add(InstalledLocalModel("$CATALOG_PREFIX${spec.id}", spec.name, downloader.file(spec.file), spec))
+            }
+        }
+    }
+
+    private fun workName(spec: GenerationModelSpec) = "generation-model-${spec.id}"
+
+    companion object {
+        const val IMPORTED_MODEL_ID = "local"
+        const val CATALOG_PREFIX = "local:"
+        private const val IMPORTED_FILE_NAME = "imported.litertlm"
+        private const val LEGACY_FILE_NAME = "answer-model.litertlm"
+    }
+}

@@ -3,16 +3,14 @@ package com.example.looma.data.assistant.api
 import com.example.looma.data.assistant.ApiConnection
 import com.example.looma.data.assistant.ApiProvider
 import com.example.looma.data.assistant.GeminiThinking
-import com.example.looma.data.assistant.GenerationError
 import com.example.looma.data.assistant.ThinkingCapabilities
 import com.example.looma.data.assistant.ThinkingEffort
 import com.example.looma.data.assistant.runtime.LlmFinishReason
-import com.example.looma.data.assistant.runtime.LlmGenerateResponse
+import com.example.looma.data.assistant.runtime.LlmError
 import com.example.looma.data.assistant.runtime.LlmMessage
 import com.example.looma.data.assistant.runtime.LlmReasoningBlock
 import com.example.looma.data.assistant.runtime.LlmRole
 import com.example.looma.data.assistant.runtime.LlmToolCall
-import com.example.looma.data.assistant.runtime.ThinkingStreamParser
 import com.example.looma.data.assistant.tools.ToolSpec
 import org.json.JSONArray
 import org.json.JSONException
@@ -23,14 +21,6 @@ internal data class ApiHttpRequest(
     val headers: Map<String, String> = emptyMap(),
     val body: String? = null,
 )
-
-internal sealed interface ApiResult<out T> {
-    data class Success<T>(val value: T) : ApiResult<T>
-    data class Failure(
-        val error: GenerationError,
-        val httpStatus: Int? = null,
-    ) : ApiResult<Nothing>
-}
 
 internal data class ApiToolCallDelta(
     val index: Int = 0,
@@ -56,24 +46,13 @@ internal sealed interface ApiStreamEvent {
         val reasoningDeltas: List<ApiReasoningDelta> = emptyList(),
     ) : ApiStreamEvent
     data class Done(val finishReason: LlmFinishReason? = null) : ApiStreamEvent
-    data class Error(val error: GenerationError) : ApiStreamEvent
+    data class Error(val error: LlmError) : ApiStreamEvent
     data object Ignore : ApiStreamEvent
 }
 
 internal interface ApiProtocol {
     fun buildListModelsRequest(connection: ApiConnection): ApiHttpRequest
     fun parseModelIds(body: String): List<String>
-    fun buildGenerateRequest(
-        connection: ApiConnection,
-        modelId: String,
-        messages: List<LlmMessage>,
-        systemInstruction: String? = null,
-        tools: List<ToolSpec> = emptyList(),
-        maxOutputTokens: Int? = null,
-        responseMimeType: String? = null,
-        thinkingEffort: ThinkingEffort? = null,
-    ): ApiHttpRequest
-    fun parseGeneratedResponse(body: String): ApiResult<LlmGenerateResponse>
     fun buildStreamRequest(
         connection: ApiConnection,
         modelId: String,
@@ -100,27 +79,6 @@ internal object OpenAiCompatibleProtocol : ApiProtocol {
     )
 
     override fun parseModelIds(body: String): List<String> = parseDataModelIds(body)
-
-    override fun buildGenerateRequest(
-        connection: ApiConnection,
-        modelId: String,
-        messages: List<LlmMessage>,
-        systemInstruction: String?,
-        tools: List<ToolSpec>,
-        maxOutputTokens: Int?,
-        responseMimeType: String?,
-        thinkingEffort: ThinkingEffort?,
-    ): ApiHttpRequest = buildChatRequest(
-        connection = connection,
-        modelId = modelId,
-        messages = messages,
-        systemInstruction = systemInstruction,
-        tools = tools,
-        maxOutputTokens = maxOutputTokens,
-        responseMimeType = responseMimeType,
-        thinkingEffort = thinkingEffort,
-        stream = false,
-    )
 
     override fun buildStreamRequest(
         connection: ApiConnection,
@@ -253,39 +211,6 @@ internal object OpenAiCompatibleProtocol : ApiProtocol {
         )
     }
 
-    override fun parseGeneratedResponse(body: String): ApiResult<LlmGenerateResponse> {
-        val root = parseJsonObject(body)
-            ?: return ApiResult.Failure(GenerationError.Failed("Invalid JSON response"))
-        val choice = root.optJSONArray("choices")?.optJSONObject(0)
-            ?: return ApiResult.Failure(GenerationError.Failed("Empty response"))
-        val message = choice.optJSONObject("message")
-            ?: return ApiResult.Failure(GenerationError.Failed("Empty response"))
-        val rawText = when (val content = message.opt("content")) {
-            is String -> content
-            is JSONArray -> joinTypedTextParts(content).orEmpty()
-            else -> ""
-        }
-        val (visibleText, inlineThinking) = stripInlineThinking(rawText)
-        val fieldThinking = ((message.opt("reasoning_content") as? String)
-            ?: (message.opt("reasoning") as? String)).orEmpty()
-        val thinking = fieldThinking + inlineThinking
-        val toolCalls = parseOpenAiToolCalls(message.optJSONArray("tool_calls"))
-        val finishReason = choice.optString("finish_reason")
-            .takeIf { it.isNotEmpty() }
-            ?.let { mapOpenAiFinishReason(it, toolCalls.isNotEmpty()) }
-        if (visibleText.isEmpty() && toolCalls.isEmpty()) {
-            return ApiResult.Failure(GenerationError.Failed("Empty response"))
-        }
-        return ApiResult.Success(
-            LlmGenerateResponse(
-                text = visibleText,
-                thinking = thinking,
-                toolCalls = toolCalls,
-                finishReason = finishReason,
-            ),
-        )
-    }
-
     override fun parseStreamEvent(eventType: String?, data: String): ApiStreamEvent {
         val trimmed = data.trim()
         if (trimmed.isEmpty()) return ApiStreamEvent.Ignore
@@ -298,13 +223,13 @@ internal object OpenAiCompatibleProtocol : ApiProtocol {
                 val type = errObj.optString("type").lowercase()
                 val message = (errObj.opt("message") as? String)?.trim()?.takeIf { it.isNotEmpty() }
                 if (code == "429" || code == "rate_limit_exceeded" || type == "rate_limit_error" || type == "insufficient_quota") {
-                    GenerationError.QuotaExceeded
+                    LlmError.QuotaExceeded
                 } else {
-                    GenerationError.Failed(message)
+                    LlmError.Failed(message)
                 }
             } else {
                 val message = (root.opt("error") as? String)?.trim()?.takeIf { it.isNotEmpty() }
-                GenerationError.Failed(message)
+                LlmError.Failed(message)
             }
             return ApiStreamEvent.Error(error)
         }
@@ -326,21 +251,6 @@ internal object OpenAiCompatibleProtocol : ApiProtocol {
                 toolCallDeltas = toolCallDeltas,
                 finishReason = finishReason,
             )
-        }
-    }
-
-    private fun parseOpenAiToolCalls(array: JSONArray?): List<LlmToolCall> {
-        if (array == null) return emptyList()
-        return buildList {
-            for (index in 0 until array.length()) {
-                val obj = array.optJSONObject(index) ?: continue
-                val fn = obj.optJSONObject("function") ?: continue
-                val name = (fn.opt("name") as? String)?.trim().orEmpty()
-                if (name.isEmpty()) continue
-                val id = (obj.opt("id") as? String)?.trim().orEmpty()
-                val args = (fn.opt("arguments") as? String)?.takeIf { it.isNotBlank() } ?: "{}"
-                add(LlmToolCall(id = id, name = name, argumentsJson = args))
-            }
         }
     }
 
@@ -385,26 +295,6 @@ internal object AnthropicProtocol : ApiProtocol {
     )
 
     override fun parseModelIds(body: String): List<String> = parseDataModelIds(body)
-
-    override fun buildGenerateRequest(
-        connection: ApiConnection,
-        modelId: String,
-        messages: List<LlmMessage>,
-        systemInstruction: String?,
-        tools: List<ToolSpec>,
-        maxOutputTokens: Int?,
-        responseMimeType: String?,
-        thinkingEffort: ThinkingEffort?,
-    ): ApiHttpRequest = buildMessagesRequest(
-        connection = connection,
-        modelId = modelId,
-        messages = messages,
-        systemInstruction = systemInstruction,
-        tools = tools,
-        maxOutputTokens = maxOutputTokens,
-        thinkingEffort = thinkingEffort,
-        stream = false,
-    )
 
     override fun buildStreamRequest(
         connection: ApiConnection,
@@ -556,60 +446,6 @@ internal object AnthropicProtocol : ApiProtocol {
         )
     }
 
-    override fun parseGeneratedResponse(body: String): ApiResult<LlmGenerateResponse> {
-        val root = parseJsonObject(body)
-            ?: return ApiResult.Failure(GenerationError.Failed("Invalid JSON response"))
-        val parts = root.optJSONArray("content")
-            ?: return ApiResult.Failure(GenerationError.Failed("Empty response"))
-        val textBuilder = StringBuilder()
-        val thinkingBuilder = StringBuilder()
-        val toolCalls = mutableListOf<LlmToolCall>()
-        val reasoning = mutableListOf<LlmReasoningBlock>()
-        for (index in 0 until parts.length()) {
-            val part = parts.optJSONObject(index) ?: continue
-            when (part.optString("type")) {
-                "text" -> (part.opt("text") as? String)?.let(textBuilder::append)
-                "thinking" -> {
-                    val thinking = (part.opt("thinking") as? String).orEmpty()
-                    thinkingBuilder.append(thinking)
-                    reasoning.add(
-                        LlmReasoningBlock(
-                            text = thinking,
-                            signature = (part.opt("signature") as? String)?.takeIf { it.isNotEmpty() },
-                        ),
-                    )
-                }
-                "redacted_thinking" -> (part.opt("data") as? String)?.let {
-                    reasoning.add(LlmReasoningBlock(redactedData = it))
-                }
-                "tool_use" -> {
-                    val name = (part.opt("name") as? String)?.trim().orEmpty()
-                    if (name.isNotEmpty()) {
-                        val id = (part.opt("id") as? String)?.trim().orEmpty()
-                        val inputJson = part.optJSONObject("input")?.toString() ?: "{}"
-                        toolCalls.add(LlmToolCall(id = id, name = name, argumentsJson = inputJson))
-                    }
-                }
-            }
-        }
-        val text = textBuilder.toString()
-        val finishReason = root.optString("stop_reason")
-            .takeIf { it.isNotEmpty() }
-            ?.let { mapAnthropicStopReason(it, toolCalls.isNotEmpty()) }
-        if (text.isEmpty() && toolCalls.isEmpty()) {
-            return ApiResult.Failure(GenerationError.Failed("Empty response"))
-        }
-        return ApiResult.Success(
-            LlmGenerateResponse(
-                text = text,
-                thinking = thinkingBuilder.toString(),
-                toolCalls = toolCalls,
-                finishReason = finishReason,
-                reasoning = reasoning,
-            ),
-        )
-    }
-
     override fun parseStreamEvent(eventType: String?, data: String): ApiStreamEvent {
         val trimmed = data.trim()
         if (trimmed.isEmpty()) return ApiStreamEvent.Ignore
@@ -624,9 +460,9 @@ internal object AnthropicProtocol : ApiProtocol {
             val message = (errObj?.opt("message") as? String)?.trim()?.takeIf { it.isNotEmpty() }
                 ?: (root?.opt("message") as? String)?.trim()?.takeIf { it.isNotEmpty() }
             val error = if (errType == "rate_limit_error") {
-                GenerationError.QuotaExceeded
+                LlmError.QuotaExceeded
             } else {
-                GenerationError.Failed(message)
+                LlmError.Failed(message)
             }
             return ApiStreamEvent.Error(error)
         }
@@ -767,27 +603,6 @@ internal object GeminiApiProtocol : ApiProtocol {
             }
         }.distinct()
     }
-
-    override fun buildGenerateRequest(
-        connection: ApiConnection,
-        modelId: String,
-        messages: List<LlmMessage>,
-        systemInstruction: String?,
-        tools: List<ToolSpec>,
-        maxOutputTokens: Int?,
-        responseMimeType: String?,
-        thinkingEffort: ThinkingEffort?,
-    ): ApiHttpRequest = buildContentRequest(
-        connection = connection,
-        modelId = modelId,
-        messages = messages,
-        systemInstruction = systemInstruction,
-        tools = tools,
-        maxOutputTokens = maxOutputTokens,
-        responseMimeType = responseMimeType,
-        thinkingEffort = thinkingEffort,
-        action = "generateContent",
-    )
 
     override fun buildStreamRequest(
         connection: ApiConnection,
@@ -936,41 +751,6 @@ internal object GeminiApiProtocol : ApiProtocol {
         )
     }
 
-    override fun parseGeneratedResponse(body: String): ApiResult<LlmGenerateResponse> {
-        val root = parseJsonObject(body)
-            ?: return ApiResult.Failure(GenerationError.Failed("Invalid JSON response"))
-        val blockReason = root.optJSONObject("promptFeedback")?.optString("blockReason")?.takeIf { it.isNotEmpty() }
-        if (blockReason != null) {
-            return ApiResult.Failure(GenerationError.Failed("Prompt blocked: $blockReason"))
-        }
-        val candidate = root.optJSONArray("candidates")?.optJSONObject(0)
-            ?: return ApiResult.Failure(GenerationError.Failed("Empty response"))
-        val finishReasonRaw = candidate.optString("finishReason").takeIf { it.isNotEmpty() }
-        val finishMessage = candidate.optString("finishMessage").takeIf { it.isNotEmpty() }
-        if (finishReasonRaw != null && finishReasonRaw.uppercase() in ERROR_FINISH_REASONS) {
-            return ApiResult.Failure(GenerationError.Failed(finishMessage ?: "Generation stopped: $finishReasonRaw"))
-        }
-        val parts = candidate.optJSONObject("content")?.optJSONArray("parts")
-            ?: return ApiResult.Failure(
-                GenerationError.Failed(finishMessage ?: finishReasonRaw?.let { "Empty response ($it)" } ?: "Empty response"),
-            )
-        val (text, thinking, toolCalls) = parseGeminiParts(parts)
-        val finishReason = finishReasonRaw?.let { mapGeminiFinishReason(it, toolCalls.isNotEmpty()) }
-        if (text.isEmpty() && toolCalls.isEmpty()) {
-            return ApiResult.Failure(
-                GenerationError.Failed(finishMessage ?: finishReasonRaw?.let { "Empty response ($it)" } ?: "Empty response"),
-            )
-        }
-        return ApiResult.Success(
-            LlmGenerateResponse(
-                text = text,
-                thinking = thinking,
-                toolCalls = toolCalls,
-                finishReason = finishReason,
-            ),
-        )
-    }
-
     override fun parseStreamEvent(eventType: String?, data: String): ApiStreamEvent {
         val trimmed = data.trim()
         if (trimmed.isEmpty()) return ApiStreamEvent.Ignore
@@ -982,21 +762,21 @@ internal object GeminiApiProtocol : ApiProtocol {
             val message = (errObj?.opt("message") as? String)?.trim()?.takeIf { it.isNotEmpty() }
                 ?: (root.opt("error") as? String)?.trim()?.takeIf { it.isNotEmpty() }
             val error = if (code == 429 || status == "RESOURCE_EXHAUSTED") {
-                GenerationError.QuotaExceeded
+                LlmError.QuotaExceeded
             } else {
-                GenerationError.Failed(message)
+                LlmError.Failed(message)
             }
             return ApiStreamEvent.Error(error)
         }
         val blockReason = root.optJSONObject("promptFeedback")?.optString("blockReason")?.takeIf { it.isNotEmpty() }
         if (blockReason != null) {
-            return ApiStreamEvent.Error(GenerationError.Failed("Prompt blocked: $blockReason"))
+            return ApiStreamEvent.Error(LlmError.Failed("Prompt blocked: $blockReason"))
         }
         val candidate = root.optJSONArray("candidates")?.optJSONObject(0) ?: return ApiStreamEvent.Ignore
         val finishReasonRaw = candidate.optString("finishReason").takeIf { it.isNotEmpty() }
         val finishMessage = candidate.optString("finishMessage").takeIf { it.isNotEmpty() }
         if (finishReasonRaw != null && finishReasonRaw.uppercase() in ERROR_FINISH_REASONS) {
-            return ApiStreamEvent.Error(GenerationError.Failed(finishMessage ?: "Generation stopped: $finishReasonRaw"))
+            return ApiStreamEvent.Error(LlmError.Failed(finishMessage ?: "Generation stopped: $finishReasonRaw"))
         }
         val parts = candidate.optJSONObject("content")?.optJSONArray("parts")
         val (text, thinking, toolCalls) = if (parts != null) {
@@ -1065,14 +845,6 @@ internal object GeminiApiProtocol : ApiProtocol {
             ?: emptyMap()
 }
 
-private fun stripInlineThinking(rawText: String): Pair<String, String> {
-    if (rawText.isEmpty()) return "" to ""
-    val parser = ThinkingStreamParser()
-    val (v1, t1) = parser.feed(rawText)
-    val (v2, t2) = parser.flush()
-    return (v1 + v2) to (t1 + t2)
-}
-
 private fun parseSchemaObject(schemaJson: String): JSONObject =
     parseJsonObject(schemaJson) ?: JSONObject(ToolSpec.DEFAULT_PARAMETERS_SCHEMA_JSON)
 
@@ -1094,15 +866,6 @@ private fun parseDataModelIds(body: String): List<String> {
         }
     }.distinct()
 }
-
-private fun joinTypedTextParts(array: JSONArray): String? = buildString {
-    for (index in 0 until array.length()) {
-        val part = array.optJSONObject(index) ?: continue
-        if (part.optString("type") != "text") continue
-        val text = part.opt("text") as? String ?: continue
-        append(text)
-    }
-}.takeIf { it.isNotEmpty() }
 
 private fun containsString(array: JSONArray, target: String): Boolean {
     for (index in 0 until array.length()) {

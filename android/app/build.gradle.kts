@@ -139,7 +139,6 @@ dependencies {
     implementation(libs.sora.editor)
 
     ksp(libs.androidx.room.compiler)
-    ksp(libs.firebase.ai.ksp.processor)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.ktor.client.mock)

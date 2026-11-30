@@ -19,11 +19,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import com.example.looma.R
 import com.example.looma.data.assistant.AnswerModel
-import com.example.looma.data.assistant.GenerationMeta
-import com.example.looma.data.assistant.InferenceOrigin
-import com.example.looma.data.assistant.InferenceRoute
+import com.example.looma.data.assistant.HybridStrategy
 import com.example.looma.data.assistant.ModelSource
 import com.example.looma.data.assistant.ThinkingEffort
+import com.example.looma.data.assistant.runtime.InferenceOrigin
+import com.example.looma.data.assistant.runtime.InferenceTrace
+import com.example.looma.data.assistant.runtime.RouteReason
 import com.example.looma.ui.components.LoomaIcon
 
 @StringRes
@@ -56,26 +57,40 @@ internal fun AnswerModel.sourceRes(): Int = when (source) {
 }
 
 @StringRes
-internal fun InferenceRoute.labelRes(): Int = when (this) {
-    InferenceRoute.PreferOnDevice -> R.string.ask_route_prefer_on_device
-    InferenceRoute.OnDeviceOnly -> R.string.ask_route_on_device_only
-    InferenceRoute.PreferCloud -> R.string.ask_route_prefer_cloud
-    InferenceRoute.CloudOnly -> R.string.ask_route_cloud_only
+internal fun HybridStrategy.labelRes(): Int = when (this) {
+    HybridStrategy.Auto -> R.string.ask_strategy_auto
+    HybridStrategy.OnDevice -> R.string.ask_strategy_on_device
+    HybridStrategy.Cloud -> R.string.ask_strategy_cloud
 }
 
 @StringRes
-internal fun InferenceRoute.descriptionRes(): Int = when (this) {
-    InferenceRoute.PreferOnDevice -> R.string.ask_route_prefer_on_device_desc
-    InferenceRoute.OnDeviceOnly -> R.string.ask_route_on_device_only_desc
-    InferenceRoute.PreferCloud -> R.string.ask_route_prefer_cloud_desc
-    InferenceRoute.CloudOnly -> R.string.ask_route_cloud_only_desc
+internal fun HybridStrategy.descriptionRes(): Int = when (this) {
+    HybridStrategy.Auto -> R.string.ask_strategy_auto_desc
+    HybridStrategy.OnDevice -> R.string.ask_strategy_on_device_desc
+    HybridStrategy.Cloud -> R.string.ask_strategy_cloud_desc
 }
 
 @StringRes
-internal fun GenerationMeta.originLabelRes(): Int = when (origin) {
+internal fun InferenceTrace.originLabelRes(): Int = when (origin) {
     InferenceOrigin.OnDevice -> R.string.ask_origin_on_device
     InferenceOrigin.Cloud -> R.string.ask_origin_cloud
     InferenceOrigin.LocalFile -> R.string.ask_origin_local_file
+}
+
+@StringRes
+internal fun RouteReason.labelRes(): Int = when (this) {
+    RouteReason.NeedsTools -> R.string.ask_reason_needs_tools
+    RouteReason.NeedsMoreContext -> R.string.ask_reason_needs_more_context
+    RouteReason.ComplexReasoning -> R.string.ask_reason_complex_reasoning
+    RouteReason.Unverified -> R.string.ask_reason_unverified
+    RouteReason.Language -> R.string.ask_reason_language
+    RouteReason.ContextTooLong -> R.string.ask_reason_context_too_long
+    RouteReason.ConversationUsesCloud -> R.string.ask_reason_conversation_uses_cloud
+    RouteReason.OnDeviceUnavailable -> R.string.ask_reason_on_device_unavailable
+    RouteReason.OnDeviceBusy -> R.string.ask_reason_on_device_busy
+    RouteReason.Offline -> R.string.ask_reason_offline
+    RouteReason.CloudQuota -> R.string.ask_reason_cloud_quota
+    RouteReason.CloudAppCheck -> R.string.ask_reason_cloud_app_check
 }
 
 @Composable

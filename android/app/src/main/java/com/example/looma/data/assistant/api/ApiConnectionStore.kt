@@ -25,15 +25,10 @@ import org.json.JSONObject
 
 private val Context.apiConnectionsDataStore: DataStore<Preferences> by preferencesDataStore(name = "looma_api_connections")
 
-internal data class StoredApiState(
-    val connections: List<ApiConnection> = emptyList(),
-    val defaultModelId: String? = null,
-)
-
 internal class ApiConnectionStore(context: Context) {
     private val dataStore = context.applicationContext.apiConnectionsDataStore
 
-    val state: Flow<StoredApiState> = dataStore.data
+    val connections: Flow<List<ApiConnection>> = dataStore.data
         .catch { exception ->
             if (exception is IOException) {
                 emit(emptyPreferences())
@@ -43,11 +38,7 @@ internal class ApiConnectionStore(context: Context) {
         }
         .map { preferences ->
             val apiKeys = decodeApiKeys(preferences[KEY_API_KEYS_V1])
-            val connections = decodeConnections(preferences[KEY_CONNECTIONS_JSON], apiKeys)
-            StoredApiState(
-                connections = connections,
-                defaultModelId = preferences[KEY_DEFAULT_MODEL_ID],
-            )
+            decodeConnections(preferences[KEY_CONNECTIONS_JSON], apiKeys)
         }
         .flowOn(Dispatchers.IO)
 
@@ -68,16 +59,6 @@ internal class ApiConnectionStore(context: Context) {
                     replaceInvalidKey = true,
                     keyAlias = S3CredentialCipher.API_KEYS_ALIAS,
                 )
-            }
-        }
-    }
-
-    suspend fun saveDefaultModelId(modelId: String?): Unit = withContext(Dispatchers.IO) {
-        dataStore.edit { preferences ->
-            if (modelId == null) {
-                preferences.remove(KEY_DEFAULT_MODEL_ID)
-            } else {
-                preferences[KEY_DEFAULT_MODEL_ID] = modelId
             }
         }
     }
@@ -183,6 +164,5 @@ internal class ApiConnectionStore(context: Context) {
     private companion object {
         val KEY_CONNECTIONS_JSON = stringPreferencesKey("key_connections_json")
         val KEY_API_KEYS_V1 = stringPreferencesKey("key_api_keys_v1")
-        val KEY_DEFAULT_MODEL_ID = stringPreferencesKey("key_default_model_id")
     }
 }
