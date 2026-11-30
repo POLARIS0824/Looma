@@ -20,13 +20,13 @@ internal class SemanticSearchTool(
     override val spec = ToolSpec(
         name = TOOL_NAME,
         description = "Search the user's vault notes for passages semantically relevant to the query. Use this when the user asks about their notes, personal knowledge, or past writing.",
-        parametersSchemaJson = """{"type":"object","properties":{"query":{"type":"string","description":"Search query describing what to look for in the user's notes."},"limit":{"type":"integer","description":"Maximum number of passages to return (1-8, default 5)."}},"required":["query"]}""",
+        parametersSchemaJson = """{"type":"object","properties":{"query":{"type":"string","description":"Search query describing what to look for in the user's notes."},"limit":{"type":"integer","description":"Maximum number of passages to return (1-20, default 8)."}},"required":["query"]}""",
     )
 
     override suspend fun execute(args: JSONObject): ToolResult {
         val query = args.optNonNullString("query").trim()
-        if (query.length !in 1..500) {
-            return ToolResult("Query must be between 1 and 500 characters.", isError = true)
+        if (query.isEmpty()) {
+            return ToolResult("Query must not be blank.", isError = true)
         }
         val limit = args.optInt("limit", DEFAULT_LIMIT).coerceIn(1, MAX_LIMIT)
 
@@ -76,7 +76,7 @@ internal class SemanticSearchTool(
                 }
                 append(String.format(Locale.US, " [score=%.2f]", hit.similarity))
                 appendLine(":")
-                appendLine(hit.excerpt.trim().take(MAX_EXCERPT_CHARS))
+                appendLine(hit.excerpt.trim())
             }
         }.trim()
         return ToolResult(output)
@@ -84,8 +84,7 @@ internal class SemanticSearchTool(
 
     companion object {
         const val TOOL_NAME = "search_vault"
-        private const val DEFAULT_LIMIT = 5
-        private const val MAX_LIMIT = 8
-        private const val MAX_EXCERPT_CHARS = 800
+        private const val DEFAULT_LIMIT = 8
+        private const val MAX_LIMIT = 20
     }
 }

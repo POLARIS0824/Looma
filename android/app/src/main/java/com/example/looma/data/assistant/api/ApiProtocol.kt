@@ -287,7 +287,7 @@ internal object OpenAiCompatibleProtocol : ApiProtocol {
 
 internal object AnthropicProtocol : ApiProtocol {
     private const val ANTHROPIC_VERSION = "2023-06-01"
-    private const val MAX_TOKENS = 2048
+    private const val MAX_TOKENS = 8192
 
     override fun buildListModelsRequest(connection: ApiConnection): ApiHttpRequest = ApiHttpRequest(
         url = "${v1Base(connection)}/models",

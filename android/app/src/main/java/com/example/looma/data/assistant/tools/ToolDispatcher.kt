@@ -23,12 +23,15 @@ internal class ToolDispatcher {
         rawArgsJson: String,
     ): ToolResult {
         val tool = findTool(provider, name)
-            ?: return ToolResult(output = "Unknown tool: $name", isError = true)
+            ?: return ToolResult(
+                output = "Unknown tool: $name. Available tools: ${provider.tools().joinToString(", ") { it.spec.name }}",
+                isError = true,
+            )
         val args = if (rawArgsJson.isBlank()) {
             JSONObject()
         } else {
             extractJsonObject(rawArgsJson)
-                ?: return ToolResult(output = "Invalid JSON arguments for $name", isError = true)
+                ?: return ToolResult(output = "Invalid JSON arguments for $name: $rawArgsJson", isError = true)
         }
         return try {
             tool.execute(args)

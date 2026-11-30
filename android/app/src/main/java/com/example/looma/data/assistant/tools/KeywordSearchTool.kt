@@ -13,15 +13,15 @@ internal class KeywordSearchTool(
     override val spec = ToolSpec(
         name = TOOL_NAME,
         description = "Search notes in the current vault by exact keyword or phrase across titles, tags, and content.",
-        parametersSchemaJson = """{"type":"object","properties":{"query":{"type":"string","description":"Keyword or phrase to search for (1-200 characters)."},"limit":{"type":"integer","description":"Maximum number of matching notes to return (1-15, default 8)."}},"required":["query"]}""",
+        parametersSchemaJson = """{"type":"object","properties":{"query":{"type":"string","description":"Keyword or phrase to search for."},"limit":{"type":"integer","description":"Maximum number of matching notes to return (default 10)."}},"required":["query"]}""",
     )
 
     override suspend fun execute(args: JSONObject): ToolResult {
         val query = args.optNonNullString("query").trim()
-        if (query.length !in 1..MAX_QUERY_LENGTH) {
-            return ToolResult("Query must be between 1 and $MAX_QUERY_LENGTH characters.", isError = true)
+        if (query.isEmpty()) {
+            return ToolResult("Query must not be blank.", isError = true)
         }
-        val limit = args.optInt("limit", DEFAULT_LIMIT).coerceIn(1, MAX_LIMIT)
+        val limit = args.optInt("limit", DEFAULT_LIMIT).coerceAtLeast(1)
 
         return executeVaultTool(gateway, "Keyword search failed.") { vault ->
             val scan = gateway.evidenceNotes(vault)
@@ -56,10 +56,8 @@ internal class KeywordSearchTool(
 
     companion object {
         const val TOOL_NAME = "keyword_search"
-        private const val MAX_QUERY_LENGTH = 200
-        private const val DEFAULT_LIMIT = 8
-        private const val MAX_LIMIT = 15
-        private const val MAX_SNIPPETS_PER_NOTE = 3
-        private const val MAX_SNIPPET_CHARS = 240
+        private const val DEFAULT_LIMIT = 10
+        private const val MAX_SNIPPETS_PER_NOTE = 5
+        private const val MAX_SNIPPET_CHARS = 400
     }
 }

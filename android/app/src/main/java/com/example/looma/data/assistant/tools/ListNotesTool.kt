@@ -13,13 +13,13 @@ internal class ListNotesTool(
     override val spec = ToolSpec(
         name = TOOL_NAME,
         description = "List notes in the current vault, optionally filtered by folder prefix or tag.",
-        parametersSchemaJson = """{"type":"object","properties":{"folder":{"type":"string","description":"Optional folder path prefix filter."},"tag":{"type":"string","description":"Optional tag filter (case-insensitive)."},"limit":{"type":"integer","description":"Maximum number of notes to return (1-50, default 20)."}}}""",
+        parametersSchemaJson = """{"type":"object","properties":{"folder":{"type":"string","description":"Optional folder path prefix filter."},"tag":{"type":"string","description":"Optional tag filter (case-insensitive)."},"limit":{"type":"integer","description":"Maximum number of notes to return (default 100)."}}}""",
     )
 
     override suspend fun execute(args: JSONObject): ToolResult {
-        val folder = args.optNonNullString("folder").trim().replace('\\', '/').trim('/')
+        val folder = normalizeFolderPath(args.optNonNullString("folder"))
         val tag = args.optNonNullString("tag").trim().removePrefix("#")
-        val limit = args.optInt("limit", DEFAULT_LIMIT).coerceIn(1, MAX_LIMIT)
+        val limit = args.optInt("limit", DEFAULT_LIMIT).coerceAtLeast(1)
 
         return executeVaultTool(gateway, "Failed to list notes.") { vault ->
             val scan = gateway.evidenceNotes(vault)
@@ -53,7 +53,6 @@ internal class ListNotesTool(
 
     companion object {
         const val TOOL_NAME = "list_notes"
-        private const val DEFAULT_LIMIT = 20
-        private const val MAX_LIMIT = 50
+        private const val DEFAULT_LIMIT = 100
     }
 }

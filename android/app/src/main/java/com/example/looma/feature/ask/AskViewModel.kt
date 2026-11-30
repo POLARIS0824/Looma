@@ -321,8 +321,6 @@ internal class AskViewModel(
             )
         }
 
-        val maxSteps = 2 + choice.effort.investigationSteps * 2
-
         start(AskPhase.Running(AskStatus.Thinking), AskIssue.Run, assistantId) {
             if (priorHistory != null) {
                 executor.sessionManager.replaceHistory(priorHistory)
@@ -331,7 +329,6 @@ internal class AskViewModel(
             val request = AgentRequest(
                 question = question,
                 systemInstruction = buildSystemInstruction(vault.name, enabledSkills),
-                maxSteps = maxSteps,
                 thinkingEffort = choice.effort,
             )
             var separateNextThinking = false

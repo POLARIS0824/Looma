@@ -291,10 +291,15 @@ class NoteRepository internal constructor(
         record(vault, fileStore.saveNote(id, content, mode))
     }
 
-    internal suspend fun createWithContent(expected: Vault, title: String, content: String): Note =
+    internal suspend fun createWithContent(
+        expected: Vault,
+        title: String,
+        content: String,
+        folder: FolderPath = FolderPath.Root,
+    ): Note =
         write(expected.id) { vault, store ->
             if (vault.rootPath != expected.rootPath) throw VaultFileException(VaultFileFailure.NOT_FOUND)
-            record(vault, store.createWithContent(title, content))
+            record(vault, store.createWithContent(title, content, folder))
         }
 
     internal suspend fun saveConflictCopy(

@@ -89,16 +89,12 @@ internal class DefaultAgentRuntimeExecutor(
             val turn = streamTurn(
                 messages = nextMessages,
                 tools = if (useNativeTools && !finalTurn) toolSpecs else emptyList(),
-                bufferToolJson = tools != null && !useNativeTools,
+                bufferToolJson = tools != null && !useNativeTools && !finalTurn,
                 request = request,
                 thinkingTotal = thinkingTotal,
                 emit = emit,
             ) ?: return
-            val toolCalls = resolveToolCalls(tools, turn.toolCalls, turn.text)
-            if (toolCalls.isNotEmpty() && finalTurn) {
-                emit(AgentEvent.Error(LlmError.Failed("Max agent steps reached")))
-                return
-            }
+            val toolCalls = if (finalTurn) emptyList() else resolveToolCalls(tools, turn.toolCalls, turn.text)
             if (toolCalls.isEmpty()) {
                 if (turn.pending.isNotEmpty()) emit(AgentEvent.StreamToken(token = turn.pending))
                 emit(
@@ -113,7 +109,7 @@ internal class DefaultAgentRuntimeExecutor(
                 )
                 return
             }
-            val toolMessages = executeTools(tools!!, toolCalls, useNativeTools, maxToolOutputChars(backend), emit)
+            val toolMessages = executeTools(tools!!, toolCalls, useNativeTools, maxToolOutputTokens(backend), emit)
             nextMessages = if (step == maxSteps - 1) {
                 appendFinalAnswerPrompt(toolMessages, useNativeTools)
             } else {
@@ -197,7 +193,7 @@ internal class DefaultAgentRuntimeExecutor(
         tools: ToolsProvider,
         toolCalls: List<ParsedToolCall>,
         useNativeTools: Boolean,
-        maxOutputChars: Int,
+        maxOutputTokens: Int,
         emit: suspend (AgentEvent) -> Unit,
     ): List<LlmMessage> {
         val results = arrayOfNulls<ToolResult>(toolCalls.size)
@@ -217,7 +213,7 @@ internal class DefaultAgentRuntimeExecutor(
                 group.map { i ->
                     async {
                         val call = toolCalls[i]
-                        val result = toolDispatcher.dispatch(tools, call).truncated(maxOutputChars)
+                        val result = toolDispatcher.dispatch(tools, call).truncated(maxOutputTokens)
                         results[i] = result
                         emit(AgentEvent.ToolCallFinished(call.name, result.output, result.isError, call.id))
                     }
@@ -245,8 +241,21 @@ internal class DefaultAgentRuntimeExecutor(
         }
     }
 
-    private fun ToolResult.truncated(maxChars: Int): ToolResult =
-        if (output.length > maxChars) copy(output = output.take(maxChars) + TRUNCATED_OUTPUT_SUFFIX) else this
+    private fun ToolResult.truncated(maxTokens: Int): ToolResult {
+        if (TokenEstimator.text(output) <= maxTokens) return this
+        var tokens = 0
+        var end = 0
+        while (end < output.length) {
+            tokens += if (output[end].code < 128) 1 else 4
+            if (tokens > maxTokens * 4) break
+            end++
+        }
+        val kept = output.take(end)
+        return copy(output = kept + truncatedSuffix(kept.length, output.length))
+    }
+
+    private fun truncatedSuffix(shown: Int, total: Int): String =
+        "\n…[truncated: showing $shown of $total characters. Request a smaller range or a narrower query for the rest.]"
 
     private fun appendFinalAnswerPrompt(toolMessages: List<LlmMessage>, useNativeTools: Boolean): List<LlmMessage> {
         if (useNativeTools) return toolMessages + LlmMessage(role = LlmRole.User, content = FINAL_ANSWER_SUFFIX)
@@ -273,8 +282,8 @@ internal class DefaultAgentRuntimeExecutor(
         return if (base.isNullOrBlank()) toolsBlock else "$base\n\n$toolsBlock"
     }
 
-    private fun maxToolOutputChars(backend: LlmRuntimeBackend): Int =
-        (backend.limits.maxInputTokens / TOOL_OUTPUT_CONTEXT_DIVISOR).coerceAtLeast(MIN_TOOL_OUTPUT_CHARS)
+    private fun maxToolOutputTokens(backend: LlmRuntimeBackend): Int =
+        (backend.limits.maxInputTokens / TOOL_OUTPUT_CONTEXT_DIVISOR).coerceAtLeast(MIN_TOOL_OUTPUT_TOKENS)
 
     private class TurnOutput(
         val text: String,
@@ -288,9 +297,8 @@ internal class DefaultAgentRuntimeExecutor(
 
     private companion object {
         const val TOOL_OUTPUT_CONTEXT_DIVISOR = 4
-        const val MIN_TOOL_OUTPUT_CHARS = 512
-        const val TRUNCATED_OUTPUT_SUFFIX = "\n…[truncated]"
+        const val MIN_TOOL_OUTPUT_TOKENS = 512
         const val FINAL_ANSWER_SUFFIX =
-            "You have reached the tool call limit. Provide your final answer now based on the information already gathered, without calling any more tools."
+            "Answer the user now using the information gathered so far. Do not call any more tools."
     }
 }

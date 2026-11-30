@@ -14,20 +14,22 @@ internal class ReadNoteTool(
 
     override val spec = ToolSpec(
         name = TOOL_NAME,
-        description = "Read the full contents of a specific note in the vault by its relative path.",
-        parametersSchemaJson = """{"type":"object","properties":{"path":{"type":"string","description":"Relative path of the note, e.g. 'folder/note.md'."},"max_chars":{"type":"integer","description":"Maximum characters of note body to return (200-16000, default 8000)."}},"required":["path"]}""",
+        description = "Read the contents of a note in the vault by its relative path. Long notes can be read in parts with offset and max_chars.",
+        parametersSchemaJson = """{"type":"object","properties":{"path":{"type":"string","description":"Relative path of the note, e.g. 'folder/note.md'. The .md suffix is optional."},"offset":{"type":"integer","description":"Character offset to start reading from (default 0)."},"max_chars":{"type":"integer","description":"Maximum characters of note body to return. Omit to read the whole note."}},"required":["path"]}""",
     )
 
     override suspend fun execute(args: JSONObject): ToolResult {
-        val path = args.optNonNullString("path").trim()
+        val path = normalizeNotePath(args.optNonNullString("path"))
         validateVisibleNotePath(path)?.let { return ToolResult(it, isError = true) }
-        val maxChars = args.optInt("max_chars", DEFAULT_MAX_CHARS).coerceIn(MIN_MAX_CHARS, MAX_MAX_CHARS)
+        val offset = args.optInt("offset", 0).coerceAtLeast(0)
+        val maxChars = args.optInt("max_chars", Int.MAX_VALUE).let { if (it <= 0) Int.MAX_VALUE else it }
 
         return executeVaultTool(gateway, "Failed to read note '$path'.") { vault ->
             val note = gateway.readNote(NoteId(vault.id, NotePath(path)))
             val body = note.content
-            val truncated = body.length > maxChars
-            val shown = if (truncated) body.take(maxChars) else body
+            val start = offset.coerceAtMost(body.length)
+            val end = (start.toLong() + maxChars).coerceAtMost(body.length.toLong()).toInt()
+            val partial = start > 0 || end < body.length
             val tagsText = if (note.tags.isEmpty()) "none" else note.tags.joinToString(", ")
 
             val output = buildString {
@@ -35,11 +37,11 @@ internal class ReadNoteTool(
                 appendLine("Title: ${note.title}")
                 appendLine("Tags: $tagsText")
                 appendLine()
-                append(shown)
-                if (truncated) {
+                append(body, start, end)
+                if (partial) {
                     appendLine()
                     appendLine()
-                    append("[Truncated: showing $maxChars of ${body.length} characters]")
+                    append("[Showing characters $start-$end of ${body.length}]")
                 }
             }.trimEnd()
             ToolResult(output)
@@ -48,8 +50,5 @@ internal class ReadNoteTool(
 
     companion object {
         const val TOOL_NAME = "read_note"
-        private const val DEFAULT_MAX_CHARS = 8000
-        private const val MIN_MAX_CHARS = 200
-        private const val MAX_MAX_CHARS = 16000
     }
 }

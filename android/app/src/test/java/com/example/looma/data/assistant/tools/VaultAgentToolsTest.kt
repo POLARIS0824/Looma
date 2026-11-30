@@ -111,7 +111,7 @@ class VaultAgentToolsTest {
     }
 
     @Test
-    fun `read note truncates at max_chars with truncation notice`() = runBlocking {
+    fun `read note returns the requested range with a range notice`() = runBlocking {
         val body = "x".repeat(250)
         gateway.addNote(
             path = "long.md",
@@ -127,7 +127,7 @@ class VaultAgentToolsTest {
 
         assertFalse(result.isError)
         assertEquals(
-            "Path: long.md\nTitle: Long Note\nTags: none\n\n${"x".repeat(200)}\n\n[Truncated: showing 200 of 250 characters]",
+            "Path: long.md\nTitle: Long Note\nTags: none\n\n${"x".repeat(200)}\n\n[Showing characters 0-200 of 250]",
             result.output,
         )
     }
@@ -173,14 +173,10 @@ class VaultAgentToolsTest {
     }
 
     @Test
-    fun `keyword search rejects empty or over 200 char query`() = runBlocking {
+    fun `keyword search rejects blank query`() = runBlocking {
         val empty = keywordSearchTool.execute(JSONObject().put("query", "   "))
         assertTrue(empty.isError)
-        assertEquals("Query must be between 1 and 200 characters.", empty.output)
-
-        val tooLong = keywordSearchTool.execute(JSONObject().put("query", "a".repeat(201)))
-        assertTrue(tooLong.isError)
-        assertEquals("Query must be between 1 and 200 characters.", tooLong.output)
+        assertEquals("Query must not be blank.", empty.output)
     }
 
     @Test
@@ -275,18 +271,13 @@ class VaultAgentToolsTest {
     }
 
     @Test
-    fun `create note rejects blank or over 72 char title and blank content`() = runBlocking {
-        val blankTitle = createNoteTool.execute(JSONObject().put("title", "   ").put("content", "body"))
-        assertTrue(blankTitle.isError)
-        assertEquals("Title must be non-blank and at most 72 characters.", blankTitle.output)
+    fun `create note rejects only when both title and content are blank`() = runBlocking {
+        val empty = createNoteTool.execute(JSONObject().put("title", "   ").put("content", "  "))
+        assertTrue(empty.isError)
+        assertEquals("Provide a title or some content.", empty.output)
 
-        val longTitle = createNoteTool.execute(JSONObject().put("title", "x".repeat(73)).put("content", "body"))
-        assertTrue(longTitle.isError)
-        assertEquals("Title must be non-blank and at most 72 characters.", longTitle.output)
-
-        val blankContent = createNoteTool.execute(JSONObject().put("title", "Valid").put("content", "   "))
-        assertTrue(blankContent.isError)
-        assertEquals("Content must not be blank.", blankContent.output)
+        val titleOnly = createNoteTool.execute(JSONObject().put("title", "Valid").put("content", ""))
+        assertFalse(titleOnly.isError)
     }
 
     @Test
@@ -323,17 +314,17 @@ class VaultAgentToolsTest {
         assertTrue(readResult.isError)
         assertEquals("Path must not be blank.", readResult.output)
 
-        val createResult = dispatcher.dispatch(provider, "create-note", """{"title":"ok","content":" "}""")
+        val createResult = dispatcher.dispatch(provider, "create-note", """{"title":" ","content":" "}""")
         assertTrue(createResult.isError)
-        assertEquals("Content must not be blank.", createResult.output)
+        assertEquals("Provide a title or some content.", createResult.output)
 
         val unknownResult = dispatcher.dispatch(provider, "nonexistent_tool", "{}")
         assertTrue(unknownResult.isError)
-        assertEquals("Unknown tool: nonexistent_tool", unknownResult.output)
+        assertTrue(unknownResult.output.startsWith("Unknown tool: nonexistent_tool. Available tools: "))
 
         val invalidJsonResult = dispatcher.dispatch(provider, "read_note", "{not json")
         assertTrue(invalidJsonResult.isError)
-        assertEquals("Invalid JSON arguments for read_note", invalidJsonResult.output)
+        assertEquals("Invalid JSON arguments for read_note: {not json", invalidJsonResult.output)
     }
 
     @Test
@@ -452,7 +443,7 @@ class VaultAgentToolsTest {
         override suspend fun wikiContext(id: NoteId): WikiContext =
             wikiContexts[id.path.relativePath] ?: WikiContext.Empty
 
-        override suspend fun createWithContent(vault: Vault, title: String, content: String): Note {
+        override suspend fun createWithContent(vault: Vault, title: String, content: String, folder: com.example.looma.domain.model.FolderPath): Note {
             createError?.let { throw it }
             lastCreatedTitle = title
             lastCreatedContent = content

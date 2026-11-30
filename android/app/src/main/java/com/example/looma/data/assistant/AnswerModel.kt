@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 
-internal enum class ThinkingEffort(val investigationSteps: Int) { Off(0), Low(1), Medium(2), High(3) }
+internal enum class ThinkingEffort { Off, Low, Medium, High }
 
 internal enum class ModelSource { Hybrid, Local, Api }
 

@@ -6,7 +6,7 @@ import com.example.looma.data.assistant.sessions.CompactionResult
 internal data class AgentRequest(
     val question: String,
     val systemInstruction: String? = null,
-    val maxSteps: Int = 6,
+    val maxSteps: Int = 32,
     val responseMimeType: String? = null,
     val maxOutputTokens: Int? = null,
     val thinkingEffort: ThinkingEffort? = null,

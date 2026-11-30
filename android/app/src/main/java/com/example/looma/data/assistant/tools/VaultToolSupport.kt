@@ -3,6 +3,7 @@ package com.example.looma.data.assistant.tools
 import com.example.looma.data.note.NoteListResult
 import com.example.looma.data.note.NoteRepository
 import com.example.looma.data.vault.VaultRepository
+import com.example.looma.domain.model.FolderPath
 import com.example.looma.domain.model.Note
 import com.example.looma.domain.model.NoteId
 import com.example.looma.domain.model.Vault
@@ -21,7 +22,7 @@ internal interface VaultToolGateway {
     suspend fun evidenceNotes(vault: Vault): NoteListResult
     suspend fun search(query: String, limit: Int): List<NoteSearchMatch>
     suspend fun wikiContext(id: NoteId): WikiContext
-    suspend fun createWithContent(vault: Vault, title: String, content: String): Note
+    suspend fun createWithContent(vault: Vault, title: String, content: String, folder: FolderPath): Note
 }
 
 internal class DefaultVaultToolGateway(
@@ -46,8 +47,8 @@ internal class DefaultVaultToolGateway(
 
     override suspend fun wikiContext(id: NoteId): WikiContext = notes.wikiContext(id)
 
-    override suspend fun createWithContent(vault: Vault, title: String, content: String): Note =
-        notes.createWithContent(vault, title, content)
+    override suspend fun createWithContent(vault: Vault, title: String, content: String, folder: FolderPath): Note =
+        notes.createWithContent(vault, title, content, folder)
 }
 
 internal suspend inline fun executeVaultTool(
@@ -70,6 +71,15 @@ internal suspend inline fun executeVaultTool(
         ToolResult(e.message?.takeIf { it.isNotBlank() } ?: fallbackError, isError = true)
     }
 }
+
+internal fun normalizeNotePath(raw: String): String {
+    val path = raw.trim().replace('\\', '/').removePrefix("./").trimStart('/')
+    if (path.isEmpty()) return path
+    return if (path.endsWith(".md", ignoreCase = true)) path else "$path.md"
+}
+
+internal fun normalizeFolderPath(raw: String): String =
+    raw.trim().replace('\\', '/').removePrefix("./").trim('/')
 
 internal fun validateVisibleNotePath(path: String): String? {
     if (path.isEmpty()) {
