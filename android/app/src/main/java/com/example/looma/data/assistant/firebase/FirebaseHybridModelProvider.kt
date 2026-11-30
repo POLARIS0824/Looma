@@ -33,6 +33,8 @@ internal class FirebaseHybridModelProvider(
 ) : LlmBackendProvider {
     private val prepareMutex = Mutex()
     private val generators = ConcurrentHashMap<InferenceRoute, FirebaseHybridGenerator>()
+    @Volatile
+    private var onDeviceReady: Boolean? = null
     private val onDeviceExtension: OnDeviceExtension? by lazy {
         if (!firebaseConfigured) {
             null
@@ -63,8 +65,10 @@ internal class FirebaseHybridModelProvider(
 
     override fun backend(model: AnswerModel, route: InferenceRoute?): LlmRuntimeBackend? {
         if (!firebaseConfigured || model.id != MODEL_ID) return null
-        val effectiveRoute = route ?: InferenceRoute.PreferOnDevice
-        return generators.getOrPut(effectiveRoute) { FirebaseHybridGenerator(effectiveRoute) }
+        val effectiveRoute = route ?: InferenceRoute.PreferCloud
+        return generators.getOrPut(effectiveRoute) {
+            FirebaseHybridGenerator(effectiveRoute, ::checkOnDeviceReady)
+        }
     }
 
     override suspend fun prepare(model: AnswerModel): Result<Unit> {
@@ -80,11 +84,13 @@ internal class FirebaseHybridModelProvider(
             try {
                 when (extension.checkStatus()) {
                     OnDeviceModelStatus.AVAILABLE -> {
+                        onDeviceReady = true
                         warmUpSafely(extension)
                         updateAvailability(GeneratorAvailability.Ready)
                         Result.success(Unit)
                     }
                     OnDeviceModelStatus.DOWNLOADABLE -> {
+                        onDeviceReady = false
                         var totalBytes = 0L
                         extension.download().collect { status ->
                             when (status) {
@@ -102,10 +108,12 @@ internal class FirebaseHybridModelProvider(
                                     updateAvailability(GeneratorAvailability.Downloading(progress))
                                 }
                                 is DownloadStatus.DownloadCompleted -> {
+                                    onDeviceReady = true
                                     warmUpSafely(extension)
                                     updateAvailability(GeneratorAvailability.Ready)
                                 }
                                 is DownloadStatus.DownloadFailed -> {
+                                    onDeviceReady = false
                                     updateAvailability(GeneratorAvailability.Unavailable(status.exception.message))
                                     throw status.exception
                                 }
@@ -114,10 +122,12 @@ internal class FirebaseHybridModelProvider(
                         Result.success(Unit)
                     }
                     OnDeviceModelStatus.DOWNLOADING -> {
+                        onDeviceReady = false
                         updateAvailability(GeneratorAvailability.Downloading())
                         Result.success(Unit)
                     }
                     OnDeviceModelStatus.UNAVAILABLE -> {
+                        onDeviceReady = false
                         updateAvailability(
                             if (firebaseConfigured) {
                                 GeneratorAvailability.Ready
@@ -144,6 +154,7 @@ internal class FirebaseHybridModelProvider(
         }
         val extension = onDeviceExtension
         if (extension == null) {
+            onDeviceReady = false
             updateAvailability(
                 if (firebaseConfigured) GeneratorAvailability.Ready else GeneratorAvailability.Unavailable()
             )
@@ -152,14 +163,20 @@ internal class FirebaseHybridModelProvider(
         try {
             when (extension.checkStatus()) {
                 OnDeviceModelStatus.AVAILABLE -> {
+                    onDeviceReady = true
                     warmUpSafely(extension)
                     updateAvailability(GeneratorAvailability.Ready)
                 }
-                OnDeviceModelStatus.DOWNLOADABLE ->
+                OnDeviceModelStatus.DOWNLOADABLE -> {
+                    onDeviceReady = false
                     updateAvailability(GeneratorAvailability.Downloadable())
-                OnDeviceModelStatus.DOWNLOADING ->
+                }
+                OnDeviceModelStatus.DOWNLOADING -> {
+                    onDeviceReady = false
                     updateAvailability(GeneratorAvailability.Downloading())
-                OnDeviceModelStatus.UNAVAILABLE ->
+                }
+                OnDeviceModelStatus.UNAVAILABLE -> {
+                    onDeviceReady = false
                     updateAvailability(
                         if (firebaseConfigured) {
                             GeneratorAvailability.Ready
@@ -167,10 +184,12 @@ internal class FirebaseHybridModelProvider(
                             GeneratorAvailability.Unavailable()
                         }
                     )
+                }
             }
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (error: Exception) {
+            onDeviceReady = false
             updateAvailability(
                 if (firebaseConfigured) {
                     GeneratorAvailability.Ready
@@ -178,6 +197,24 @@ internal class FirebaseHybridModelProvider(
                     GeneratorAvailability.Unavailable(error.message)
                 }
             )
+        }
+    }
+
+    private suspend fun checkOnDeviceReady(): Boolean {
+        onDeviceReady?.let { return it }
+        val extension = onDeviceExtension ?: run {
+            onDeviceReady = false
+            return false
+        }
+        return try {
+            val ready = extension.checkStatus() == OnDeviceModelStatus.AVAILABLE
+            onDeviceReady = ready
+            ready
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            onDeviceReady = false
+            false
         }
     }
 
@@ -201,7 +238,7 @@ internal class FirebaseHybridModelProvider(
         defaultEffort = ThinkingEffort.Off,
         availability = availability,
         supportedRoutes = SUPPORTED_ROUTES,
-        defaultRoute = InferenceRoute.PreferOnDevice,
+        defaultRoute = InferenceRoute.PreferCloud,
     )
 
     companion object {

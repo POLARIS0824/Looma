@@ -4,6 +4,7 @@ import com.example.looma.data.assistant.ApiConnection
 import com.example.looma.data.assistant.ApiProvider
 import com.example.looma.data.assistant.ConnectionStatus
 import com.example.looma.data.assistant.GenerationError
+import com.example.looma.data.assistant.ThinkingEffort
 import com.example.looma.data.assistant.runtime.LlmError
 import com.example.looma.data.assistant.runtime.LlmGenerateRequest
 import com.example.looma.data.assistant.runtime.LlmMessage
@@ -28,6 +29,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -431,5 +434,192 @@ class ApiStreamingTest {
         val failure = results.first() as LlmResult.Failure
         assertEquals(LlmError.FAILED, failure.error.code)
         assertEquals("Upstream server error", failure.error.message)
+    }
+
+    @Test
+    fun geminiThinkingModelOffDisablesThinkingInsteadOfMinimalHiddenThoughts() {
+        val userMessages = listOf(LlmMessage(LlmRole.User, "hi"))
+        for (modelId in listOf("gemini-3-flash", "gemini-4-hydrogen")) {
+            val request = GeminiApiProtocol.buildGenerateRequest(
+                connection = connection(ApiProvider.Gemini),
+                modelId = modelId,
+                messages = userMessages,
+                thinkingEffort = ThinkingEffort.Off,
+            )
+            val generationConfig = JSONObject(request.body!!).getJSONObject("generationConfig")
+            val thinkingConfig = generationConfig.optJSONObject("thinkingConfig")
+            if (thinkingConfig != null) {
+                val budgetDisabled = thinkingConfig.has("thinkingBudget") &&
+                    thinkingConfig.optInt("thinkingBudget", -1) == 0
+                val minimalHiddenThoughts = thinkingConfig.optString("thinkingLevel") == "MINIMAL" &&
+                    !thinkingConfig.optBoolean("includeThoughts", true)
+                assertFalse(
+                    "$modelId with ThinkingEffort.Off must not enable includeThoughts",
+                    thinkingConfig.optBoolean("includeThoughts", false),
+                )
+                assertTrue(
+                    "$modelId with ThinkingEffort.Off should disable thinking (e.g. thinkingBudget == 0) instead of sending thinkingLevel=MINIMAL with hidden thoughts, got $thinkingConfig",
+                    budgetDisabled || !minimalHiddenThoughts,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun geminiNonThinkingModelOffOmitsThinkingConfig() {
+        val userMessages = listOf(LlmMessage(LlmRole.User, "hi"))
+        val requests = listOf(
+            GeminiApiProtocol.buildGenerateRequest(
+                connection = connection(ApiProvider.Gemini),
+                modelId = "gemma-3-27b",
+                messages = userMessages,
+                thinkingEffort = ThinkingEffort.Off,
+            ),
+            GeminiApiProtocol.buildStreamRequest(
+                connection = connection(ApiProvider.Gemini),
+                modelId = "gemma-3-27b",
+                messages = userMessages,
+                thinkingEffort = ThinkingEffort.Off,
+            ),
+        )
+        for (request in requests) {
+            val generationConfig = JSONObject(request.body!!).getJSONObject("generationConfig")
+            assertFalse(
+                "Non-thinking model gemma-3-27b with ThinkingEffort.Off must not include thinkingConfig, got $generationConfig",
+                generationConfig.has("thinkingConfig"),
+            )
+        }
+    }
+
+    @Test
+    fun geminiMalformedFunctionCallStreamSurfacesError() = runBlocking {
+        val sse = "data: {\"candidates\":[{\"finishReason\":\"MALFORMED_FUNCTION_CALL\",\"index\":0}]}\n\n"
+        val client = mockClient {
+            respond(content = sse, status = HttpStatusCode.OK, headers = sseHeaders())
+        }
+
+        val results = client.generateStream(
+            connection = connection(ApiProvider.Gemini),
+            modelId = "gemini-3-flash",
+            messages = listOf(LlmMessage(LlmRole.User, "hi")),
+        ).toList()
+
+        assertTrue(
+            "Expected ApiResult.Failure for MALFORMED_FUNCTION_CALL stream, got $results",
+            results.any { it is ApiResult.Failure },
+        )
+        assertFalse(
+            "Stream must not silently emit done=true on MALFORMED_FUNCTION_CALL, got $results",
+            results.any { it is ApiResult.Success && it.value.done },
+        )
+    }
+
+    @Test
+    fun geminiMalformedFunctionCallGenerateSurfacesError() = runBlocking {
+        val responseJson = "{\"candidates\":[{\"finishReason\":\"MALFORMED_FUNCTION_CALL\",\"index\":0}]}"
+        val client = mockClient {
+            respond(content = responseJson, status = HttpStatusCode.OK, headers = jsonHeaders())
+        }
+
+        val result = client.generate(
+            connection = connection(ApiProvider.Gemini),
+            modelId = "gemini-3-flash",
+            messages = listOf(LlmMessage(LlmRole.User, "hi")),
+        )
+
+        assertTrue(result is ApiResult.Failure)
+        val message = ((result as ApiResult.Failure).error as? GenerationError.Failed)?.message.orEmpty()
+        assertTrue(
+            "Expected generate() to surface MALFORMED_FUNCTION_CALL error instead of '$message'",
+            message.contains("MALFORMED_FUNCTION_CALL", ignoreCase = true) ||
+                message.contains("malformed", ignoreCase = true),
+        )
+    }
+
+    @Test
+    fun openAiThinkingOffExplicitlyDisablesReasoning() {
+        val request = OpenAiCompatibleProtocol.buildGenerateRequest(
+            connection = connection(ApiProvider.OpenAiCompatible),
+            modelId = "gpt-5",
+            messages = listOf(LlmMessage(LlmRole.User, "hi")),
+            thinkingEffort = ThinkingEffort.Off,
+        )
+        val body = JSONObject(request.body!!)
+        val effort = body.optString("reasoning_effort")
+        val reasoningObj = body.optJSONObject("reasoning")
+        val thinkingObj = body.optJSONObject("thinking")
+        val chatTemplateKwargs = body.optJSONObject("chat_template_kwargs")
+        val hasExplicitDisable =
+            effort in setOf("none", "off", "disabled") ||
+                reasoningObj?.let {
+                    it.optString("effort") in setOf("none", "off", "disabled") ||
+                        (it.has("enabled") && !it.optBoolean("enabled", true))
+                } == true ||
+                thinkingObj?.optString("type") == "disabled" ||
+                (body.has("enable_thinking") && !body.optBoolean("enable_thinking", true)) ||
+                chatTemplateKwargs?.let {
+                    it.has("enable_thinking") && !it.optBoolean("enable_thinking", true)
+                } == true
+        assertTrue(
+            "Expected ThinkingEffort.Off to explicitly disable reasoning/thinking in request body, got $body",
+            hasExplicitDisable,
+        )
+    }
+
+    @Test
+    fun openAiReasoningConfiguredDoesNotForceZeroTemperature() {
+        for (effort in listOf(ThinkingEffort.Low, ThinkingEffort.Medium, ThinkingEffort.High)) {
+            val request = OpenAiCompatibleProtocol.buildGenerateRequest(
+                connection = connection(ApiProvider.OpenAiCompatible),
+                modelId = "gpt-5",
+                messages = listOf(LlmMessage(LlmRole.User, "hi")),
+                thinkingEffort = effort,
+            )
+            val body = JSONObject(request.body!!)
+            assertFalse(
+                "Must not unconditionally force temperature=0.0 when reasoning effort $effort is configured, got $body",
+                body.has("temperature") && body.optDouble("temperature", -1.0) == 0.0,
+            )
+        }
+    }
+
+    @Test
+    fun openAiParseGeneratedTextStripsThinkBlocks() {
+        val responseJson = """
+            {
+              "choices": [
+                {
+                  "message": {
+                    "role": "assistant",
+                    "content": "<think>step by step reasoning</think>\n\nFinal answer"
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = OpenAiCompatibleProtocol.parseGeneratedResponse(responseJson)
+
+        assertTrue(parsed is ApiResult.Success)
+        val text = (parsed as ApiResult.Success).value.text
+        assertFalse(
+            "Expected <think> block to be stripped from parseGeneratedResponse output, got: $text",
+            text.contains("<think>") || text.contains("</think>") || text.contains("step by step reasoning"),
+        )
+        assertEquals("Final answer", text.trim())
+    }
+
+    @Test
+    fun anthropicThinkingOffSendsDisabledThinking() {
+        val request = AnthropicProtocol.buildGenerateRequest(
+            connection = connection(ApiProvider.Anthropic),
+            modelId = "claude-sonnet-4-5",
+            messages = listOf(LlmMessage(LlmRole.User, "hi")),
+            thinkingEffort = ThinkingEffort.Off,
+        )
+        val body = JSONObject(request.body!!)
+        val thinking = body.optJSONObject("thinking")
+        assertNotNull("Expected thinking object with type=disabled for ThinkingEffort.Off, got $body", thinking)
+        assertEquals("disabled", thinking!!.optString("type"))
     }
 }

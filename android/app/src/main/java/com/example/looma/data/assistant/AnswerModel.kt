@@ -92,7 +92,7 @@ internal class AnswerModels(
     }
 
     companion object {
-        val LocalModel = AnswerModel("local", ModelSource.Local, ThinkingEffort.entries, ThinkingEffort.Off)
+        val LocalModel = AnswerModel("local", ModelSource.Local, listOf(ThinkingEffort.Off), ThinkingEffort.Off)
     }
 }
 

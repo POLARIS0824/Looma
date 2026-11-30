@@ -10,10 +10,12 @@ import com.example.looma.data.assistant.InferenceOrigin
 import com.example.looma.data.assistant.InferenceRoute
 import com.example.looma.data.assistant.LlmBackendProvider
 import com.example.looma.data.assistant.ModelSource
+import com.example.looma.data.assistant.ThinkingCapabilities
 import com.example.looma.data.assistant.ThinkingEffort
 import com.example.looma.data.assistant.apiModelId
 import com.example.looma.data.assistant.runtime.LlmError
 import com.example.looma.data.assistant.runtime.LlmGenerateRequest
+import com.example.looma.data.assistant.runtime.LlmGenerateResponse
 import com.example.looma.data.assistant.runtime.LlmResult
 import com.example.looma.data.assistant.runtime.LlmRuntimeBackend
 import com.example.looma.data.assistant.runtime.LlmStreamChunk
@@ -41,17 +43,20 @@ internal class ApiRuntimeBackend(
     override val contextBudgetChars: Int = 24_000
     override val maxContextTokens: Int = 32_768
     override val supportsStatefulSession: Boolean = false
+    override val supportsNativeToolCalling: Boolean = true
     private val activeJob = AtomicReference<Job?>(null)
 
-    override suspend fun generate(request: LlmGenerateRequest): LlmResult<String> =
+    override suspend fun generate(request: LlmGenerateRequest): LlmResult<LlmGenerateResponse> =
         when (
             val result = client.generate(
                 connection = connection,
                 modelId = modelId,
                 messages = request.messages,
                 systemInstruction = request.systemInstruction,
+                tools = request.tools,
                 maxOutputTokens = request.maxOutputTokens,
                 responseMimeType = request.responseMimeType,
+                thinkingEffort = request.thinkingEffort,
             )
         ) {
             is ApiResult.Success -> LlmResult.Success(
@@ -71,8 +76,10 @@ internal class ApiRuntimeBackend(
                 modelId = modelId,
                 messages = request.messages,
                 systemInstruction = request.systemInstruction,
+                tools = request.tools,
                 maxOutputTokens = request.maxOutputTokens,
                 responseMimeType = request.responseMimeType,
+                thinkingEffort = request.thinkingEffort,
             ).collect { result ->
                 when (result) {
                     is ApiResult.Success -> emit(LlmResult.Success(result.value, metadata))
@@ -136,8 +143,8 @@ internal class ApiModelProvider(
                     AnswerModel(
                         id = apiModelId(connection.id, apiModel.id),
                         source = ModelSource.Api,
-                        efforts = ThinkingEffort.entries,
-                        defaultEffort = ThinkingEffort.Medium,
+                        efforts = ThinkingCapabilities.effortsForApiModel(connection.provider, apiModel.id),
+                        defaultEffort = ThinkingEffort.Off,
                         availability = availability,
                         supportedRoutes = listOf(InferenceRoute.CloudOnly),
                         defaultRoute = InferenceRoute.CloudOnly,

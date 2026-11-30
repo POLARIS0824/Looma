@@ -1,5 +1,6 @@
 package com.example.looma.data.inference
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -28,6 +29,8 @@ internal class LocalModelSession {
             }
             try {
                 block()
+            } catch (cancel: CancellationException) {
+                throw cancel
             } catch (error: Throwable) {
                 runCatching { closeActive() }.exceptionOrNull()?.let(error::addSuppressed)
                 throw error

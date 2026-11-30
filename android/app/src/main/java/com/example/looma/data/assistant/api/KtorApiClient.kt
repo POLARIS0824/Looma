@@ -2,8 +2,14 @@ package com.example.looma.data.assistant.api
 
 import com.example.looma.data.assistant.ApiConnection
 import com.example.looma.data.assistant.GenerationError
+import com.example.looma.data.assistant.ThinkingEffort
+import com.example.looma.data.assistant.runtime.LlmFinishReason
+import com.example.looma.data.assistant.runtime.LlmGenerateResponse
 import com.example.looma.data.assistant.runtime.LlmMessage
 import com.example.looma.data.assistant.runtime.LlmStreamChunk
+import com.example.looma.data.assistant.runtime.LlmToolCall
+import com.example.looma.data.assistant.runtime.ThinkingStreamParser
+import com.example.looma.data.assistant.tools.ToolSpec
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -52,25 +58,24 @@ internal class KtorApiClient(
         modelId: String,
         messages: List<LlmMessage>,
         systemInstruction: String? = null,
+        tools: List<ToolSpec> = emptyList(),
         maxOutputTokens: Int? = null,
         responseMimeType: String? = null,
-    ): ApiResult<String> {
+        thinkingEffort: ThinkingEffort? = null,
+    ): ApiResult<LlmGenerateResponse> {
         val protocol = connection.provider.protocol()
         val request = protocol.buildGenerateRequest(
             connection = connection,
             modelId = modelId,
             messages = messages,
             systemInstruction = systemInstruction,
+            tools = tools,
             maxOutputTokens = maxOutputTokens,
             responseMimeType = responseMimeType,
+            thinkingEffort = thinkingEffort,
         )
         return execute(connection, request) { body ->
-            val text = protocol.parseGeneratedText(body)
-            if (text != null) {
-                ApiResult.Success(text)
-            } else {
-                ApiResult.Failure(GenerationError.Failed("Empty response"))
-            }
+            protocol.parseGeneratedResponse(body)
         }
     }
 
@@ -79,8 +84,10 @@ internal class KtorApiClient(
         modelId: String,
         messages: List<LlmMessage>,
         systemInstruction: String? = null,
+        tools: List<ToolSpec> = emptyList(),
         maxOutputTokens: Int? = null,
         responseMimeType: String? = null,
+        thinkingEffort: ThinkingEffort? = null,
     ): Flow<ApiResult<LlmStreamChunk>> = flow {
         if (!isValidBaseUrl(connection.baseUrl)) {
             emit(ApiResult.Failure(GenerationError.Failed("Invalid base URL")))
@@ -92,9 +99,15 @@ internal class KtorApiClient(
             modelId = modelId,
             messages = messages,
             systemInstruction = systemInstruction,
+            tools = tools,
             maxOutputTokens = maxOutputTokens,
             responseMimeType = responseMimeType,
+            thinkingEffort = thinkingEffort,
         )
+        val thinkingParser = if (protocol is OpenAiCompatibleProtocol) ThinkingStreamParser() else null
+        val toolCallAccumulators = linkedMapOf<Int, MutableToolCall>()
+        var lastFinishReason: LlmFinishReason? = null
+        var sawToolCalls = false
         try {
             httpClient.preparePost(request.url) {
                 request.headers.forEach { (k, v) -> header(k, v) }
@@ -126,12 +139,29 @@ internal class KtorApiClient(
                     dataLines.clear()
                     return when (val event = protocol.parseStreamEvent(currentEvent, data)) {
                         is ApiStreamEvent.Delta -> {
-                            if (event.text.isNotEmpty() || event.thinking.isNotEmpty()) {
+                            event.finishReason?.let { lastFinishReason = it }
+                            event.toolCallDeltas.forEach { delta ->
+                                val acc = toolCallAccumulators.getOrPut(delta.index) { MutableToolCall() }
+                                delta.id?.takeIf { it.isNotEmpty() }?.let { acc.id = it }
+                                delta.name?.takeIf { it.isNotEmpty() }?.let { acc.name = it }
+                                delta.argumentsDelta?.let { acc.arguments.append(it) }
+                            }
+                            if (event.toolCalls.isNotEmpty()) {
+                                sawToolCalls = true
+                            }
+                            val (visibleText, inlineThinking) = if (thinkingParser != null && event.text.isNotEmpty()) {
+                                thinkingParser.feed(event.text)
+                            } else {
+                                event.text to ""
+                            }
+                            val combinedThinking = event.thinking + inlineThinking
+                            if (visibleText.isNotEmpty() || combinedThinking.isNotEmpty() || event.toolCalls.isNotEmpty()) {
                                 emit(
                                     ApiResult.Success(
                                         LlmStreamChunk(
-                                            text = event.text,
-                                            thinking = event.thinking,
+                                            text = visibleText,
+                                            thinking = combinedThinking,
+                                            toolCalls = event.toolCalls,
                                             done = false,
                                         ),
                                     ),
@@ -139,8 +169,28 @@ internal class KtorApiClient(
                             }
                             false
                         }
-                        ApiStreamEvent.Done -> {
-                            emit(ApiResult.Success(LlmStreamChunk(done = true)))
+                        is ApiStreamEvent.Done -> {
+                            if (thinkingParser != null) {
+                                val (remText, remThinking) = thinkingParser.flush()
+                                if (remText.isNotEmpty() || remThinking.isNotEmpty()) {
+                                    emit(ApiResult.Success(LlmStreamChunk(text = remText, thinking = remThinking, done = false)))
+                                }
+                            }
+                            val accumulatedCalls = buildAccumulatedToolCalls(toolCallAccumulators)
+                            if (accumulatedCalls.isNotEmpty()) sawToolCalls = true
+                            val finalFinishReason = resolveFinishReason(
+                                event.finishReason ?: lastFinishReason,
+                                sawToolCalls,
+                            )
+                            emit(
+                                ApiResult.Success(
+                                    LlmStreamChunk(
+                                        toolCalls = accumulatedCalls,
+                                        finishReason = finalFinishReason,
+                                        done = true,
+                                    ),
+                                ),
+                            )
                             true
                         }
                         is ApiStreamEvent.Error -> {
@@ -201,7 +251,23 @@ internal class KtorApiClient(
                     finished = true
                 }
                 if (!finished) {
-                    emit(ApiResult.Success(LlmStreamChunk(done = true)))
+                    if (thinkingParser != null) {
+                        val (remText, remThinking) = thinkingParser.flush()
+                        if (remText.isNotEmpty() || remThinking.isNotEmpty()) {
+                            emit(ApiResult.Success(LlmStreamChunk(text = remText, thinking = remThinking, done = false)))
+                        }
+                    }
+                    val accumulatedCalls = buildAccumulatedToolCalls(toolCallAccumulators)
+                    if (accumulatedCalls.isNotEmpty()) sawToolCalls = true
+                    emit(
+                        ApiResult.Success(
+                            LlmStreamChunk(
+                                toolCalls = accumulatedCalls,
+                                finishReason = resolveFinishReason(lastFinishReason, sawToolCalls),
+                                done = true,
+                            ),
+                        ),
+                    )
                 }
             }
         } catch (error: CancellationException) {
@@ -288,5 +354,28 @@ internal class KtorApiClient(
         nested?.takeIf { it.isNotEmpty() } ?: top?.takeIf { it.isNotEmpty() }
     } catch (_: JSONException) {
         null
+    }
+
+    private fun buildAccumulatedToolCalls(accumulators: Map<Int, MutableToolCall>): List<LlmToolCall> =
+        accumulators.entries
+            .sortedBy { it.key }
+            .mapNotNull { (_, acc) ->
+                val name = acc.name.trim()
+                if (name.isEmpty()) return@mapNotNull null
+                val args = acc.arguments.toString().trim().ifEmpty { "{}" }
+                LlmToolCall(id = acc.id, name = name, argumentsJson = args)
+            }
+
+    private fun resolveFinishReason(reason: LlmFinishReason?, sawToolCalls: Boolean): LlmFinishReason? =
+        if (sawToolCalls && (reason == null || reason == LlmFinishReason.STOP)) {
+            LlmFinishReason.TOOL_CALLS
+        } else {
+            reason
+        }
+
+    private class MutableToolCall {
+        var id: String = ""
+        var name: String = ""
+        val arguments = StringBuilder()
     }
 }
