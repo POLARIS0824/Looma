@@ -2,8 +2,10 @@ package com.example.looma.data.assistant.firebase
 
 import com.example.looma.data.assistant.GenerationError
 import com.example.looma.data.assistant.GenerationMeta
+import com.example.looma.data.assistant.GeminiThinking
 import com.example.looma.data.assistant.InferenceOrigin
 import com.example.looma.data.assistant.InferenceRoute
+import com.example.looma.data.assistant.ThinkingCapabilities
 import com.example.looma.data.assistant.ThinkingEffort
 import com.example.looma.data.assistant.runtime.LlmFinishReason
 import com.example.looma.data.assistant.runtime.LlmGenerateRequest
@@ -268,18 +270,17 @@ internal class FirebaseHybridGenerator(
                     this.responseMimeType = responseMimeType
                 }
                 if (effort != null) {
+                    val thinking = ThinkingCapabilities.geminiThinking(HybridRoutingPolicy.CLOUD_FALLBACK_MODEL, effort)
                     thinkingConfig = thinkingConfig {
-                        if (effort == ThinkingEffort.Off) {
-                            thinkingBudget = 0
-                            includeThoughts = false
-                        } else {
-                            thinkingLevel = when (effort) {
-                                ThinkingEffort.Low -> ThinkingLevel.LOW
-                                ThinkingEffort.Medium -> ThinkingLevel.MEDIUM
-                                ThinkingEffort.High -> ThinkingLevel.HIGH
-                                ThinkingEffort.Off -> error("unreachable")
+                        when (thinking) {
+                            is GeminiThinking.Level -> {
+                                thinkingLevel = thinking.level.toFirebaseThinkingLevel()
+                                includeThoughts = thinking.includeThoughts
                             }
-                            includeThoughts = true
+                            GeminiThinking.ZeroBudget -> {
+                                thinkingBudget = 0
+                                includeThoughts = false
+                            }
                         }
                     }
                 }
@@ -297,46 +298,67 @@ internal class FirebaseHybridGenerator(
         )
     }
 
-    private fun List<LlmMessage>.toContents(): List<Content> = map { message ->
-        when (message.role) {
-            LlmRole.Model -> content(role = "model") {
-                if (message.content.isNotEmpty() || message.toolCalls.isEmpty()) {
-                    text(message.content)
+    private fun List<LlmMessage>.toContents(): List<Content> {
+        val contents = mutableListOf<Content>()
+        var index = 0
+        while (index < size) {
+            val message = this[index]
+            if (message.role == LlmRole.Tool && !message.toolName.isNullOrBlank()) {
+                val responses = mutableListOf<LlmMessage>()
+                while (index < size && this[index].role == LlmRole.Tool && !this[index].toolName.isNullOrBlank()) {
+                    responses.add(this[index])
+                    index++
                 }
-                for (call in message.toolCalls) {
-                    part(
-                        FunctionCallPart(
-                            name = call.name,
-                            args = parseArgsJson(call.argumentsJson),
-                            id = call.id.takeIf { it.isNotEmpty() },
-                        )
-                    )
-                }
-            }
-            LlmRole.Tool -> content(role = "function") {
-                val toolName = message.toolName
-                if (!toolName.isNullOrBlank()) {
-                    val responseObj = buildJsonObject {
-                        if (message.isToolError) {
-                            put("error", JsonPrimitive(message.content))
-                        } else {
-                            put("result", JsonPrimitive(message.content))
+                contents.add(
+                    content(role = "function") {
+                        for (response in responses) {
+                            val responseObj = buildJsonObject {
+                                if (response.isToolError) {
+                                    put("error", JsonPrimitive(response.content))
+                                } else {
+                                    put("result", JsonPrimitive(response.content))
+                                }
+                            }
+                            part(
+                                FunctionResponsePart(
+                                    name = response.toolName.orEmpty(),
+                                    response = responseObj,
+                                    id = response.toolCallId?.takeIf { it.isNotEmpty() },
+                                )
+                            )
                         }
                     }
-                    part(
-                        FunctionResponsePart(
-                            name = toolName,
-                            response = responseObj,
-                            id = message.toolCallId?.takeIf { it.isNotEmpty() },
-                        )
+                )
+                continue
+            }
+            contents.add(message.toContent())
+            index++
+        }
+        return contents
+    }
+
+    private fun LlmMessage.toContent(): Content = when (role) {
+        LlmRole.Model -> content(role = "model") {
+            if (content.isNotEmpty() || toolCalls.isEmpty()) {
+                text(content)
+            }
+            for (call in toolCalls) {
+                part(
+                    FunctionCallPart.createWithThinking(
+                        call.name,
+                        parseArgsJson(call.argumentsJson),
+                        call.id.takeIf { it.isNotEmpty() },
+                        false,
+                        call.thoughtSignature,
                     )
-                } else {
-                    text(message.content)
-                }
+                )
             }
-            LlmRole.System, LlmRole.User -> content(role = "user") {
-                text(message.content)
-            }
+        }
+        LlmRole.Tool -> content(role = "function") {
+            text(content)
+        }
+        LlmRole.System, LlmRole.User -> content(role = "user") {
+            text(content)
         }
     }
 
@@ -444,7 +466,14 @@ internal class FirebaseHybridGenerator(
             id = call.id.orEmpty(),
             name = call.name,
             argumentsJson = JsonObject(call.args).toString(),
+            thoughtSignature = call.thoughtSignature,
         )
+    }
+
+    private fun String.toFirebaseThinkingLevel(): ThinkingLevel = when (this) {
+        "LOW" -> ThinkingLevel.LOW
+        "MEDIUM" -> ThinkingLevel.MEDIUM
+        else -> ThinkingLevel.HIGH
     }
 
     private fun FinishReason.toLlmFinishReason(hasToolCalls: Boolean): LlmFinishReason = when {

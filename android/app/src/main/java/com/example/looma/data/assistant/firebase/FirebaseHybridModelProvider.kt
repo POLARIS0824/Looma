@@ -35,6 +35,8 @@ internal class FirebaseHybridModelProvider(
     private val generators = ConcurrentHashMap<InferenceRoute, FirebaseHybridGenerator>()
     @Volatile
     private var onDeviceReady: Boolean? = null
+    @Volatile
+    private var warmedUp = false
     private val onDeviceExtension: OnDeviceExtension? by lazy {
         if (!firebaseConfigured) {
             null
@@ -219,8 +221,10 @@ internal class FirebaseHybridModelProvider(
     }
 
     private suspend fun warmUpSafely(extension: OnDeviceExtension) {
+        if (warmedUp) return
         try {
             extension.warmUp()
+            warmedUp = true
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (_: Exception) {
