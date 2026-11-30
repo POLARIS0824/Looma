@@ -1,26 +1,58 @@
 package com.example.looma.data.assistant.runtime
 
+import com.example.looma.data.assistant.ThinkingEffort
+import com.example.looma.data.assistant.tools.ToolSpec
 import kotlinx.coroutines.flow.Flow
 
 internal enum class LlmRole { System, User, Model, Tool }
 
+internal enum class LlmFinishReason {
+    STOP,
+    TOOL_CALLS,
+    MAX_TOKENS,
+    SAFETY,
+    MALFORMED_FUNCTION_CALL,
+    OTHER,
+}
+
+internal data class LlmToolCall(
+    val id: String = "",
+    val name: String,
+    val argumentsJson: String = "{}",
+)
+
 internal data class LlmMessage(
     val role: LlmRole,
     val content: String,
+    val toolCalls: List<LlmToolCall> = emptyList(),
+    val toolCallId: String? = null,
+    val toolName: String? = null,
+    val isToolError: Boolean = false,
 )
 
 internal data class LlmGenerateRequest(
     val modelId: String,
     val messages: List<LlmMessage>,
     val systemInstruction: String? = null,
+    val tools: List<ToolSpec> = emptyList(),
     val maxOutputTokens: Int? = null,
     val responseMimeType: String? = null,
+    val thinkingEffort: ThinkingEffort? = null,
     val ephemeral: Boolean = false,
+)
+
+internal data class LlmGenerateResponse(
+    val text: String = "",
+    val thinking: String = "",
+    val toolCalls: List<LlmToolCall> = emptyList(),
+    val finishReason: LlmFinishReason? = null,
 )
 
 internal data class LlmStreamChunk(
     val text: String = "",
     val thinking: String = "",
+    val toolCalls: List<LlmToolCall> = emptyList(),
+    val finishReason: LlmFinishReason? = null,
     val done: Boolean = false,
 )
 
@@ -53,8 +85,9 @@ internal interface LlmRuntimeBackend {
     val contextBudgetChars: Int
     val maxContextTokens: Int
     val supportsStatefulSession: Boolean get() = false
+    val supportsNativeToolCalling: Boolean get() = false
 
-    suspend fun generate(request: LlmGenerateRequest): LlmResult<String>
+    suspend fun generate(request: LlmGenerateRequest): LlmResult<LlmGenerateResponse>
     fun generateStream(request: LlmGenerateRequest): Flow<LlmResult<LlmStreamChunk>>
     suspend fun resetSession() {}
     suspend fun stop() {}

@@ -1,7 +1,9 @@
 package com.example.looma.data.assistant.sessions
 
+import com.example.looma.data.assistant.ThinkingEffort
 import com.example.looma.data.assistant.runtime.LlmError
 import com.example.looma.data.assistant.runtime.LlmGenerateRequest
+import com.example.looma.data.assistant.runtime.LlmGenerateResponse
 import com.example.looma.data.assistant.runtime.LlmMessage
 import com.example.looma.data.assistant.runtime.LlmResult
 import com.example.looma.data.assistant.runtime.LlmRole
@@ -19,8 +21,8 @@ class ContextCompactorTest {
 
     private class FakeBackend(
         override val maxContextTokens: Int,
-        private val onGenerate: suspend (LlmGenerateRequest) -> LlmResult<String> = {
-            LlmResult.Success("Compact summary")
+        private val onGenerate: suspend (LlmGenerateRequest) -> LlmResult<LlmGenerateResponse> = {
+            LlmResult.Success(LlmGenerateResponse(text = "Compact summary"))
         },
     ) : LlmRuntimeBackend {
         override val modelId: String = "fake-model"
@@ -28,7 +30,7 @@ class ContextCompactorTest {
         val generateRequests = mutableListOf<LlmGenerateRequest>()
         var resetCalls = 0
 
-        override suspend fun generate(request: LlmGenerateRequest): LlmResult<String> {
+        override suspend fun generate(request: LlmGenerateRequest): LlmResult<LlmGenerateResponse> {
             generateRequests.add(request)
             return onGenerate(request)
         }
@@ -88,7 +90,7 @@ class ContextCompactorTest {
         runBlocking {
             val backend = FakeBackend(
                 maxContextTokens = 100,
-                onGenerate = { LlmResult.Success("Key facts preserved") },
+                onGenerate = { LlmResult.Success(LlmGenerateResponse(text = "Key facts preserved")) },
             )
             val manager = DefaultLlmSessionManager()
             manager.ensureSession(backend)
@@ -147,7 +149,7 @@ class ContextCompactorTest {
         runBlocking {
             val backend = FakeBackend(
                 maxContextTokens = 100,
-                onGenerate = { LlmResult.Success("   \n  ") },
+                onGenerate = { LlmResult.Success(LlmGenerateResponse(text = "   \n  ")) },
             )
             val manager = DefaultLlmSessionManager()
             manager.ensureSession(backend)
@@ -211,5 +213,85 @@ class ContextCompactorTest {
             assertEquals(LlmRole.User, manager.messages.first().role)
             assertEquals(listOf(m3, m4, m5), manager.messages)
             assertEquals(resetsBefore + 1, backend.resetCalls)
+        }
+
+    @Test
+    fun `TruncationContextCompactor compacts when single user turn has multiple tool calls exceeding threshold`() =
+        runBlocking {
+            val backend = FakeBackend(maxContextTokens = 100)
+            val manager = DefaultLlmSessionManager()
+            manager.ensureSession(backend)
+            val original = listOf(
+                LlmMessage(LlmRole.User, "Find notes about architecture"),
+                LlmMessage(LlmRole.Model, """{"tool":"search_vault","arguments":{"query":"arch"}}"""),
+                LlmMessage(LlmRole.User, "Tool 'search_vault' result:\n" + "a".repeat(120)),
+                LlmMessage(LlmRole.Model, """{"tool":"read_note","arguments":{"path":"arch1.md"}}"""),
+                LlmMessage(LlmRole.User, "Tool 'read_note' result:\n" + "b".repeat(120)),
+                LlmMessage(LlmRole.Model, """{"tool":"read_note","arguments":{"path":"arch2.md"}}"""),
+                LlmMessage(LlmRole.User, "Tool 'read_note' result:\n" + "c".repeat(120)),
+            )
+            manager.replaceHistory(original)
+
+            val result = TruncationContextCompactor(
+                thresholdRatio = 0.90f,
+                targetRatio = 0.50f,
+            ).compactIfNeeded(manager, backend)
+
+            assertTrue(result.compacted)
+            assertEquals(CompactionStrategy.Truncation, result.strategy)
+            assertTrue(result.tokensAfter < result.tokensBefore)
+            assertTrue(manager.messages.size < original.size)
+            assertTrue(manager.messages.isNotEmpty())
+        }
+
+    @Test
+    fun `TruncationContextCompactor accounts for CJK tokens without underestimating by 4x`() =
+        runBlocking {
+            val backend = FakeBackend(maxContextTokens = 100)
+            val manager = DefaultLlmSessionManager()
+            manager.ensureSession(backend)
+            val m1 = LlmMessage(LlmRole.User, "甲".repeat(30))
+            val m2 = LlmMessage(LlmRole.Model, "乙".repeat(30))
+            val m3 = LlmMessage(LlmRole.User, "丙".repeat(30))
+            val m4 = LlmMessage(LlmRole.Model, "丁".repeat(30))
+            val m5 = LlmMessage(LlmRole.User, "戊".repeat(15))
+            val m6 = LlmMessage(LlmRole.Model, "己".repeat(15))
+            manager.replaceHistory(listOf(m1, m2, m3, m4, m5, m6))
+
+            val result = TruncationContextCompactor(
+                thresholdRatio = 0.75f,
+                targetRatio = 0.50f,
+            ).compactIfNeeded(manager, backend)
+
+            assertTrue(result.compacted)
+            assertTrue(
+                "Expected tokensAfter (${result.tokensAfter}) to fit target budget 50",
+                result.tokensAfter <= 50,
+            )
+            assertEquals(listOf(m5, m6), manager.messages)
+        }
+
+    @Test
+    fun `SummarizationContextCompactor passes ThinkingEffort Off during summarization`() =
+        runBlocking {
+            val backend = FakeBackend(
+                maxContextTokens = 100,
+                onGenerate = { LlmResult.Success(LlmGenerateResponse(text = "Compact summary")) },
+            )
+            val manager = DefaultLlmSessionManager()
+            manager.ensureSession(backend)
+            manager.replaceHistory(
+                listOf(
+                    messageOfTokens(LlmRole.User, 30),
+                    messageOfTokens(LlmRole.Model, 30),
+                    messageOfTokens(LlmRole.User, 30),
+                ),
+            )
+
+            val result = SummarizationContextCompactor(thresholdRatio = 0.75f)
+                .compactIfNeeded(manager, backend)
+
+            assertTrue(result.compacted)
+            assertEquals(ThinkingEffort.Off, backend.generateRequests.single().thinkingEffort)
         }
 }

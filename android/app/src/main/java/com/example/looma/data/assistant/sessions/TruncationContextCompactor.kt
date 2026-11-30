@@ -21,25 +21,41 @@ internal class TruncationContextCompactor(
             return CompactionResult(compacted = false, tokensBefore = estimatedTokens, tokensAfter = estimatedTokens)
         }
 
-        val systemTokens = (sessionManager.systemInstruction?.length ?: 0) / DefaultLlmSessionManager.CHARS_PER_TOKEN
+        val systemTokens = DefaultLlmSessionManager.estimateTextTokens(sessionManager.systemInstruction)
         val budgetTokens = ((maxTokens * targetRatio).toInt() - systemTokens).coerceAtLeast(1)
 
         var usedTokens = 0
         var startIndex = messages.size
         for (i in messages.indices.reversed()) {
-            val msgTokens = (messages[i].content.length + 16) / DefaultLlmSessionManager.CHARS_PER_TOKEN
+            val msgTokens = DefaultLlmSessionManager.estimateMessageTokens(messages[i])
             if (startIndex < messages.size && usedTokens + msgTokens > budgetTokens) break
             usedTokens += msgTokens
             startIndex = i
         }
-        while (startIndex < messages.size && (messages[startIndex].role != LlmRole.User || isToolResultMessage(messages[startIndex]))) {
-            startIndex++
+        while (startIndex > 0 && isToolResultMessage(messages[startIndex])) {
+            startIndex--
         }
         if (startIndex <= 0 || startIndex >= messages.size) {
             return CompactionResult(compacted = false, tokensBefore = estimatedTokens, tokensAfter = estimatedTokens)
         }
 
-        val kept = messages.subList(startIndex, messages.size).toList()
+        val kept = if (messages[startIndex].role == LlmRole.User && !isToolResultMessage(messages[startIndex])) {
+            messages.subList(startIndex, messages.size).toList()
+        } else {
+            val anchorIdx = (startIndex - 1 downTo 0).firstOrNull {
+                messages[it].role == LlmRole.User && !isToolResultMessage(messages[it])
+            }
+            if (anchorIdx == null) {
+                messages.subList(startIndex, messages.size).toList()
+            } else if (startIndex <= anchorIdx + 1) {
+                if (anchorIdx == 0) {
+                    return CompactionResult(compacted = false, tokensBefore = estimatedTokens, tokensAfter = estimatedTokens)
+                }
+                messages.subList(anchorIdx, messages.size).toList()
+            } else {
+                listOf(messages[anchorIdx]) + messages.subList(startIndex, messages.size)
+            }
+        }
         sessionManager.replaceHistory(kept)
         val tokensAfter = DefaultLlmSessionManager.estimateTokenCount(sessionManager.systemInstruction, kept)
         return CompactionResult(
@@ -51,7 +67,8 @@ internal class TruncationContextCompactor(
     }
 
     private fun isToolResultMessage(message: LlmMessage): Boolean =
-        message.role == LlmRole.User && TOOL_RESULT_PREFIX.containsMatchIn(message.content)
+        message.role == LlmRole.Tool ||
+            (message.role == LlmRole.User && TOOL_RESULT_PREFIX.containsMatchIn(message.content))
 
     private companion object {
         val TOOL_RESULT_PREFIX = Regex("^Tool '[^']+' (?:result|error):\\n")

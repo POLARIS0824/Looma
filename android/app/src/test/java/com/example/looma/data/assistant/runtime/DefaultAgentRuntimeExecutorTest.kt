@@ -4,6 +4,7 @@ import com.example.looma.data.assistant.tools.AgentTool
 import com.example.looma.data.assistant.tools.DefaultToolsProvider
 import com.example.looma.data.assistant.tools.ToolResult
 import com.example.looma.data.assistant.tools.ToolSpec
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -12,6 +13,7 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -25,8 +27,9 @@ class DefaultAgentRuntimeExecutorTest {
         override val sessionKey: String = "fake:fake-model",
         override val contextBudgetChars: Int = 16_000,
         override val maxContextTokens: Int = 4_000,
-        private val onGenerate: suspend (LlmGenerateRequest) -> LlmResult<String> = {
-            LlmResult.Success("default")
+        override val supportsNativeToolCalling: Boolean = false,
+        private val onGenerate: suspend (LlmGenerateRequest) -> LlmResult<LlmGenerateResponse> = {
+            LlmResult.Success(LlmGenerateResponse(text = "default"))
         },
         private val onStream: (LlmGenerateRequest) -> Flow<LlmResult<LlmStreamChunk>> = {
             flow { emit(LlmResult.Success(LlmStreamChunk(text = "default", done = true))) }
@@ -37,7 +40,7 @@ class DefaultAgentRuntimeExecutorTest {
         var resetCalls = 0
         var stopCalls = 0
 
-        override suspend fun generate(request: LlmGenerateRequest): LlmResult<String> {
+        override suspend fun generate(request: LlmGenerateRequest): LlmResult<LlmGenerateResponse> {
             generateRequests.add(request)
             return onGenerate(request)
         }
@@ -76,7 +79,7 @@ class DefaultAgentRuntimeExecutorTest {
         val backend = FakeBackend(
             onGenerate = {
                 LlmResult.Success(
-                    value = "Hello from model",
+                    value = LlmGenerateResponse(text = "Hello from model"),
                     metadata = LlmMetadata(mapOf("tokens" to "12")),
                 )
             },
@@ -137,9 +140,9 @@ class DefaultAgentRuntimeExecutorTest {
             onGenerate = {
                 callCount++
                 if (callCount == 1) {
-                    LlmResult.Success("""{"tool":"echo_tool","arguments":{"q":"ping"}}""")
+                    LlmResult.Success(LlmGenerateResponse(text = """{"tool":"echo_tool","arguments":{"q":"ping"}}"""))
                 } else {
-                    LlmResult.Success("Final answer after tool")
+                    LlmResult.Success(LlmGenerateResponse(text = "Final answer after tool"))
                 }
             },
         )
@@ -229,7 +232,7 @@ class DefaultAgentRuntimeExecutorTest {
     fun `execute returns Failure when model keeps returning tool calls for all maxSteps`() = runBlocking {
         val backend = FakeBackend(
             onGenerate = {
-                LlmResult.Success("""{"tool":"echo_tool","arguments":{"q":"again"}}""")
+                LlmResult.Success(LlmGenerateResponse(text = """{"tool":"echo_tool","arguments":{"q":"again"}}"""))
             },
         )
         val tools = DefaultToolsProvider(listOf(echoTool()))
@@ -422,5 +425,163 @@ class DefaultAgentRuntimeExecutorTest {
         )
         val terminated = events.filterIsInstance<AgentEvent.LoopTerminated>().single()
         assertEquals("""{"name": "demo-app", "version": "1.0"}""", terminated.response.text)
+    }
+
+    @Test
+    fun `executeStream streams markdown code block starting with backtick incrementally when tools are present`() =
+        runBlocking {
+            val tokenObservedWhileStreaming = CompletableDeferred<Unit>()
+            val finalChunkStarted = AtomicBoolean(false)
+            val backend = FakeBackend(
+                onStream = {
+                    flow {
+                        emit(LlmResult.Success(LlmStreamChunk(text = "```kotlin\n")))
+                        emit(LlmResult.Success(LlmStreamChunk(text = "val x = 1\n")))
+                        emit(LlmResult.Success(LlmStreamChunk(text = "println(x)\n")))
+                        withTimeoutOrNull(200) { tokenObservedWhileStreaming.await() }
+                        finalChunkStarted.set(true)
+                        emit(LlmResult.Success(LlmStreamChunk(text = "```", done = true)))
+                    }
+                },
+            )
+            val tools = DefaultToolsProvider(listOf(echoTool()))
+            val executor = DefaultAgentRuntimeExecutor(contextCompactor = null)
+            val events = mutableListOf<AgentEvent>()
+            var observedBeforeFinalChunk = false
+
+            executor.executeStream(
+                backend = backend,
+                request = AgentRequest(question = "Show kotlin example", maxSteps = 4),
+                tools = tools,
+            ).collect { event ->
+                events.add(event)
+                if (event is AgentEvent.StreamToken && event.token.isNotEmpty() && !finalChunkStarted.get()) {
+                    observedBeforeFinalChunk = true
+                    tokenObservedWhileStreaming.complete(Unit)
+                }
+            }
+
+            val streamTokens = events.filterIsInstance<AgentEvent.StreamToken>().filter { it.token.isNotEmpty() }
+            assertTrue(
+                "Expected markdown code block tokens to stream incrementally before end of generation, got $streamTokens",
+                observedBeforeFinalChunk,
+            )
+            assertTrue(
+                "Expected multiple incremental StreamToken events, got $streamTokens",
+                streamTokens.size >= 2,
+            )
+            val terminated = events.filterIsInstance<AgentEvent.LoopTerminated>().single()
+            assertEquals("```kotlin\nval x = 1\nprintln(x)\n```", terminated.response.text)
+        }
+
+    @Test
+    fun `executeStream does not emit raw tool JSON via StreamToken when maxSteps is reached`() =
+        runBlocking {
+            val backend = FakeBackend(
+                onStream = {
+                    flow {
+                        emit(LlmResult.Success(LlmStreamChunk(text = """{"tool":"echo_tool",""")))
+                        emit(LlmResult.Success(LlmStreamChunk(text = """"arguments":{"q":"again"}}""", done = true)))
+                    }
+                },
+            )
+            val tools = DefaultToolsProvider(listOf(echoTool()))
+            val executor = DefaultAgentRuntimeExecutor(contextCompactor = null)
+
+            val events = executor.executeStream(
+                backend = backend,
+                request = AgentRequest(question = "Loop forever", maxSteps = 2),
+                tools = tools,
+            ).toList()
+
+            assertTrue(
+                "Expected AgentEvent.Error when maxSteps=2 is exhausted, got $events",
+                events.any { it is AgentEvent.Error },
+            )
+            val leakedText = events.filterIsInstance<AgentEvent.StreamToken>().joinToString("") { it.token }
+            assertEquals("", leakedText)
+        }
+
+    @Test
+    fun `execute passes tool result with LlmRole Tool instead of LlmRole User`() = runBlocking {
+        var callCount = 0
+        val backend = FakeBackend(
+            supportsNativeToolCalling = true,
+            onGenerate = {
+                callCount++
+                if (callCount == 1) {
+                    LlmResult.Success(
+                        LlmGenerateResponse(
+                            toolCalls = listOf(
+                                LlmToolCall(id = "call-1", name = "echo_tool", argumentsJson = """{"q":"ping"}"""),
+                            ),
+                            finishReason = LlmFinishReason.TOOL_CALLS,
+                        ),
+                    )
+                } else {
+                    LlmResult.Success(LlmGenerateResponse(text = "Done"))
+                }
+            },
+        )
+        val tools = DefaultToolsProvider(listOf(echoTool { ToolResult("pong") }))
+        val executor = DefaultAgentRuntimeExecutor(contextCompactor = null)
+
+        val result = executor.execute(
+            backend = backend,
+            request = AgentRequest(question = "Run tool", maxSteps = 4),
+            tools = tools,
+        )
+
+        assertTrue(result is LlmResult.Success)
+        assertEquals(2, backend.generateRequests.size)
+        val toolMessage = backend.generateRequests[1].messages.last()
+        assertEquals(LlmRole.Tool, toolMessage.role)
+        assertEquals("call-1", toolMessage.toolCallId)
+        assertEquals("echo_tool", toolMessage.toolName)
+        assertTrue(toolMessage.content.contains("pong"))
+    }
+
+    @Test
+    fun `executeStream passes tool result with LlmRole Tool instead of LlmRole User`() = runBlocking {
+        var callCount = 0
+        val backend = FakeBackend(
+            supportsNativeToolCalling = true,
+            onStream = {
+                callCount++
+                if (callCount == 1) {
+                    flow {
+                        emit(
+                            LlmResult.Success(
+                                LlmStreamChunk(
+                                    toolCalls = listOf(
+                                        LlmToolCall(id = "call-1", name = "echo_tool", argumentsJson = """{"q":"ping"}"""),
+                                    ),
+                                    finishReason = LlmFinishReason.TOOL_CALLS,
+                                    done = true,
+                                ),
+                            ),
+                        )
+                    }
+                } else {
+                    flow {
+                        emit(LlmResult.Success(LlmStreamChunk(text = "Done", done = true)))
+                    }
+                }
+            },
+        )
+        val tools = DefaultToolsProvider(listOf(echoTool { ToolResult("pong") }))
+        val executor = DefaultAgentRuntimeExecutor(contextCompactor = null)
+
+        val events = executor.executeStream(
+            backend = backend,
+            request = AgentRequest(question = "Run tool", maxSteps = 4),
+            tools = tools,
+        ).toList()
+
+        assertTrue(events.any { it is AgentEvent.LoopTerminated })
+        assertEquals(2, backend.streamRequests.size)
+        val toolMessage = backend.streamRequests[1].messages.last()
+        assertEquals(LlmRole.Tool, toolMessage.role)
+        assertTrue(toolMessage.content.contains("pong"))
     }
 }

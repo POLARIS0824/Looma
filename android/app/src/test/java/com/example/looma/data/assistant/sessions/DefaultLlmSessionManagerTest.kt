@@ -2,6 +2,7 @@ package com.example.looma.data.assistant.sessions
 
 import com.example.looma.data.assistant.runtime.LlmError
 import com.example.looma.data.assistant.runtime.LlmGenerateRequest
+import com.example.looma.data.assistant.runtime.LlmGenerateResponse
 import com.example.looma.data.assistant.runtime.LlmMessage
 import com.example.looma.data.assistant.runtime.LlmResult
 import com.example.looma.data.assistant.runtime.LlmRole
@@ -22,8 +23,8 @@ class DefaultLlmSessionManagerTest {
         override val sessionKey: String,
         override val contextBudgetChars: Int = 16_000,
         override val maxContextTokens: Int = 4_000,
-        private val onGenerate: suspend (LlmGenerateRequest) -> LlmResult<String> = {
-            LlmResult.Success("response")
+        private val onGenerate: suspend (LlmGenerateRequest) -> LlmResult<LlmGenerateResponse> = {
+            LlmResult.Success(LlmGenerateResponse(text = "response"))
         },
         private val onStream: (LlmGenerateRequest) -> Flow<LlmResult<LlmStreamChunk>> = {
             flow { emit(LlmResult.Success(LlmStreamChunk(text = "streamed", done = true))) }
@@ -33,7 +34,7 @@ class DefaultLlmSessionManagerTest {
         val streamRequests = mutableListOf<LlmGenerateRequest>()
         var resetCalls = 0
 
-        override suspend fun generate(request: LlmGenerateRequest): LlmResult<String> {
+        override suspend fun generate(request: LlmGenerateRequest): LlmResult<LlmGenerateResponse> {
             generateRequests.add(request)
             return onGenerate(request)
         }
@@ -85,7 +86,7 @@ class DefaultLlmSessionManagerTest {
                     if (shouldFail) {
                         LlmResult.Failure(LlmError(LlmError.FAILED, "boom"))
                     } else {
-                        LlmResult.Success("reply:${req.messages.last().content}")
+                        LlmResult.Success(LlmGenerateResponse(text = "reply:${req.messages.last().content}"))
                     }
                 },
             )
@@ -174,7 +175,7 @@ class DefaultLlmSessionManagerTest {
     }
 
     @Test
-    fun `ensureSession clears history when systemInstruction changes`() = runBlocking {
+    fun `ensureSession preserves history when systemInstruction changes`() = runBlocking {
         val backend = FakeBackend(modelId = "m1", sessionKey = "m1")
         val manager = DefaultLlmSessionManager()
         manager.ensureSession(backend, "vault-A")
@@ -183,7 +184,8 @@ class DefaultLlmSessionManagerTest {
 
         manager.ensureSession(backend, "vault-B")
 
-        assertTrue("Expected history to be cleared on systemInstruction change", manager.messages.isEmpty())
+        assertEquals(2, manager.messages.size)
+        assertEquals("vault-B", manager.systemInstruction)
     }
 
     @Test

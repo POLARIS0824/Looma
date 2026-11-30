@@ -369,7 +369,8 @@ class AgentSkillsTest {
             override val modelId: String = model.id
             override val contextBudgetChars: Int = 8000
             override val maxContextTokens: Int = 4096
-            override suspend fun generate(request: LlmGenerateRequest): LlmResult<String> = LlmResult.Success("")
+            override suspend fun generate(request: LlmGenerateRequest): LlmResult<com.example.looma.data.assistant.runtime.LlmGenerateResponse> =
+                LlmResult.Success(com.example.looma.data.assistant.runtime.LlmGenerateResponse())
             override fun generateStream(request: LlmGenerateRequest): Flow<LlmResult<LlmStreamChunk>> =
                 flowOf(LlmResult.Success(LlmStreamChunk(done = true)))
         }
@@ -444,6 +445,7 @@ class AgentSkillsTest {
             override var backend: LlmRuntimeBackend? = null
             override var systemInstruction: String? = null
             override val messages: List<LlmMessage> = emptyList()
+            override val supportsNativeToolCalling: Boolean = false
             override suspend fun createSession(backend: LlmRuntimeBackend, systemInstruction: String?) = Unit
             override suspend fun ensureSession(backend: LlmRuntimeBackend, systemInstruction: String?) = Unit
             override suspend fun resetSession() = Unit
@@ -457,12 +459,31 @@ class AgentSkillsTest {
                 ephemeral: Boolean,
                 responseMimeType: String?,
                 maxOutputTokens: Int?,
+                thinkingEffort: ThinkingEffort?,
             ): LlmResult<String> = LlmResult.Success("")
             override fun generateStream(
                 prompt: String,
                 ephemeral: Boolean,
                 responseMimeType: String?,
                 maxOutputTokens: Int?,
+                thinkingEffort: ThinkingEffort?,
+            ): Flow<LlmResult<LlmStreamChunk>> = flowOf(LlmResult.Success(LlmStreamChunk(done = true)))
+            override suspend fun generateTurnResponse(
+                inputMessages: List<LlmMessage>,
+                tools: List<com.example.looma.data.assistant.tools.ToolSpec>,
+                ephemeral: Boolean,
+                responseMimeType: String?,
+                maxOutputTokens: Int?,
+                thinkingEffort: ThinkingEffort?,
+            ): LlmResult<com.example.looma.data.assistant.runtime.LlmGenerateResponse> =
+                LlmResult.Success(com.example.looma.data.assistant.runtime.LlmGenerateResponse())
+            override fun generateTurnStream(
+                inputMessages: List<LlmMessage>,
+                tools: List<com.example.looma.data.assistant.tools.ToolSpec>,
+                ephemeral: Boolean,
+                responseMimeType: String?,
+                maxOutputTokens: Int?,
+                thinkingEffort: ThinkingEffort?,
             ): Flow<LlmResult<LlmStreamChunk>> = flowOf(LlmResult.Success(LlmStreamChunk(done = true)))
             override suspend fun stopResponse() = Unit
         }
