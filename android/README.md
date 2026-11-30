@@ -26,7 +26,9 @@ APK 位于 `app/build/outputs/apk/debug/app-debug.apk`。
 ./gradlew installDebug
 ```
 
-`release` 和 `devRelease` 目前也用 debug 密钥签名。在 `local.properties` 或环境变量中设置 `LOOMA_STORE_FILE`、`LOOMA_STORE_PASSWORD`、`LOOMA_KEY_ALIAS` 和 `LOOMA_KEY_PASSWORD` 后，`release` 改用该密钥签名。
+## 签名与发布
+
+`release` 用 `LOOMA_STORE_FILE`、`LOOMA_STORE_PASSWORD`、`LOOMA_KEY_ALIAS` 和 `LOOMA_KEY_PASSWORD` 指定的正式密钥签名（v2 + v3）。这四项从 `local.properties` 或环境变量读取。没有配置时，`release` 退回 debug 密钥。设置 `LOOMA_REQUIRE_SIGNING=true` 后，缺少正式密钥会直接构建失败。`devRelease` 始终用 debug 密钥。
 
 构建 release APK：
 
@@ -34,7 +36,25 @@ APK 位于 `app/build/outputs/apk/debug/app-debug.apk`。
 ./gradlew :app:assembleRelease
 ```
 
-APK 位于 `app/build/outputs/apk/release/app-release.apk`，开启 R8 和资源压缩，只包含 `arm64-v8a` 原生库。`devRelease` 不开启 R8，包含全部 ABI，可以装在 x86 模拟器上。
+APK 位于 `app/build/outputs/apk/release/app-release.apk`，开启 R8 和资源压缩，只包含 `arm64-v8a` 原生库，不嵌入依赖信息块。`devRelease` 不开启 R8，包含全部 ABI，可以装在 x86 模拟器上。
+
+发布新版本：
+
+1. 修改 `app/build.gradle.kts` 的 `versionName`，并把 `versionCode` 加 1。
+2. 在仓库根目录的 `CHANGELOG.md` 添加该版本的条目，并在 `fastlane/metadata/android/<语言>/changelogs/<versionCode>.txt` 写简短更新说明。
+3. 提交后打 tag `v<versionName>` 并推送。`.github/workflows/android-release.yml` 会检查 tag 与 `versionName` 一致，运行单测，构建签名 APK，然后创建 GitHub Release，附带 APK、`SHA256SUMS.txt`、R8 mapping 和 CHANGELOG 中该版本的内容。
+
+发布 workflow 需要以下仓库 secret：
+
+| Secret | 内容 |
+|---|---|
+| `LOOMA_KEYSTORE_BASE64` | keystore 文件的 base64 |
+| `LOOMA_STORE_PASSWORD` | keystore 密码 |
+| `LOOMA_KEY_ALIAS` | 密钥别名 |
+| `LOOMA_KEY_PASSWORD` | 密钥密码 |
+| `GOOGLE_SERVICES_JSON_BASE64` | 可选。`google-services.json` 的 base64。缺少时 Firebase 模型不可用 |
+
+正式密钥丢失后，已安装的用户无法再升级。keystore 和密码要离线备份。
 
 ## 测试与检查
 

@@ -1,0 +1,4 @@
+- The Ask agent can take up to 32 tool steps and always ends with an answer.
+- Tools return more text, read long notes in parts, and create notes in folders.
+- Anthropic connections can write answers up to 8192 tokens.
+- The APK is now 30 MB and targets 64-bit ARM phones.
