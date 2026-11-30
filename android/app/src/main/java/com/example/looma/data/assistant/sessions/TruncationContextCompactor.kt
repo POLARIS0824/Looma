@@ -11,13 +11,14 @@ internal class TruncationContextCompactor(
     override suspend fun compactIfNeeded(
         sessionManager: LlmSessionManager,
         backend: LlmRuntimeBackend,
+        force: Boolean,
     ): CompactionResult {
         val messages = sessionManager.messages
         if (messages.size <= 2) return CompactionResult(compacted = false)
         val maxTokens = DefaultLlmSessionManager.effectiveMaxTokens(backend)
         if (maxTokens <= 0) return CompactionResult(compacted = false)
         val estimatedTokens = DefaultLlmSessionManager.estimateTokenCount(sessionManager.systemInstruction, messages)
-        if (estimatedTokens < (maxTokens * thresholdRatio).toInt()) {
+        if (!force && estimatedTokens < (maxTokens * thresholdRatio).toInt()) {
             return CompactionResult(compacted = false, tokensBefore = estimatedTokens, tokensAfter = estimatedTokens)
         }
 

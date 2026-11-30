@@ -89,16 +89,16 @@ class ContextCompactorTest {
     fun `SummarizationContextCompactor summarizes ephemerally and replaces history above threshold`() =
         runBlocking {
             val backend = FakeBackend(
-                maxContextTokens = 100,
+                maxContextTokens = 1000,
                 onGenerate = { LlmResult.Success(LlmGenerateResponse(text = "Key facts preserved")) },
             )
             val manager = DefaultLlmSessionManager()
             manager.ensureSession(backend)
             manager.replaceHistory(
                 listOf(
-                    messageOfTokens(LlmRole.User, 30),
-                    messageOfTokens(LlmRole.Model, 30),
-                    messageOfTokens(LlmRole.User, 30),
+                    messageOfTokens(LlmRole.User, 260),
+                    messageOfTokens(LlmRole.Model, 260),
+                    messageOfTokens(LlmRole.User, 260),
                 ),
             )
             val resetsBefore = backend.resetCalls
@@ -111,8 +111,8 @@ class ContextCompactorTest {
             assertTrue(backend.generateRequests.single().ephemeral)
             assertEquals(
                 listOf(
-                    LlmMessage(LlmRole.User, "Conversation summary:\nKey facts preserved"),
-                    LlmMessage(LlmRole.Model, "Understood. Continuing with that context."),
+                    LlmMessage(LlmRole.User, "Here is a summary of our past conversation for context:"),
+                    LlmMessage(LlmRole.Model, "Key facts preserved"),
                 ),
                 manager.messages,
             )
@@ -275,16 +275,16 @@ class ContextCompactorTest {
     fun `SummarizationContextCompactor passes ThinkingEffort Off during summarization`() =
         runBlocking {
             val backend = FakeBackend(
-                maxContextTokens = 100,
+                maxContextTokens = 1000,
                 onGenerate = { LlmResult.Success(LlmGenerateResponse(text = "Compact summary")) },
             )
             val manager = DefaultLlmSessionManager()
             manager.ensureSession(backend)
             manager.replaceHistory(
                 listOf(
-                    messageOfTokens(LlmRole.User, 30),
-                    messageOfTokens(LlmRole.Model, 30),
-                    messageOfTokens(LlmRole.User, 30),
+                    messageOfTokens(LlmRole.User, 260),
+                    messageOfTokens(LlmRole.Model, 260),
+                    messageOfTokens(LlmRole.User, 260),
                 ),
             )
 

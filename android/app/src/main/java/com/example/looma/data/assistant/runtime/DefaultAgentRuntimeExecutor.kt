@@ -49,7 +49,9 @@ internal class DefaultAgentRuntimeExecutor(
             var nextMessages = listOf(LlmMessage(LlmRole.User, request.question))
 
             for (stepIndex in 0 until maxSteps) {
-                contextCompactor?.compactIfNeeded(sessionManager, backend)
+                if (stepIndex == 0) {
+                    contextCompactor?.compactIfNeeded(sessionManager, backend)
+                }
                 val stepLabel = if (stepIndex == 0) "generate" else steps.lastOrNull()?.label ?: "tool"
                 if (stepIndex == 0) {
                     val initialStep = AgentStep(label = stepLabel)
@@ -92,6 +94,7 @@ internal class DefaultAgentRuntimeExecutor(
                             metadata = outcome.metadata,
                             steps = steps,
                             onStep = onStep,
+                            maxOutputChars = maxToolOutputChars(backend),
                         )
                         if (stepIndex == maxSteps - 1) {
                             val finalMessages = appendFinalAnswerPrompt(toolMessages, useNativeTools)
@@ -158,7 +161,11 @@ internal class DefaultAgentRuntimeExecutor(
             var nextMessages = listOf(LlmMessage(LlmRole.User, request.question))
 
             for (stepIndex in 0 until maxSteps) {
-                val compaction = contextCompactor?.compactIfNeeded(sessionManager, backend)
+                val compaction = if (stepIndex == 0) {
+                    contextCompactor?.compactIfNeeded(sessionManager, backend)
+                } else {
+                    null
+                }
                 if (compaction != null && compaction.compacted) {
                     send(AgentEvent.ContextCompacted(compaction))
                 }
@@ -276,6 +283,7 @@ internal class DefaultAgentRuntimeExecutor(
                     metadata = lastMetadata,
                     steps = steps,
                     emitEvent = { send(it) },
+                    maxOutputChars = maxToolOutputChars(backend),
                 )
                 if (stepIndex == maxSteps - 1) {
                     send(AgentEvent.StepStarted(label = "generate"))
@@ -398,6 +406,7 @@ internal class DefaultAgentRuntimeExecutor(
         metadata: LlmMetadata,
         steps: MutableList<AgentStep>,
         onStep: (AgentStep) -> Unit,
+        maxOutputChars: Int,
     ): List<LlmMessage> = executeToolCallsInternal(
         tools = tools,
         toolCalls = toolCalls,
@@ -406,6 +415,7 @@ internal class DefaultAgentRuntimeExecutor(
         steps = steps,
         onStep = onStep,
         emitEvent = null,
+        maxOutputChars = maxOutputChars,
     )
 
     private suspend fun executeToolCallsStream(
@@ -415,6 +425,7 @@ internal class DefaultAgentRuntimeExecutor(
         metadata: LlmMetadata,
         steps: MutableList<AgentStep>,
         emitEvent: suspend (AgentEvent) -> Unit,
+        maxOutputChars: Int,
     ): List<LlmMessage> = executeToolCallsInternal(
         tools = tools,
         toolCalls = toolCalls,
@@ -423,6 +434,7 @@ internal class DefaultAgentRuntimeExecutor(
         steps = steps,
         onStep = null,
         emitEvent = emitEvent,
+        maxOutputChars = maxOutputChars,
     )
 
     private suspend fun executeToolCallsInternal(
@@ -433,6 +445,7 @@ internal class DefaultAgentRuntimeExecutor(
         steps: MutableList<AgentStep>,
         onStep: ((AgentStep) -> Unit)?,
         emitEvent: (suspend (AgentEvent) -> Unit)?,
+        maxOutputChars: Int,
     ): List<LlmMessage> {
         val toolMessages = mutableListOf<LlmMessage>()
         val textParts = mutableListOf<String>()
@@ -441,7 +454,12 @@ internal class DefaultAgentRuntimeExecutor(
             steps.add(toolStep)
             onStep?.invoke(toolStep)
             emitEvent?.invoke(AgentEvent.ToolCallStarted(toolCall.name, toolCall.argumentsJson, toolCall.id))
-            val result = toolDispatcher.dispatch(tools, toolCall)
+            val dispatched = toolDispatcher.dispatch(tools, toolCall)
+            val result = if (dispatched.output.length > maxOutputChars) {
+                dispatched.copy(output = dispatched.output.take(maxOutputChars) + TRUNCATED_OUTPUT_SUFFIX)
+            } else {
+                dispatched
+            }
             emitEvent?.invoke(AgentEvent.ToolCallFinished(toolCall.name, result.output, result.isError, toolCall.id))
             if (useNativeTools) {
                 toolMessages.add(
@@ -502,6 +520,10 @@ internal class DefaultAgentRuntimeExecutor(
     private fun formatToolResult(name: String, output: String, isError: Boolean): String =
         if (isError) "Tool '$name' error:\n$output" else "Tool '$name' result:\n$output"
 
+    private fun maxToolOutputChars(backend: LlmRuntimeBackend): Int =
+        (DefaultLlmSessionManager.effectiveMaxTokens(backend) / TOOL_OUTPUT_CONTEXT_DIVISOR)
+            .coerceAtLeast(MIN_TOOL_OUTPUT_CHARS)
+
     private enum class StreamBufferMode {
         UNDECIDED,
         BUFFERING,
@@ -509,6 +531,9 @@ internal class DefaultAgentRuntimeExecutor(
     }
 
     private companion object {
+        const val TOOL_OUTPUT_CONTEXT_DIVISOR = 4
+        const val MIN_TOOL_OUTPUT_CHARS = 512
+        const val TRUNCATED_OUTPUT_SUFFIX = "\n…[truncated]"
         const val FINAL_ANSWER_SUFFIX =
             "You have reached the tool call limit. Provide your final answer now based on the information already gathered, without calling any more tools."
     }

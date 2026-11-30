@@ -6,5 +6,6 @@ internal interface ContextCompactor {
     suspend fun compactIfNeeded(
         sessionManager: LlmSessionManager,
         backend: LlmRuntimeBackend,
+        force: Boolean = false,
     ): CompactionResult
 }
