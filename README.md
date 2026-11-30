@@ -19,6 +19,8 @@ English · [简体中文](README.zh-CN.md)
 
 <img src="docs/assets/demo.gif" width="300" alt="Looma demo: browse the vault, open a note, switch to reading mode, and run a semantic search">
 
+[Watch the full demo video (4.5 min)](docs/assets/demo.mp4)
+
 </div>
 
 ## Screenshots

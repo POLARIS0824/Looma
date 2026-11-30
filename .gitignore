@@ -13,5 +13,6 @@ android/.idea/
 
 *.html
 *.mp4
+!docs/assets/demo.mp4
 weave-test-vault/
 google-services.json

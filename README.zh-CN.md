@@ -18,6 +18,8 @@
 
 <img src="docs/assets/demo.gif" width="300" alt="Looma 演示：浏览笔记库、打开笔记、切换阅读模式、语义搜索">
 
+[观看完整演示视频（4 分半）](docs/assets/demo.mp4)
+
 </div>
 
 名字来自 loom（织布机），意思是把零散的想法织成一张网。
