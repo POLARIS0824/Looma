@@ -47,8 +47,16 @@ android {
                 storePassword = storePw
                 keyAlias = alias
                 keyPassword = keyPw
+                enableV3Signing = true
             }
+        } else if (signingProp("LOOMA_REQUIRE_SIGNING") == "true") {
+            throw GradleException("LOOMA_REQUIRE_SIGNING is set, but the LOOMA_STORE_* / LOOMA_KEY_* signing values are missing or the keystore does not exist.")
         }
+    }
+
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
     }
 
     buildTypes {
