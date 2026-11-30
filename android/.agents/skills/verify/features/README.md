@@ -1,13 +1,13 @@
 # Looma Android verification map
 
-This is the maintained Android user-journey index. Every feature file below was checked against source and driven live on `looma36` (API 36) during the 2026-11-25 maintenance pass, except prerequisite-gated items (`browse-stalled` has no user path; full 157 MiB EmbeddingGemma 2 download, vector indexing and semantic passage search require external Hugging Face network access; `Ask` answer generation and `Save as note` require an imported `.litertlm` generation model; real S3 connection tests, sync transfers and S3 image uploads require a reachable endpoint; `vault-unavailable` requires revoking storage access or deleting the folder externally). Consult each run's `coverage.md` for that run's actual coverage.
+This is the maintained Android user-journey index. Every feature file below was checked against source and driven live on `looma36` (API 36) during the 2026-11-30 maintenance pass, except prerequisite-gated items (`browse-stalled` has no user path; full 157 MiB EmbeddingGemma 2 download, vector indexing and semantic passage search require external Hugging Face network access; Ask answers and `Save as note` require a registered Firebase App Check debug token plus network for the cloud model, AICore with Gemini Nano on a supported physical device for `Auto`/`On device`, a completed 2.6 GB+ Gemma 4 download or imported `.litertlm` for local models, or a reachable API provider with a key; real S3 connection tests, sync transfers and S3 image uploads require a reachable endpoint; `vault-unavailable` requires revoking storage access or deleting the folder externally). Consult each run's `coverage.md` for that run's actual coverage.
 
 ## Baseline preconditions
 
 - Follow [Launch and Doctor](../SKILL.md); use one owned, English-language API 30+ emulator serial and an empty, unique primary-storage directory.
 - `launch` creates the empty directory, not notes. First run [vault connection](vault.md) through Android Settings and the system folder picker.
 - Other recipes start on connected Home, with keyboard/search/selection closed. Use real UI note creation for the fixtures they name. Do not drive multiple flows concurrently.
-- Run the `v` Nushell wrapper defined in the skill. `v ui` reveals exact accessible names; no guessed tap coordinates.
+- Run the `v` wrapper defined in the skill (Nushell, or the PowerShell form in Drive). `v ui` reveals exact accessible names; no guessed tap coordinates.
 
 ## Driving conventions
 
@@ -22,11 +22,11 @@ This is the maintained Android user-journey index. Every feature file below was 
 | Feature | User surfaces |
 | --- | --- |
 | [Vault connection](vault.md) | First launch, all-files access, primary folder picker, pending confirmation, relaunch, change vault, unavailable vault |
-| [Notes](notes.md) | New note, `LoomaCodeEditor` Markdown editing, autosave, Read/Edit, toolbar and its scrolling, checklists, `Navigate note`, `Weave connections`, wiki links and backlinks, image insert, math, conflict copies and Overwrite, `Export a copy` |
+| [Notes](notes.md) | New note, `LoomaCodeEditor` Markdown editing, autosave, Read/Edit, toolbar and its scrolling, checklists, `Navigate note`, `Weave connections` sheet, wiki links and backlinks, image insert, math, conflict copies and Overwrite, `Export a copy` |
 | [Browse, files and search](browse-search.md) | Root and folder top bar, Recent/Notes, layout and sort, rename/move with link rewriting, file info, batch actions, Undo, keyword/tag search and history, semantic search controls, sync status banner, stalled relocation (source-only) |
-| [Ask this vault](ask.md) | Drawer entry, question input, evidence retrieval, `.litertlm` model import, agent search toggle, source navigation, `Save as note` |
+| [Ask this vault](ask.md) | Rail entry, composer, model sheet (Firebase strategies, effort), streamed agent turns with tool cards and origin line, error and no-model banners, chat history, skills, `New chat`, `Save as note`, `Manage models` |
 | [Trash](trash.md) | Delete and Undo, folder delete, restore and its Undo, delete permanently, restore all, empty trash |
-| [Settings](settings.md) | Avatar and drawer entries, vault and access, theme presets and Dynamic color, language, toolbar order, keep empty notes, inline title, semantic search model and index, vault sync (R2 / S3), image destination and S3 image bed |
+| [Settings](settings.md) | Avatar and rail entries, vault and access, theme presets and Dynamic color, language, toolbar order, keep empty notes, inline title, semantic search model and index, Models (default model, on-device Gemma 4 download/import/delete, API connections), vault sync (R2 / S3), image uploads sub-screen, About |
 
 ## Proof and skip reporting
 
