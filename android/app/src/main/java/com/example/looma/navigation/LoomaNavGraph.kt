@@ -75,6 +75,7 @@ import com.example.looma.feature.note.NoteLeave
 import com.example.looma.feature.note.NoteRoute
 import com.example.looma.feature.note.NoteViewModel
 import com.example.looma.feature.note.titleEditFor
+import com.example.looma.feature.settings.AboutRoute
 import com.example.looma.feature.settings.ImageBedSettingsRoute
 import com.example.looma.feature.settings.ImageBedSettingsViewModel
 import com.example.looma.feature.settings.SemanticSearchSettingsRoute
@@ -332,8 +333,17 @@ internal fun LoomaNavGraph(
                                 backStack.add(LoomaRoute.ModelSettings)
                             }
                         },
+                        onAboutClick = {
+                            if (backStack.lastOrNull() == LoomaRoute.Settings) {
+                                backStack.add(LoomaRoute.About)
+                            }
+                        },
                         onNavigateUp = { if (backStack.size > 1) backStack.removeLastOrNull() },
                     )
+                }
+
+                entry<LoomaRoute.About> {
+                    AboutRoute(onNavigateUp = { if (backStack.size > 1) backStack.removeLastOrNull() })
                 }
 
                 entry<LoomaRoute.SemanticSearchSettings> {

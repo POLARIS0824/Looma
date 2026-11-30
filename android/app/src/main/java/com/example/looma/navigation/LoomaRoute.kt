@@ -36,6 +36,9 @@ sealed interface LoomaRoute : NavKey {
     data object ImageBedSettings : LoomaRoute
 
     @Serializable
+    data object About : LoomaRoute
+
+    @Serializable
     data object ModelSettings : LoomaRoute
 
     @Serializable

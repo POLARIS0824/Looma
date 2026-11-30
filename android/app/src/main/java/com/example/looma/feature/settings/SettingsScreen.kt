@@ -63,6 +63,7 @@ fun SettingsRoute(
     onSyncClick: () -> Unit = {},
     onImageBedClick: () -> Unit = {},
     onModelsClick: () -> Unit = {},
+    onAboutClick: () -> Unit = {},
 ) {
     val vaultState by vaultViewModel.uiState.collectAsStateWithLifecycle()
     val settings by settingsViewModel.settings.collectAsStateWithLifecycle()
@@ -104,6 +105,7 @@ fun SettingsRoute(
         onSyncClick = onSyncClick,
         onImageBedClick = onImageBedClick,
         onModelsClick = onModelsClick,
+        onAboutClick = onAboutClick,
         onNavigateUp = onNavigateUp,
         modifier = modifier,
     )
@@ -134,6 +136,7 @@ internal fun SettingsScreen(
     onSyncClick: () -> Unit = {},
     onImageBedClick: () -> Unit = {},
     onModelsClick: () -> Unit = {},
+    onAboutClick: () -> Unit = {},
 ) {
     var overlay by remember { mutableStateOf<SettingsOverlay?>(null) }
     val dynamicColorSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
@@ -345,6 +348,7 @@ internal fun SettingsScreen(
                         count = 1,
                         title = stringResource(R.string.app_name),
                         description = stringResource(R.string.settings_version, versionName),
+                        onClick = onAboutClick,
                     )
                 }
             }
@@ -401,7 +405,7 @@ private fun imageBedSummaryText(settings: AppSettings): String = when {
 private fun syncSummaryText(syncStatus: SyncStatus?): String = when {
     syncStatus == null -> stringResource(R.string.settings_sync_desc)
     syncStatus.activeWork != null -> stringResource(R.string.settings_sync_status_syncing)
-    syncStatus.credentialsUnavailable -> stringResource(R.string.settings_sync_credentials_unavailable)
+    syncStatus.credentialsUnavailable -> stringResource(R.string.settings_image_bed_credentials_unavailable)
     !syncStatus.config.isConfigured -> stringResource(R.string.settings_sync_not_configured)
     syncStatus.lastState?.lastOutcome == SyncRunOutcome.FAILED.name ||
         syncStatus.lastState?.lastOutcome == SyncRunOutcome.PARTIAL.name ->
