@@ -17,8 +17,8 @@ internal class ListNotesTool(
     )
 
     override suspend fun execute(args: JSONObject): ToolResult {
-        val folder = args.optString("folder").trim().replace('\\', '/').trim('/')
-        val tag = args.optString("tag").trim().removePrefix("#")
+        val folder = args.optNonNullString("folder").trim().replace('\\', '/').trim('/')
+        val tag = args.optNonNullString("tag").trim().removePrefix("#")
         val limit = args.optInt("limit", DEFAULT_LIMIT).coerceIn(1, MAX_LIMIT)
 
         return executeVaultTool(gateway, "Failed to list notes.") { vault ->

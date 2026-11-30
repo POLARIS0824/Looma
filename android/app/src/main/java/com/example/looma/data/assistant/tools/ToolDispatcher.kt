@@ -1,5 +1,6 @@
 package com.example.looma.data.assistant.tools
 
+import com.example.looma.data.assistant.runtime.LlmToolCall
 import kotlinx.coroutines.CancellationException
 import org.json.JSONException
 import org.json.JSONObject
@@ -7,9 +8,15 @@ import org.json.JSONObject
 internal data class ParsedToolCall(
     val name: String,
     val argumentsJson: String,
+    val id: String = "",
 )
 
 internal class ToolDispatcher {
+    suspend fun dispatch(
+        provider: ToolsProvider,
+        call: ParsedToolCall,
+    ): ToolResult = dispatch(provider, call.name, call.argumentsJson)
+
     suspend fun dispatch(
         provider: ToolsProvider,
         name: String,
@@ -32,47 +39,74 @@ internal class ToolDispatcher {
         }
     }
 
-    fun extractToolCall(rawModelOutput: String): ParsedToolCall? {
+    fun fromNativeToolCalls(toolCalls: List<LlmToolCall>): List<ParsedToolCall> =
+        toolCalls.map { call ->
+            ParsedToolCall(
+                name = call.name,
+                argumentsJson = call.argumentsJson.ifBlank { "{}" },
+                id = call.id,
+            )
+        }
+
+    fun extractToolCall(rawModelOutput: String, provider: ToolsProvider? = null): ParsedToolCall? =
+        extractToolCalls(rawModelOutput, provider).firstOrNull()
+
+    fun extractToolCalls(rawModelOutput: String, provider: ToolsProvider? = null): List<ParsedToolCall> {
         val trimmed = rawModelOutput.trim()
-        if (trimmed.isEmpty()) return null
-        val candidate = unwrapTopLevelCodeFence(trimmed)
-        if (!candidate.startsWith("{") || !candidate.endsWith("}")) return null
-        val json = tryParseObject(candidate) ?: return null
-        val toolName = json.optString("tool").trim()
-        val nameKey = json.optString("name").trim()
+        if (trimmed.isEmpty()) return emptyList()
+
+        val results = mutableListOf<ParsedToolCall>()
+        var index = 0
+        while (index < trimmed.length) {
+            val start = trimmed.indexOf('{', index)
+            if (start < 0) break
+            val end = findMatchingBrace(trimmed, start)
+            if (end < 0) {
+                index = start + 1
+                continue
+            }
+            val candidate = trimmed.substring(start, end + 1)
+            val json = tryParseObject(candidate)
+            if (json != null) {
+                val parsed = parseToolCallObject(json, provider)
+                if (parsed != null) {
+                    results.add(parsed)
+                    index = end + 1
+                    continue
+                }
+            }
+            index = start + 1
+        }
+        return results
+    }
+
+    private fun parseToolCallObject(json: JSONObject, provider: ToolsProvider?): ParsedToolCall? {
+        val toolName = if (json.isNull("tool")) "" else json.optString("tool").trim()
+        val nameKey = if (json.isNull("name")) "" else json.optString("name").trim()
         val hasArgs = json.has("arguments") || json.has("args") || json.has("parameters")
         val name = toolName.ifEmpty { if (hasArgs) nameKey else "" }
         if (name.isEmpty()) return null
-        val argsObj = json.optJSONObject("arguments")
-            ?: json.optJSONObject("args")
-            ?: json.optJSONObject("parameters")
+        if (provider != null && findTool(provider, name) == null) return null
+        val argsKey = when {
+            json.has("arguments") -> "arguments"
+            json.has("args") -> "args"
+            json.has("parameters") -> "parameters"
+            else -> null
+        }
         val argsStr = when {
-            argsObj != null -> argsObj.toString()
-            json.has("arguments") -> json.optString("arguments")
-            json.has("args") -> json.optString("args")
-            json.has("parameters") -> json.optString("parameters")
-            else -> "{}"
+            argsKey == null || json.isNull(argsKey) -> "{}"
+            json.optJSONObject(argsKey) != null -> json.optJSONObject(argsKey)!!.toString()
+            else -> json.optString(argsKey)
         }
         return ParsedToolCall(name = name, argumentsJson = argsStr)
     }
 
-    fun extractJsonObject(raw: String): JSONObject? {
-        val trimmed = raw.trim()
-        if (trimmed.isEmpty()) return null
-        tryParseObject(trimmed)?.let { return it }
-
-        val unfenced = stripCodeFence(trimmed)
-        if (unfenced != trimmed) {
-            tryParseObject(unfenced)?.let { return it }
-        }
-
-        val start = unfenced.indexOf('{')
-        if (start < 0) return null
+    private fun findMatchingBrace(text: String, start: Int): Int {
         var depth = 0
         var inString = false
         var escaped = false
-        for (i in start until unfenced.length) {
-            val ch = unfenced[i]
+        for (i in start until text.length) {
+            val ch = text[i]
             if (escaped) {
                 escaped = false
                 continue
@@ -89,14 +123,28 @@ internal class ToolDispatcher {
                 if (ch == '{') depth++
                 else if (ch == '}') {
                     depth--
-                    if (depth == 0) {
-                        val candidate = unfenced.substring(start, i + 1)
-                        return tryParseObject(candidate)
-                    }
+                    if (depth == 0) return i
                 }
             }
         }
-        return null
+        return -1
+    }
+
+    fun extractJsonObject(raw: String): JSONObject? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        tryParseObject(trimmed)?.let { return it }
+
+        val unfenced = stripCodeFence(trimmed)
+        if (unfenced != trimmed) {
+            tryParseObject(unfenced)?.let { return it }
+        }
+
+        val start = unfenced.indexOf('{')
+        if (start < 0) return null
+        val end = findMatchingBrace(unfenced, start)
+        if (end < 0) return null
+        return tryParseObject(unfenced.substring(start, end + 1))
     }
 
     private fun findTool(provider: ToolsProvider, name: String): AgentTool? {
@@ -106,14 +154,6 @@ internal class ToolDispatcher {
 
     private fun normalizeName(name: String): String =
         name.trim().lowercase().replace("-", "").replace("_", "")
-
-    private fun unwrapTopLevelCodeFence(trimmed: String): String {
-        if (!trimmed.startsWith("```") || !trimmed.endsWith("```")) return trimmed
-        val firstNewline = trimmed.indexOf('\n')
-        if (firstNewline < 0) return trimmed
-        val inner = trimmed.substring(firstNewline + 1, trimmed.length - 3).trim()
-        return if (inner.contains("```")) trimmed else inner
-    }
 
     private fun stripCodeFence(text: String): String {
         val fenceStart = text.indexOf("```")

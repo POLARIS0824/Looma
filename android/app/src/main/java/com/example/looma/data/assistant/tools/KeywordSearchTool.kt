@@ -17,7 +17,7 @@ internal class KeywordSearchTool(
     )
 
     override suspend fun execute(args: JSONObject): ToolResult {
-        val query = args.optString("query").trim()
+        val query = args.optNonNullString("query").trim()
         if (query.length !in 1..MAX_QUERY_LENGTH) {
             return ToolResult("Query must be between 1 and $MAX_QUERY_LENGTH characters.", isError = true)
         }

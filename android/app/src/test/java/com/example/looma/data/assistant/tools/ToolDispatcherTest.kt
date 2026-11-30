@@ -57,13 +57,27 @@ class ToolDispatcherTest {
     }
 
     @Test
-    fun `extractToolCall returns null for prose containing embedded tool-shaped JSON`() {
+    fun `extractToolCall returns null for prose containing unregistered tool-shaped JSON when provider is given`() {
         val raw = """
             To invoke the tool, send:
             ```json
             {"tool":"search_vault","arguments":{"query":"test"}}
             ```
         """.trimIndent()
-        assertNull(dispatcher.extractToolCall(raw))
+        val provider = ToolsProvider { emptyList() }
+        assertNull(dispatcher.extractToolCall(raw, provider))
+    }
+
+    @Test
+    fun `extractToolCall parses tool JSON preceded by explanatory text`() {
+        val bare = dispatcher.extractToolCall(
+            "Let me check that.\n{\"tool\":\"list_notes\",\"arguments\":{}}",
+        )
+        assertEquals(ParsedToolCall("list_notes", "{}"), bare)
+
+        val withArgs = dispatcher.extractToolCall(
+            "Let me search for that.\n{\"tool\":\"search_vault\",\"arguments\":{\"query\":\"notes\"}}",
+        )
+        assertEquals(ParsedToolCall("search_vault", """{"query":"notes"}"""), withArgs)
     }
 }

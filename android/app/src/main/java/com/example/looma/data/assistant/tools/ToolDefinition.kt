@@ -5,8 +5,12 @@ import org.json.JSONObject
 internal data class ToolSpec(
     val name: String,
     val description: String,
-    val parametersSchemaJson: String = "{}",
-)
+    val parametersSchemaJson: String = DEFAULT_PARAMETERS_SCHEMA_JSON,
+) {
+    companion object {
+        const val DEFAULT_PARAMETERS_SCHEMA_JSON = """{"type":"object","properties":{}}"""
+    }
+}
 
 internal data class ToolResult(
     val output: String,

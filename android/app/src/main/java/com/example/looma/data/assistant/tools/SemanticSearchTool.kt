@@ -23,7 +23,7 @@ internal class SemanticSearchTool(
     )
 
     override suspend fun execute(args: JSONObject): ToolResult {
-        val query = args.optString("query").trim()
+        val query = args.optNonNullString("query").trim()
         if (query.length !in 1..500) {
             return ToolResult("Query must be between 1 and 500 characters.", isError = true)
         }

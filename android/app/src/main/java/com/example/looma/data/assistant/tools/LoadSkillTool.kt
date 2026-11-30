@@ -34,7 +34,7 @@ internal class LoadSkillTool(
     )
 
     override suspend fun execute(args: JSONObject): ToolResult {
-        val skillName = args.optString("skill_name").trim()
+        val skillName = args.optNonNullString("skill_name").trim()
         if (skillName.isEmpty()) {
             return ToolResult("Skill name must not be blank.", isError = true)
         }

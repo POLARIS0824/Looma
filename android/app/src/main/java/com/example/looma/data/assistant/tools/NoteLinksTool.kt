@@ -20,7 +20,7 @@ internal class NoteLinksTool(
     )
 
     override suspend fun execute(args: JSONObject): ToolResult {
-        val path = args.optString("path").trim()
+        val path = args.optNonNullString("path").trim()
         validateVisibleNotePath(path)?.let { return ToolResult(it, isError = true) }
 
         return executeVaultTool(gateway, "Failed to get links for '$path'.") { vault ->

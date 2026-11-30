@@ -17,11 +17,11 @@ internal class CreateNoteTool(
     )
 
     override suspend fun execute(args: JSONObject): ToolResult {
-        val title = args.optString("title").trim()
+        val title = args.optNonNullString("title").trim()
         if (title.isEmpty() || title.length > MAX_TITLE_LENGTH) {
             return ToolResult("Title must be non-blank and at most $MAX_TITLE_LENGTH characters.", isError = true)
         }
-        val content = args.optString("content")
+        val content = args.optNonNullString("content")
         if (content.isBlank()) {
             return ToolResult("Content must not be blank.", isError = true)
         }

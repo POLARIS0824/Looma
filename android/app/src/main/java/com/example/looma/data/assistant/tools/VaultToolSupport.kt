@@ -10,6 +10,10 @@ import com.example.looma.domain.search.NoteSearchMatch
 import com.example.looma.domain.search.SearchableNote
 import com.example.looma.domain.wiki.WikiContext
 import kotlinx.coroutines.CancellationException
+import org.json.JSONObject
+
+internal fun JSONObject.optNonNullString(key: String): String =
+    if (isNull(key)) "" else optString(key, "")
 
 internal interface VaultToolGateway {
     suspend fun requireCurrentVault(): Vault
