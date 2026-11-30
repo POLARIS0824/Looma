@@ -550,7 +550,7 @@ class ApiStreamingTest {
         val thinkingObj = body.optJSONObject("thinking")
         val chatTemplateKwargs = body.optJSONObject("chat_template_kwargs")
         val hasExplicitDisable =
-            effort in setOf("none", "off", "disabled") ||
+            effort in setOf("none", "minimal", "off", "disabled") ||
                 reasoningObj?.let {
                     it.optString("effort") in setOf("none", "off", "disabled") ||
                         (it.has("enabled") && !it.optBoolean("enabled", true))

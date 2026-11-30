@@ -19,6 +19,13 @@ internal data class LlmToolCall(
     val id: String = "",
     val name: String,
     val argumentsJson: String = "{}",
+    val thoughtSignature: String? = null,
+)
+
+internal data class LlmReasoningBlock(
+    val text: String = "",
+    val signature: String? = null,
+    val redactedData: String? = null,
 )
 
 internal data class LlmMessage(
@@ -28,6 +35,7 @@ internal data class LlmMessage(
     val toolCallId: String? = null,
     val toolName: String? = null,
     val isToolError: Boolean = false,
+    val reasoning: List<LlmReasoningBlock> = emptyList(),
 )
 
 internal data class LlmGenerateRequest(
@@ -46,6 +54,7 @@ internal data class LlmGenerateResponse(
     val thinking: String = "",
     val toolCalls: List<LlmToolCall> = emptyList(),
     val finishReason: LlmFinishReason? = null,
+    val reasoning: List<LlmReasoningBlock> = emptyList(),
 )
 
 internal data class LlmStreamChunk(
@@ -54,6 +63,7 @@ internal data class LlmStreamChunk(
     val toolCalls: List<LlmToolCall> = emptyList(),
     val finishReason: LlmFinishReason? = null,
     val done: Boolean = false,
+    val reasoning: List<LlmReasoningBlock> = emptyList(),
 )
 
 internal data class LlmError(

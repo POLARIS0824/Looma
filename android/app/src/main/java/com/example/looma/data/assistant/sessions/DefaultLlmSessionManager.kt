@@ -5,6 +5,7 @@ import com.example.looma.data.assistant.runtime.LlmError
 import com.example.looma.data.assistant.runtime.LlmGenerateRequest
 import com.example.looma.data.assistant.runtime.LlmGenerateResponse
 import com.example.looma.data.assistant.runtime.LlmMessage
+import com.example.looma.data.assistant.runtime.LlmReasoningBlock
 import com.example.looma.data.assistant.runtime.LlmResult
 import com.example.looma.data.assistant.runtime.LlmRole
 import com.example.looma.data.assistant.runtime.LlmRuntimeBackend
@@ -181,6 +182,7 @@ internal class DefaultLlmSessionManager : LlmSessionManager {
                         role = LlmRole.Model,
                         content = outcome.value.text,
                         toolCalls = outcome.value.toolCalls,
+                        reasoning = outcome.value.reasoning,
                     ),
                 )
             }
@@ -218,6 +220,7 @@ internal class DefaultLlmSessionManager : LlmSessionManager {
             )
             val accumulatedText = StringBuilder()
             val accumulatedToolCalls = mutableListOf<LlmToolCall>()
+            val accumulatedReasoning = mutableListOf<LlmReasoningBlock>()
             var failed = false
             try {
                 activeBackend.generateStream(request).collect { outcome ->
@@ -227,6 +230,7 @@ internal class DefaultLlmSessionManager : LlmSessionManager {
                             if (outcome.value.toolCalls.isNotEmpty()) {
                                 accumulatedToolCalls.addAll(outcome.value.toolCalls)
                             }
+                            accumulatedReasoning.addAll(outcome.value.reasoning)
                         }
                         is LlmResult.Failure -> failed = true
                     }
@@ -241,6 +245,7 @@ internal class DefaultLlmSessionManager : LlmSessionManager {
                                 role = LlmRole.Model,
                                 content = accumulatedText.toString(),
                                 toolCalls = accumulatedToolCalls.toList(),
+                                reasoning = accumulatedReasoning.toList(),
                             ),
                         )
                     }
@@ -255,6 +260,7 @@ internal class DefaultLlmSessionManager : LlmSessionManager {
                             role = LlmRole.Model,
                             content = accumulatedText.toString(),
                             toolCalls = accumulatedToolCalls.toList(),
+                            reasoning = accumulatedReasoning.toList(),
                         ),
                     )
                 }

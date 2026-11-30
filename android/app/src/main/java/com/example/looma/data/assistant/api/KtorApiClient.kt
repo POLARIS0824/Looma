@@ -6,6 +6,7 @@ import com.example.looma.data.assistant.ThinkingEffort
 import com.example.looma.data.assistant.runtime.LlmFinishReason
 import com.example.looma.data.assistant.runtime.LlmGenerateResponse
 import com.example.looma.data.assistant.runtime.LlmMessage
+import com.example.looma.data.assistant.runtime.LlmReasoningBlock
 import com.example.looma.data.assistant.runtime.LlmStreamChunk
 import com.example.looma.data.assistant.runtime.LlmToolCall
 import com.example.looma.data.assistant.runtime.ThinkingStreamParser
@@ -106,6 +107,7 @@ internal class KtorApiClient(
         )
         val thinkingParser = if (protocol is OpenAiCompatibleProtocol) ThinkingStreamParser() else null
         val toolCallAccumulators = linkedMapOf<Int, MutableToolCall>()
+        val reasoningAccumulators = linkedMapOf<Int, MutableReasoning>()
         var lastFinishReason: LlmFinishReason? = null
         var sawToolCalls = false
         try {
@@ -145,6 +147,12 @@ internal class KtorApiClient(
                                 delta.id?.takeIf { it.isNotEmpty() }?.let { acc.id = it }
                                 delta.name?.takeIf { it.isNotEmpty() }?.let { acc.name = it }
                                 delta.argumentsDelta?.let { acc.arguments.append(it) }
+                            }
+                            event.reasoningDeltas.forEach { delta ->
+                                val acc = reasoningAccumulators.getOrPut(delta.index) { MutableReasoning() }
+                                delta.text?.let { acc.text.append(it) }
+                                delta.signature?.let { acc.signature = it }
+                                delta.redactedData?.let { acc.redactedData = it }
                             }
                             if (event.toolCalls.isNotEmpty()) {
                                 sawToolCalls = true
@@ -188,6 +196,7 @@ internal class KtorApiClient(
                                         toolCalls = accumulatedCalls,
                                         finishReason = finalFinishReason,
                                         done = true,
+                                        reasoning = buildReasoningBlocks(reasoningAccumulators),
                                     ),
                                 ),
                             )
@@ -265,6 +274,7 @@ internal class KtorApiClient(
                                 toolCalls = accumulatedCalls,
                                 finishReason = resolveFinishReason(lastFinishReason, sawToolCalls),
                                 done = true,
+                                reasoning = buildReasoningBlocks(reasoningAccumulators),
                             ),
                         ),
                     )
@@ -366,6 +376,17 @@ internal class KtorApiClient(
                 LlmToolCall(id = acc.id, name = name, argumentsJson = args)
             }
 
+    private fun buildReasoningBlocks(accumulators: Map<Int, MutableReasoning>): List<LlmReasoningBlock> =
+        accumulators.entries
+            .sortedBy { it.key }
+            .mapNotNull { (_, acc) ->
+                when {
+                    acc.redactedData != null -> LlmReasoningBlock(redactedData = acc.redactedData)
+                    acc.signature != null -> LlmReasoningBlock(text = acc.text.toString(), signature = acc.signature)
+                    else -> null
+                }
+            }
+
     private fun resolveFinishReason(reason: LlmFinishReason?, sawToolCalls: Boolean): LlmFinishReason? =
         if (sawToolCalls && (reason == null || reason == LlmFinishReason.STOP)) {
             LlmFinishReason.TOOL_CALLS
@@ -377,5 +398,11 @@ internal class KtorApiClient(
         var id: String = ""
         var name: String = ""
         val arguments = StringBuilder()
+    }
+
+    private class MutableReasoning {
+        val text = StringBuilder()
+        var signature: String? = null
+        var redactedData: String? = null
     }
 }

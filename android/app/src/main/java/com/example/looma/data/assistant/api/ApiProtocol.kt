@@ -2,12 +2,14 @@ package com.example.looma.data.assistant.api
 
 import com.example.looma.data.assistant.ApiConnection
 import com.example.looma.data.assistant.ApiProvider
+import com.example.looma.data.assistant.GeminiThinking
 import com.example.looma.data.assistant.GenerationError
 import com.example.looma.data.assistant.ThinkingCapabilities
 import com.example.looma.data.assistant.ThinkingEffort
 import com.example.looma.data.assistant.runtime.LlmFinishReason
 import com.example.looma.data.assistant.runtime.LlmGenerateResponse
 import com.example.looma.data.assistant.runtime.LlmMessage
+import com.example.looma.data.assistant.runtime.LlmReasoningBlock
 import com.example.looma.data.assistant.runtime.LlmRole
 import com.example.looma.data.assistant.runtime.LlmToolCall
 import com.example.looma.data.assistant.runtime.ThinkingStreamParser
@@ -37,6 +39,13 @@ internal data class ApiToolCallDelta(
     val argumentsDelta: String? = null,
 )
 
+internal data class ApiReasoningDelta(
+    val index: Int = 0,
+    val text: String? = null,
+    val signature: String? = null,
+    val redactedData: String? = null,
+)
+
 internal sealed interface ApiStreamEvent {
     data class Delta(
         val text: String = "",
@@ -44,6 +53,7 @@ internal sealed interface ApiStreamEvent {
         val toolCalls: List<LlmToolCall> = emptyList(),
         val toolCallDeltas: List<ApiToolCallDelta> = emptyList(),
         val finishReason: LlmFinishReason? = null,
+        val reasoningDeltas: List<ApiReasoningDelta> = emptyList(),
     ) : ApiStreamEvent
     data class Done(val finishReason: LlmFinishReason? = null) : ApiStreamEvent
     data class Error(val error: GenerationError) : ApiStreamEvent
@@ -228,9 +238,12 @@ internal object OpenAiCompatibleProtocol : ApiProtocol {
             }
             body.put("reasoning_effort", effortStr)
         } else {
-            body.put("temperature", 0.0)
-            if (thinkingEffort == ThinkingEffort.Off && ThinkingCapabilities.supportsThinking(connection.provider, modelId)) {
-                body.put("reasoning_effort", "none")
+            val reasoningModel = thinkingEffort == ThinkingEffort.Off &&
+                ThinkingCapabilities.supportsThinking(connection.provider, modelId)
+            if (reasoningModel) {
+                body.put("reasoning_effort", ThinkingCapabilities.openAiOffReasoningEffort(modelId))
+            } else {
+                body.put("temperature", 0.0)
             }
         }
         return ApiHttpRequest(
@@ -445,6 +458,21 @@ internal object AnthropicProtocol : ApiProtocol {
                 }
                 LlmRole.Model -> {
                     val blocks = buildList {
+                        message.reasoning.forEach { block ->
+                            when {
+                                block.redactedData != null -> add(
+                                    JSONObject()
+                                        .put("type", "redacted_thinking")
+                                        .put("data", block.redactedData),
+                                )
+                                block.signature != null -> add(
+                                    JSONObject()
+                                        .put("type", "thinking")
+                                        .put("thinking", block.text)
+                                        .put("signature", block.signature),
+                                )
+                            }
+                        }
                         if (message.content.isNotBlank() || message.toolCalls.isEmpty()) {
                             add(JSONObject().put("type", "text").put("text", message.content))
                         }
@@ -536,11 +564,24 @@ internal object AnthropicProtocol : ApiProtocol {
         val textBuilder = StringBuilder()
         val thinkingBuilder = StringBuilder()
         val toolCalls = mutableListOf<LlmToolCall>()
+        val reasoning = mutableListOf<LlmReasoningBlock>()
         for (index in 0 until parts.length()) {
             val part = parts.optJSONObject(index) ?: continue
             when (part.optString("type")) {
                 "text" -> (part.opt("text") as? String)?.let(textBuilder::append)
-                "thinking" -> (part.opt("thinking") as? String)?.let(thinkingBuilder::append)
+                "thinking" -> {
+                    val thinking = (part.opt("thinking") as? String).orEmpty()
+                    thinkingBuilder.append(thinking)
+                    reasoning.add(
+                        LlmReasoningBlock(
+                            text = thinking,
+                            signature = (part.opt("signature") as? String)?.takeIf { it.isNotEmpty() },
+                        ),
+                    )
+                }
+                "redacted_thinking" -> (part.opt("data") as? String)?.let {
+                    reasoning.add(LlmReasoningBlock(redactedData = it))
+                }
                 "tool_use" -> {
                     val name = (part.opt("name") as? String)?.trim().orEmpty()
                     if (name.isNotEmpty()) {
@@ -564,6 +605,7 @@ internal object AnthropicProtocol : ApiProtocol {
                 thinking = thinkingBuilder.toString(),
                 toolCalls = toolCalls,
                 finishReason = finishReason,
+                reasoning = reasoning,
             ),
         )
     }
@@ -590,6 +632,26 @@ internal object AnthropicProtocol : ApiProtocol {
         }
         if (type == "content_block_start") {
             val block = root?.optJSONObject("content_block") ?: return ApiStreamEvent.Ignore
+            val blockIndex = root.optInt("index", 0)
+            when (block.optString("type")) {
+                "thinking" -> return ApiStreamEvent.Delta(
+                    reasoningDeltas = listOf(
+                        ApiReasoningDelta(
+                            index = blockIndex,
+                            text = (block.opt("thinking") as? String).orEmpty(),
+                            signature = (block.opt("signature") as? String)?.takeIf { it.isNotEmpty() },
+                        ),
+                    ),
+                )
+                "redacted_thinking" -> return ApiStreamEvent.Delta(
+                    reasoningDeltas = listOf(
+                        ApiReasoningDelta(
+                            index = blockIndex,
+                            redactedData = (block.opt("data") as? String).orEmpty(),
+                        ),
+                    ),
+                )
+            }
             if (block.optString("type") == "tool_use") {
                 val id = (block.opt("id") as? String)?.trim().orEmpty()
                 val name = (block.opt("name") as? String)?.trim().orEmpty()
@@ -616,7 +678,20 @@ internal object AnthropicProtocol : ApiProtocol {
                     ?: ApiStreamEvent.Ignore
                 "thinking_delta" -> (delta.opt("thinking") as? String)
                     ?.takeIf { it.isNotEmpty() }
-                    ?.let { ApiStreamEvent.Delta(thinking = it) }
+                    ?.let {
+                        ApiStreamEvent.Delta(
+                            thinking = it,
+                            reasoningDeltas = listOf(ApiReasoningDelta(index = root.optInt("index", 0), text = it)),
+                        )
+                    }
+                    ?: ApiStreamEvent.Ignore
+                "signature_delta" -> (delta.opt("signature") as? String)
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let {
+                        ApiStreamEvent.Delta(
+                            reasoningDeltas = listOf(ApiReasoningDelta(index = root.optInt("index", 0), signature = it)),
+                        )
+                    }
                     ?: ApiStreamEvent.Ignore
                 "input_json_delta" -> (delta.opt("partial_json") as? String)
                     ?.let { partial ->
@@ -767,14 +842,11 @@ internal object GeminiApiProtocol : ApiProtocol {
                     if (message.isToolError) "error" else "result",
                     message.content,
                 )
-                parts.put(
-                    JSONObject().put(
-                        "functionResponse",
-                        JSONObject()
-                            .put("name", message.toolName.orEmpty())
-                            .put("response", responsePayload),
-                    ),
-                )
+                val functionResponse = JSONObject()
+                    .put("name", message.toolName.orEmpty())
+                    .put("response", responsePayload)
+                message.toolCallId?.takeIf { it.isNotEmpty() }?.let { functionResponse.put("id", it) }
+                parts.put(JSONObject().put("functionResponse", functionResponse))
             } else {
                 flushPendingToolParts()
                 when (message.role) {
@@ -791,14 +863,13 @@ internal object GeminiApiProtocol : ApiProtocol {
                             parts.put(JSONObject().put("text", message.content))
                         }
                         message.toolCalls.forEach { tc ->
-                            parts.put(
-                                JSONObject().put(
-                                    "functionCall",
-                                    JSONObject()
-                                        .put("name", tc.name)
-                                        .put("args", parseJsonObject(tc.argumentsJson) ?: JSONObject()),
-                                ),
-                            )
+                            val functionCall = JSONObject()
+                                .put("name", tc.name)
+                                .put("args", parseJsonObject(tc.argumentsJson) ?: JSONObject())
+                            tc.id.takeIf { it.isNotEmpty() }?.let { functionCall.put("id", it) }
+                            val part = JSONObject().put("functionCall", functionCall)
+                            tc.thoughtSignature?.let { part.put("thoughtSignature", it) }
+                            parts.put(part)
                         }
                         contents.put(JSONObject().put("role", "model").put("parts", parts))
                     }
@@ -812,29 +883,26 @@ internal object GeminiApiProtocol : ApiProtocol {
         maxOutputTokens?.let { generationConfig.put("maxOutputTokens", it) }
         responseMimeType?.takeIf { it.isNotBlank() }?.let { generationConfig.put("responseMimeType", it) }
         if (thinkingEffort != null) {
-            if (thinkingEffort == ThinkingEffort.Off) {
-                if (ThinkingCapabilities.supportsThinking(connection.provider, modelId)) {
-                    generationConfig.put(
-                        "thinkingConfig",
+            val supportsThinking = ThinkingCapabilities.supportsThinking(connection.provider, modelId)
+            val thinkingConfig = when (val thinking = ThinkingCapabilities.geminiThinking(modelId, thinkingEffort)) {
+                is GeminiThinking.Level ->
+                    if (thinkingEffort == ThinkingEffort.Off && !supportsThinking) {
+                        null
+                    } else {
+                        JSONObject()
+                            .put("thinkingLevel", thinking.level)
+                            .put("includeThoughts", thinking.includeThoughts)
+                    }
+                GeminiThinking.ZeroBudget ->
+                    if (supportsThinking) {
                         JSONObject()
                             .put("thinkingBudget", 0)
-                            .put("includeThoughts", false),
-                    )
-                }
-            } else {
-                val level = when (thinkingEffort) {
-                    ThinkingEffort.Low -> "LOW"
-                    ThinkingEffort.Medium -> "MEDIUM"
-                    ThinkingEffort.High -> "HIGH"
-                    ThinkingEffort.Off -> "MINIMAL"
-                }
-                generationConfig.put(
-                    "thinkingConfig",
-                    JSONObject()
-                        .put("thinkingLevel", level)
-                        .put("includeThoughts", true),
-                )
+                            .put("includeThoughts", false)
+                    } else {
+                        null
+                    }
             }
+            thinkingConfig?.let { generationConfig.put("thinkingConfig", it) }
         }
 
         val body = JSONObject()
@@ -961,7 +1029,8 @@ internal object GeminiApiProtocol : ApiProtocol {
                 if (name.isNotEmpty()) {
                     val id = (fc.opt("id") as? String)?.trim().orEmpty()
                     val args = fc.optJSONObject("args")?.toString() ?: "{}"
-                    toolCalls.add(LlmToolCall(id = id, name = name, argumentsJson = args))
+                    val signature = (part.opt("thoughtSignature") as? String)?.takeIf { it.isNotEmpty() }
+                    toolCalls.add(LlmToolCall(id = id, name = name, argumentsJson = args, thoughtSignature = signature))
                 }
                 continue
             }
