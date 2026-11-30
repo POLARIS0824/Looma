@@ -225,7 +225,7 @@ internal class NoteEditorState(
         val editor = attachedEditor ?: return
         editor.requestFocus()
         editor.context.getSystemService(InputMethodManager::class.java)
-            ?.showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT)
+            ?.showSoftInput(editor, 0)
     }
 
     fun clearFocus() {

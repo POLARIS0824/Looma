@@ -31,8 +31,8 @@ android {
         applicationId = "io.github.polaris0824.looma"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.2.0"
+        versionCode = 2
+        versionName = "0.3.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -62,10 +62,12 @@ android {
             )
             ndk {
                 debugSymbolLevel = "SYMBOL_TABLE"
+                abiFilters += "arm64-v8a"
             }
         }
         create("devRelease") {
             initWith(getByName("release"))
+            ndk.abiFilters.clear()
             matchingFallbacks += listOf("release")
             signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = false
@@ -86,8 +88,8 @@ android {
     }
     sourceSets {
         named("devRelease") {
-            java.srcDir("src/debug/java")
-            kotlin.srcDir("src/debug/java")
+            java.directories += "src/debug/java"
+            kotlin.directories += "src/debug/java"
         }
     }
 }
