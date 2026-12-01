@@ -7,9 +7,12 @@ import com.example.looma.core.model.VaultFolder
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileNotFoundException
+import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.nio.file.attribute.BasicFileAttributes
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
@@ -108,7 +111,7 @@ class NoteFiles {
         repeat(MAX_READ_ATTEMPTS) {
             coroutineContext.ensureActive()
             try {
-                val text = readBytesBounded(file, MAX_MARKDOWN_BYTES).toString(Charsets.UTF_8)
+                val text = readMarkdownBytes(file).toString(Charsets.UTF_8)
                 val attributes = Files.readAttributes(file.toPath(), BasicFileAttributes::class.java)
                 if (!attributes.isRegularFile) return StableRead.Unreadable
                 val current = attributes.fingerprint()
@@ -130,25 +133,6 @@ class NoteFiles {
         return StableRead.Changed
     }
 
-    private fun readBytesBounded(file: File, maxBytes: Long): ByteArray {
-        val knownLength = file.length()
-        if (knownLength > maxBytes) throw NoteTooLargeException(file.name, maxBytes)
-        return file.inputStream().use { input ->
-            val initialCapacity = knownLength.coerceIn(32L, DEFAULT_BUFFER_SIZE.toLong() * 8).toInt()
-            val output = ByteArrayOutputStream(initialCapacity)
-            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-            var total = 0L
-            while (true) {
-                val count = input.read(buffer, 0, minOf(buffer.size.toLong(), maxBytes - total + 1).toInt())
-                if (count == -1) break
-                total += count
-                if (total > maxBytes) throw NoteTooLargeException(file.name, maxBytes)
-                output.write(buffer, 0, count)
-            }
-            output.toByteArray()
-        }
-    }
-
     private fun isInside(rootDir: File, candidate: File): Boolean = runCatching {
         val canonical = candidate.canonicalFile.path
         val rootPath = rootDir.path
@@ -158,5 +142,65 @@ class NoteFiles {
     private companion object {
         const val MAX_DEPTH = 40
         const val MAX_READ_ATTEMPTS = 3
+    }
+}
+
+internal fun readMarkdownBytes(file: File): ByteArray = readBytesBounded(file, MAX_MARKDOWN_BYTES)
+
+internal fun markdownBytes(text: String): ByteArray = text.toByteArray(Charsets.UTF_8).also {
+    if (it.size > MAX_MARKDOWN_BYTES) throw NoteTooLargeException("note", MAX_MARKDOWN_BYTES)
+}
+
+internal fun writeBytesAtomically(
+    file: File,
+    bytes: ByteArray,
+    beforeReplace: () -> Unit = {},
+): FileFingerprint {
+    val destination = file.absoluteFile.toPath()
+    val temporary = Files.createTempFile(destination.parent, ".looma-", ".tmp")
+    try {
+        FileOutputStream(temporary.toFile()).use { output ->
+            output.write(bytes)
+            output.fd.sync()
+        }
+        val fingerprint = FileFingerprint(bytes.size.toLong(), temporary.toFile().lastModified())
+        beforeReplace()
+        Files.move(temporary, destination, ATOMIC_MOVE, REPLACE_EXISTING)
+        return try {
+            val attributes = Files.readAttributes(destination, BasicFileAttributes::class.java)
+            if (attributes.isRegularFile && attributes.size() == bytes.size.toLong()) {
+                attributes.fingerprint()
+            } else {
+                fingerprint
+            }
+        } catch (_: IOException) {
+            fingerprint
+        }
+    } catch (failure: Exception) {
+        try {
+            Files.deleteIfExists(temporary)
+        } catch (cleanupFailure: Exception) {
+            failure.addSuppressed(cleanupFailure)
+        }
+        throw failure
+    }
+}
+
+private fun readBytesBounded(file: File, maxBytes: Long): ByteArray {
+    val knownLength = file.length()
+    if (knownLength > maxBytes) throw NoteTooLargeException(file.name, maxBytes)
+    return file.inputStream().use { input ->
+        val initialCapacity = knownLength.coerceIn(32L, DEFAULT_BUFFER_SIZE.toLong() * 8).toInt()
+        val output = ByteArrayOutputStream(initialCapacity)
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        var total = 0L
+        while (true) {
+            val count = input.read(buffer, 0, minOf(buffer.size.toLong(), maxBytes - total + 1).toInt())
+            if (count == -1) break
+            total += count
+            if (total > maxBytes) throw NoteTooLargeException(file.name, maxBytes)
+            output.write(buffer, 0, count)
+        }
+        output.toByteArray()
     }
 }

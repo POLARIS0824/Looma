@@ -6,29 +6,85 @@ import com.example.looma.core.index.db.IndexedNoteEntity
 import com.example.looma.core.index.db.NoteTagEntity
 import com.example.looma.core.model.NoteId
 import com.example.looma.core.model.NotePath
+import com.example.looma.core.model.Vault
 import com.example.looma.core.model.VaultId
 import com.example.looma.core.note.FileFingerprint
+import com.example.looma.core.note.NoteChange
+import com.example.looma.core.note.NoteFiles
+import com.example.looma.core.note.NoteIndexPort
+import com.example.looma.core.note.StableRead
+import com.example.looma.core.note.fingerprint
+import java.io.File
 import java.time.Instant
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/**
- * 描述一次索引的增量更新，包含需要新增/更新的笔记列表（upserts）和需要删除的笔记路径（removed）
- */
 internal data class IndexDelta(
     val vaultId: VaultId,
     val upserts: List<IndexedNote> = emptyList(),
     val removed: List<NotePath> = emptyList(),
 )
 
-internal class IndexStore(private val database: IndexDatabase) {
+internal class IndexStore(
+    private val database: IndexDatabase,
+    private val files: NoteFiles,
+) : NoteIndexPort {
     private val dao = database.dao()
     private val writeMutex = Mutex()
     private val versions = mutableMapOf<VaultId, Long>()
+    private val _changes = MutableSharedFlow<IndexChange>(
+        extraBufferCapacity = 64,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+    val changes: SharedFlow<IndexChange> = _changes.asSharedFlow()
+
+    override suspend fun apply(change: NoteChange) {
+        if (change.changed.isEmpty() && change.removed.isEmpty()) return
+        try {
+            val upserts = mutableListOf<IndexedNote>()
+            val removed = change.removed.toMutableList()
+            for (item in change.changed) {
+                val written = item.written
+                if (written != null) {
+                    upserts += buildIndexedNote(change.vault.id, item.path, written.text, written.fingerprint)
+                } else {
+                    val file = File(File(change.vault.rootPath).canonicalFile, item.path.relativePath)
+                    when (val read = files.readStable(change.vault, item.path, file.fingerprint())) {
+                        is StableRead.Read -> upserts += buildIndexedNote(
+                            change.vault.id,
+                            item.path,
+                            read.text,
+                            read.fingerprint,
+                        )
+                        StableRead.Missing -> removed += item.path
+                        StableRead.Changed, StableRead.Unreadable -> Unit
+                    }
+                }
+            }
+            if (upserts.isEmpty() && removed.isEmpty()) return
+            val delta = IndexDelta(change.vault.id, upserts = upserts, removed = removed)
+            val newVersion = commit(delta, expectedVersion = null) ?: return
+            _changes.tryEmit(
+                IndexChange.Updated(
+                    vault = change.vault,
+                    upserts = upserts.map { it.toEntry() },
+                    removed = removed,
+                    version = newVersion,
+                ),
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+    }
 
     suspend fun load(vaultId: VaultId): List<IndexedNote> {
         val key = vaultId.value
-        // 保证快照一致性
         return database.withTransaction {
             val tagsByPath = dao.tags(key).groupBy { it.notePath }
             dao.notes(key).map { note ->
@@ -45,18 +101,34 @@ internal class IndexStore(private val database: IndexDatabase) {
         }
     }
 
-    // 基于版本号的乐观锁
     suspend fun version(vaultId: VaultId): Long = writeMutex.withLock { versions[vaultId] ?: 0L }
 
-    suspend fun applyIfVersion(delta: IndexDelta, expectedVersion: Long): Boolean =
+    suspend fun applyIfVersion(vault: Vault, delta: IndexDelta, expectedVersion: Long): Boolean {
+        val newVersion = commit(delta, expectedVersion) ?: return false
+        if (delta.upserts.isNotEmpty() || delta.removed.isNotEmpty()) {
+            _changes.tryEmit(
+                IndexChange.Updated(
+                    vault = vault,
+                    upserts = delta.upserts.map { it.toEntry() },
+                    removed = delta.removed,
+                    version = newVersion,
+                ),
+            )
+        }
+        return true
+    }
+
+    private suspend fun commit(delta: IndexDelta, expectedVersion: Long?): Long? =
         writeMutex.withLock {
             val current = versions[delta.vaultId] ?: 0L
-            if (current != expectedVersion) return@withLock false
+            if (expectedVersion != null && current != expectedVersion) return@withLock null
             if (delta.upserts.isNotEmpty() || delta.removed.isNotEmpty()) {
                 write(delta)
-                versions[delta.vaultId] = current + 1
+                val next = current + 1
+                versions[delta.vaultId] = next
+                return@withLock next
             }
-            true
+            current
         }
 
     private suspend fun write(delta: IndexDelta) {
@@ -92,3 +164,12 @@ internal class IndexStore(private val database: IndexDatabase) {
         const val MAX_SQL_PATHS = 500
     }
 }
+
+internal fun IndexedNote.toEntry() = NoteEntry(
+    id = id,
+    title = title,
+    modifiedAt = modifiedAt,
+    tags = tags.toSet(),
+    coverPath = coverPath,
+    markdownSnippet = snippet,
+)

@@ -5,6 +5,7 @@ import com.example.looma.core.index.IndexStore
 import com.example.looma.core.index.NoteIndex
 import com.example.looma.core.index.db.IndexDatabase
 import com.example.looma.core.note.NoteFiles
+import com.example.looma.core.note.NoteStore
 import com.example.looma.core.vault.VaultRepository
 import com.example.looma.core.vault.VaultStorageAccess
 import kotlinx.coroutines.CoroutineScope
@@ -17,6 +18,7 @@ class LoomaApp : Application() {
     val vaults by lazy { VaultRepository(this, vaultStorage, appScope) }
 
     private val noteFiles by lazy { NoteFiles() }
-    private val indexStore by lazy { IndexStore(IndexDatabase.build(this)) }
-    val noteIndex by lazy { NoteIndex(indexStore, noteFiles, vaults) }
+    private val indexStore by lazy { IndexStore(IndexDatabase.build(this), noteFiles) }
+    val notes by lazy { NoteStore(vaults, indexStore) }
+    val noteIndex by lazy { NoteIndex(indexStore, noteFiles, vaults, appScope) }
 }

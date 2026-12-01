@@ -66,7 +66,7 @@ internal class VaultScanner(
         }
 
         val delta = IndexDelta(vault.id, upserts = fresh, removed = plan.removed)
-        val applied = store.applyIfVersion(delta, expectedVersion = version)
+        val applied = store.applyIfVersion(vault, delta, expectedVersion = version)
         if (!applied && retryOnConflict) {
             return scanAttempt(vault, retryOnConflict = false, force = force)
         }
