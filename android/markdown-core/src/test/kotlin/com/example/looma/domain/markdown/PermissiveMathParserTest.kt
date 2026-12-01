@@ -15,7 +15,7 @@ class PermissiveMathParserTest {
     @Suppress("DEPRECATION")
     private fun parse(source: String): ASTNode =
         MarkdownParser(WikiImageFlavour(), cancellationToken = CancellationToken.NonCancellable)
-            .buildMarkdownTreeFromString(source as CharSequence)
+            .buildMarkdownTreeFromString(source)
 
     private fun ASTNode.descendants(): List<ASTNode> = listOf(this) + children.flatMap { it.descendants() }
 

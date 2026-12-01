@@ -5,157 +5,108 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.example.looma.data.vault.VaultRepository
-import com.example.looma.domain.model.Vault
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.Flow
+import com.example.looma.core.vault.VaultRepository
+import com.example.looma.core.vault.VaultStatus
+import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-class VaultSetupViewModel internal constructor(
-    private val storedVaults: Flow<Vault?>,
-    private val accessError: suspend (Vault) -> String?,
-    private val activateVault: suspend (String) -> Vault,
-    private val requireCurrentVault: suspend () -> Vault,
-) : ViewModel() {
+private sealed interface Selection {
+    data object None : Selection
+    data class Pending(val directory: File) : Selection
+    data class Connecting(val directory: File) : Selection
+}
 
-    constructor(vaultRepository: VaultRepository) : this(
-        storedVaults = vaultRepository.currentVaultFlow,
-        accessError = vaultRepository::vaultAccessError,
-        activateVault = vaultRepository::setCurrentVault,
-        requireCurrentVault = vaultRepository::requireCurrentVault,
+private data class LocalState(
+    val selection: Selection = Selection.None,
+    val error: VaultSetupError? = null,
+    val connectedPath: String? = null,
+) {
+    val locked: Boolean get() = connectedPath != null || selection is Selection.Connecting
+}
+
+class VaultSetupViewModel(private val vaults: VaultRepository) : ViewModel() {
+    private val local = MutableStateFlow(LocalState())
+
+    val uiState: StateFlow<VaultSetupUiState> = combine(
+        vaults.status, local, ::toUiState
+    ).stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5_000),
+        toUiState(vaults.status.value, local.value),
     )
 
-    private val _uiState = MutableStateFlow(VaultSetupUiState())
-    private var validation: Job? = null
-
-    val uiState: StateFlow<VaultSetupUiState> = _uiState.asStateFlow()
-
-    init {
-        viewModelScope.launch {
-            storedVaults.collect { refreshVaultStatus() }
-        }
-    }
-
-    fun refreshVaultStatus() {
-        if (_uiState.value.isBusy) return
-        validation?.cancel()
-        validation = viewModelScope.launch {
-            val vault = storedVaults.first()
-            val status = if (vault == null) {
-                VaultState.None
-            } else {
-                val reason = accessError(vault)
-                if (reason == null) VaultState.Ready(vault) else VaultState.Unavailable(vault, reason)
-            }
-            ensureActive()
-            _uiState.update { state ->
-                val activation = state.selection as? VaultSelection.Activated
-                state.copy(
-                    vaultState = status,
-                    selection = if (activation != null && activation.vault != vault) {
-                        VaultSelection.Idle
-                    } else {
-                        state.selection
-                    },
-                    actionError = if (status is VaultState.Ready && state.vaultState is VaultState.Unavailable) {
-                        null
-                    } else {
-                        state.actionError
-                    },
-                )
-            }
-        }
-    }
-
-    fun onFolderSelected(
-        path: String,
-        folderName: String,
-    ) {
-        _uiState.update { state ->
-            if (state.isBusy || state.selection is VaultSelection.Activated) state else state.copy(
-                selection = VaultSelection.Pending(VaultFolderChoice(path, folderName)),
-                actionError = null,
-            )
-        }
-    }
-
-    fun confirmSelection() {
-        val currentState = _uiState.value
-        val pending = currentState.selection as? VaultSelection.Pending
-        val currentVault = (currentState.vaultState as? VaultState.Ready)?.vault
-        if (currentState.selection != VaultSelection.Idle && pending == null) return
-        if (pending == null && currentVault == null) return
-
-        validation?.cancel()
-        _uiState.update {
-            it.copy(
-                selection = VaultSelection.Activating(pending?.folder),
-                actionError = null,
-            )
-        }
-
-        viewModelScope.launch {
-            try {
-                val vault = if (pending != null) {
-                    activateVault(pending.folder.path)
-                } else {
-                    requireCurrentVault().also { check(it == currentVault) }
-                }
-
-                _uiState.update {
-                    it.copy(
-                        vaultState = VaultState.Ready(vault),
-                        selection = VaultSelection.Activated(vault),
-                    )
-                }
-            } catch (e: CancellationException) {
-                _uiState.update {
-                    it.copy(selection = pending ?: VaultSelection.Idle)
-                }
-                throw e
-            } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(selection = pending ?: VaultSelection.Idle, actionError = VaultSetupError.GENERIC)
-                }
-            } finally {
-                refreshVaultStatus()
-            }
+    fun onFolderPicked(directory: File) {
+        local.update {
+            if (it.locked) it else it.copy(selection = Selection.Pending(directory), error = null)
         }
     }
 
     fun showError(error: VaultSetupError) {
-        _uiState.update { state ->
-            if (state.isBusy || state.selection is VaultSelection.Activated) state
-            else state.copy(actionError = error)
-        }
+        local.update { if (it.locked) it else it.copy(error = error) }
     }
 
     fun clearError() {
-        _uiState.update {
-            it.copy(actionError = null)
+        local.update { it.copy(error = null) }
+    }
+
+    fun confirm() {
+        val state = local.value
+        if (state.locked) return
+        when (val selection = state.selection) {
+            is Selection.Pending -> connect(selection.directory)
+            Selection.None -> (vaults.status.value as? VaultStatus.Ready)?.let { ready ->
+                local.update { it.copy(connectedPath = ready.vault.rootPath) }
+            }
+            is Selection.Connecting -> Unit
         }
     }
 
-    fun onActivationHandled(activation: VaultSelection.Activated) {
-        _uiState.update { state ->
-            if (state.selection === activation) state.copy(selection = VaultSelection.Idle) else state
+    private fun connect(directory: File) {
+        local.update { it.copy(selection = Selection.Connecting(directory), error = null) }
+        viewModelScope.launch {
+            val connected = try {
+                vaults.connect(directory) == null
+            } catch (_: IOException) {
+                false
+            }
+            local.update {
+                if (connected) {
+                    it.copy(connectedPath = directory.canonicalPath)
+                } else {
+                    it.copy(selection = Selection.Pending(directory), error = VaultSetupError.GENERIC)
+                }
+            }
         }
     }
 
     companion object {
-        fun factory(
-            vaultRepository: VaultRepository,
-        ): ViewModelProvider.Factory = viewModelFactory {
-            initializer {
-                VaultSetupViewModel(vaultRepository)
-            }
+        fun factory(vaults: VaultRepository): ViewModelProvider.Factory = viewModelFactory {
+            initializer { VaultSetupViewModel(vaults) }
         }
     }
+}
+
+private fun toUiState(status: VaultStatus, local: LocalState): VaultSetupUiState {
+    val selected = when (val selection = local.selection) {
+        is Selection.Pending -> selection.directory
+        is Selection.Connecting -> selection.directory
+        Selection.None -> null
+    }
+    val ready = (status as? VaultStatus.Ready)?.vault
+    return VaultSetupUiState(
+        isInitializing = status is VaultStatus.Checking,
+        currentFolderName = ready?.name,
+        selectedFolderName = selected?.name,
+        isBusy = local.selection is Selection.Connecting,
+        error = local.error
+            ?: VaultSetupError.UNAVAILABLE.takeIf { selected == null && status is VaultStatus.Unavailable },
+        connected = local.connectedPath != null && ready?.rootPath == local.connectedPath,
+    )
 }

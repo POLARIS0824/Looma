@@ -22,8 +22,8 @@ const CONTRAST_LEVEL = 0;
 
 const here = dirname(fileURLToPath(import.meta.url));
 const appSource = resolve(here, '../../app/src/main/java/com/example/looma');
-const settingsFile = resolve(appSource, 'data/settings/AppSettings.kt');
-const outputFile = resolve(appSource, 'ui/theme/PresetSchemes.kt');
+const presetFile = resolve(appSource, 'core/ui/theme/ThemePreset.kt');
+const outputFile = resolve(appSource, 'core/ui/theme/PresetSchemes.kt');
 
 const roles = [
   'primary', 'onPrimary', 'primaryContainer', 'onPrimaryContainer', 'inversePrimary',
@@ -41,9 +41,9 @@ const roles = [
 ];
 
 function readPresets() {
-  const source = readFileSync(settingsFile, 'utf8');
+  const source = readFileSync(presetFile, 'utf8');
   const body = source.match(/enum class ThemePreset\([^)]*\)\s*\{([\s\S]*?)\}/);
-  if (!body) throw new Error(`ThemePreset not found in ${settingsFile}`);
+  if (!body) throw new Error(`ThemePreset not found in ${presetFile}`);
   const presets = [...body[1].matchAll(/(\w+)\(Color\(0x([0-9A-Fa-f]{8})\)\)/g)]
     .map(([, name, argb]) => ({ name, argb: parseInt(argb, 16) >>> 0 }));
   if (presets.length === 0) throw new Error('ThemePreset has no seeded entries');
@@ -66,13 +66,12 @@ function schemeCall(seed, dark) {
 
 function render(presets) {
   const lines = [
-    'package com.example.looma.ui.theme',
+    'package com.example.looma.core.ui.theme',
     '',
     'import androidx.compose.material3.ColorScheme',
     'import androidx.compose.material3.darkColorScheme',
     'import androidx.compose.material3.lightColorScheme',
     'import androidx.compose.ui.graphics.Color',
-    'import com.example.looma.data.settings.ThemePreset',
     '',
   ];
   for (const { name, argb } of presets) {

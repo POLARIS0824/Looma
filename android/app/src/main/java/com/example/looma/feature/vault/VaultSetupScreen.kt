@@ -11,13 +11,56 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.example.looma.R
-import com.example.looma.ui.components.ErrorBanner
-import com.example.looma.ui.components.FeatureAction
-import com.example.looma.ui.components.FeatureActionStyle
-import com.example.looma.ui.components.FeaturePage
-import com.example.looma.ui.components.FeatureStatus
-import com.example.looma.ui.components.FeatureStatusCard
-import com.example.looma.ui.theme.LoomaTheme
+import com.example.looma.core.ui.components.ErrorBanner
+import com.example.looma.core.ui.components.FeatureAction
+import com.example.looma.core.ui.components.FeatureActionStyle
+import com.example.looma.core.ui.components.FeaturePage
+import com.example.looma.core.ui.components.FeatureStatus
+import com.example.looma.core.ui.components.FeatureStatusCard
+import com.example.looma.core.ui.theme.LoomaTheme
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
+import com.example.looma.core.vault.VaultStorageAccess
+
+@Composable
+fun VaultSetupRoute(
+    viewModel: VaultSetupViewModel,
+    storage: VaultStorageAccess,
+    onConnected: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val chooseFolder = rememberVaultFolderChooser(storage, viewModel::onFolderPicked, viewModel::showError)
+    val currentOnConnected by rememberUpdatedState(onConnected)
+
+    LaunchedEffect(uiState.connected) {
+        if (uiState.connected) currentOnConnected()
+    }
+    NavigationBackHandler(
+        state = rememberNavigationEventState(NavigationEventInfo.None),
+        isBackEnabled = uiState.isBusy,
+        onBackCompleted = {},
+    )
+
+    VaultSetupScreen(
+        selectedFolderName = uiState.selectedFolderName,
+        currentFolderName = uiState.currentFolderName,
+        isInitializing = uiState.isInitializing,
+        isBusy = uiState.isBusy,
+        error = uiState.error,
+        onChooseFolderClick = {
+            viewModel.clearError()
+            chooseFolder()
+        },
+        onConfirmClick = viewModel::confirm,
+        modifier = modifier,
+    )
+}
 
 @Composable
 fun VaultSetupScreen(

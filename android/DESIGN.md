@@ -57,7 +57,7 @@ Expressive 不是让所有元素都更醒目。先确定页面的主任务，再
 - 页面直接使用 M3 token，例如 `MaterialTheme.typography.titleLarge` 和 `MaterialTheme.colorScheme.onSurfaceVariant`。
 - `LoomaTokens` 只放 M3 没有的角色：
   - 浅色和深色主题取不同 surface 级别的颜色，即 `page`、`noteCanvas`、`card`、`cardInset`、`sheet` 和 `searchField`。
-  - 从 M3 角色派生、改过行高、字重或字体特性的样式，即 `heroTitle`、`noteBody`、`noteCode`、`noteHeadings`、`homeNotePreview`、`count` 和 `cardMeta`。
+  - 从 M3 角色派生、改过行高、字重或字体特性的样式，即 `heroTitle`、`noteBody`、`noteCode`、`noteHeadings`、`notePreview`、`count` 和 `cardMeta`。
 - 和 M3 角色一一对应的别名要删掉，调用处改回 M3 名字。别名包括：
   - 颜色：`title`、`body`、`muted`、`accent`、`accentContainer`、`avatarRing`、`chip`、`onChip`、`divider` 和 `error`。
   - 字体：`pageTitle`、`sectionTitle`、`cardTitle`、`cardBody`、`folderName`、`body`、`supporting`、`avatar` 和 `noteTitle`。

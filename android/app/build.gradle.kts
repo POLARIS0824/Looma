@@ -31,7 +31,7 @@ android {
         applicationId = "io.github.polaris0824.looma"
         minSdk = 26
         targetSdk = 37
-        versionCode = 2
+        versionCode = 1
         versionName = "0.3.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -47,16 +47,8 @@ android {
                 storePassword = storePw
                 keyAlias = alias
                 keyPassword = keyPw
-                enableV3Signing = true
             }
-        } else if (signingProp("LOOMA_REQUIRE_SIGNING") == "true") {
-            throw GradleException("LOOMA_REQUIRE_SIGNING is set, but the LOOMA_STORE_* / LOOMA_KEY_* signing values are missing or the keystore does not exist.")
         }
-    }
-
-    dependenciesInfo {
-        includeInApk = false
-        includeInBundle = false
     }
 
     buildTypes {
@@ -70,12 +62,10 @@ android {
             )
             ndk {
                 debugSymbolLevel = "SYMBOL_TABLE"
-                abiFilters += "arm64-v8a"
             }
         }
         create("devRelease") {
             initWith(getByName("release"))
-            ndk.abiFilters.clear()
             matchingFallbacks += listOf("release")
             signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = false
@@ -96,8 +86,8 @@ android {
     }
     sourceSets {
         named("devRelease") {
-            java.directories += "src/debug/java"
-            kotlin.directories += "src/debug/java"
+            java.srcDir("src/debug/java")
+            kotlin.srcDir("src/debug/java")
         }
     }
 }
@@ -149,6 +139,7 @@ dependencies {
     implementation(libs.sora.editor)
 
     ksp(libs.androidx.room.compiler)
+    ksp(libs.firebase.ai.ksp.processor)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.ktor.client.mock)
@@ -169,7 +160,7 @@ val verifyTypography = tasks.register("verifyTypography") {
     group = "verification"
     description = "Fails when a screen hardcodes a font size, weight or family instead of using LoomaTokens."
     val sourceDir = file("src/main/java/com/example/looma")
-    val exempt = listOf("ui/theme/", "ui/markdown/")
+    val exempt = listOf("core/ui/theme/", "core/ui/markdown/")
     inputs.dir(sourceDir)
     doLast {
         val forbidden = listOf(
@@ -210,3 +201,35 @@ tasks.matching {
 }.configureEach {
     enabled = false
 }
+
+val verifyFeatureBoundaries = tasks.register("verifyFeatureBoundaries") {
+    group = "verification"
+    description = "Fails when core imports a feature, or a feature imports another feature outside its api package."
+    val sourceDir = file("src/main/java/com/example/looma")
+    inputs.dir(sourceDir)
+    doLast {
+        val featureImport = Regex("""^import com\.example\.looma\.feature\.(\w+)\.(\w+)""")
+        val offenders = mutableListOf<String>()
+        sourceDir.walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .forEach { file ->
+                val relative = file.relativeTo(sourceDir).invariantSeparatorsPath
+                val owner = when {
+                    relative.startsWith("core/") -> "core"
+                    relative.startsWith("feature/") -> relative.split('/')[1]
+                    else -> return@forEach
+                }
+                file.readLines().forEachIndexed { index, line ->
+                    val match = featureImport.find(line.trim()) ?: return@forEachIndexed
+                    val (feature, layer) = match.destructured
+                    val allowed = owner != "core" && (feature == owner || layer == "api")
+                    if (!allowed) offenders += "$relative:${index + 1}  ${line.trim()}"
+                }
+            }
+        if (offenders.isNotEmpty()) {
+            throw GradleException("Feature boundary violations:\n" + offenders.joinToString("\n"))
+        }
+    }
+}
+
+tasks.matching { it.name == "check" }.configureEach { dependsOn(verifyFeatureBoundaries) }
