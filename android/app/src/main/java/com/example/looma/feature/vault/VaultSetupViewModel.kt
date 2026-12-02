@@ -78,7 +78,7 @@ class VaultSetupViewModel(private val vaults: VaultRepository) : ViewModel() {
             }
             local.update {
                 if (connected) {
-                    it.copy(connectedPath = directory.canonicalPath)
+                    it.copy(selection = Selection.None, connectedPath = directory.canonicalPath)
                 } else {
                     it.copy(selection = Selection.Pending(directory), error = VaultSetupError.GENERIC)
                 }
