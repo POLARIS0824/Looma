@@ -1,0 +1,219 @@
+@file:OptIn(
+    androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class,
+)
+
+package com.example.looma.feature.home.components
+
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScope
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
+import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.dp
+import com.example.looma.R
+import com.example.looma.core.model.FolderPath
+import com.example.looma.core.model.NoteId
+import com.example.looma.core.model.VaultFolder
+import com.example.looma.core.ui.components.SectionHeader
+import com.example.looma.core.ui.notecard.FadedMarkdownPreview
+import com.example.looma.core.ui.notecard.NoteCard
+import com.example.looma.core.ui.notecard.NoteGrid
+import com.example.looma.core.ui.notecard.NoteGridDefaults
+import com.example.looma.core.ui.notecard.sharedCardBounds
+import com.example.looma.core.ui.theme.LoomaTokens
+import com.example.looma.feature.home.HomeFilesState
+import com.example.looma.feature.home.HomeSelection
+import com.example.looma.feature.home.RecentReveal
+
+@Composable
+internal fun HomeFilesGrid(
+    files: HomeFilesState,
+    isGridMode: Boolean,
+    selection: HomeSelection,
+    recentReveal: RecentReveal?,
+    onRecentRevealed: (RecentReveal) -> Unit,
+    onFolderClick: (VaultFolder) -> Unit,
+    onFolderLongClick: (VaultFolder) -> Unit,
+    onNoteClick: (NoteId) -> Unit,
+    onNoteLongClick: (NoteId) -> Unit,
+    modifier: Modifier = Modifier,
+    gridState: LazyStaggeredGridState = rememberLazyStaggeredGridState(),
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+) {
+    val selectedFolder = (selection as? HomeSelection.Folder)?.folder?.path
+    val recentState = rememberLazyListState()
+    val acknowledge = rememberUpdatedState(onRecentRevealed)
+    val targetIndex = recentReveal?.let { request -> files.recents.indexOfFirst { it.id == request.noteId } } ?: -1
+    LaunchedEffect(recentReveal, targetIndex, files.path) {
+        val request = recentReveal ?: return@LaunchedEffect
+        if (!files.isAtRoot || targetIndex < 0) return@LaunchedEffect
+        gridState.animateScrollToItem(0)
+        recentState.animateScrollToItem(targetIndex)
+        acknowledge.value(request)
+    }
+    val motion = MaterialTheme.motionScheme
+    NoteGrid(
+        isGridMode = isGridMode,
+        modifier = modifier.consumeWindowInsets(contentPadding),
+        state = gridState,
+        contentPadding = NoteGridDefaults.contentPadding(extra = contentPadding),
+    ) {
+        if (files.isAtRoot) {
+            if (files.recents.isNotEmpty()) {
+                item(key = "recents-header", span = StaggeredGridItemSpan.FullLine) {
+                    SectionHeader(
+                        title = stringResource(R.string.home_section_recents),
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = motion.defaultEffectsSpec(),
+                            placementSpec = motion.defaultSpatialSpec(),
+                            fadeOutSpec = motion.fastEffectsSpec(),
+                        ),
+                        parentSpacing = NoteGridDefaults.Gap,
+                    )
+                }
+                item(key = "recents-row", span = StaggeredGridItemSpan.FullLine) {
+                    HomeRecentRow(
+                        items = files.recents,
+                        selection = selection.noteIds,
+                        listState = recentState,
+                        onNoteClick = onNoteClick,
+                        onNoteLongClick = onNoteLongClick,
+                    )
+                }
+            }
+            if (files.folders.isNotEmpty()) {
+                item(key = "folders-header", span = StaggeredGridItemSpan.FullLine) {
+                    SectionHeader(
+                        title = stringResource(R.string.home_section_folders),
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = motion.defaultEffectsSpec(),
+                            placementSpec = motion.defaultSpatialSpec(),
+                            fadeOutSpec = motion.fastEffectsSpec(),
+                        ),
+                        first = files.recents.isEmpty(),
+                        parentSpacing = NoteGridDefaults.Gap,
+                    )
+                }
+                folderSection(files.folders, isGridMode, selectedFolder, motion, onFolderClick, onFolderLongClick)
+            }
+            if (files.notes.isNotEmpty()) {
+                item(key = "notes-header", span = StaggeredGridItemSpan.FullLine) {
+                    SectionHeader(
+                        title = stringResource(R.string.home_section_notes),
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = motion.defaultEffectsSpec(),
+                            placementSpec = motion.defaultSpatialSpec(),
+                            fadeOutSpec = motion.fastEffectsSpec(),
+                        ),
+                        first = files.recents.isEmpty() && files.folders.isEmpty(),
+                        parentSpacing = NoteGridDefaults.Gap,
+                    )
+                }
+            }
+        } else {
+            if (files.isEmpty) {
+                item(key = "empty-folder", span = StaggeredGridItemSpan.FullLine) {
+                    Text(
+                        text = stringResource(R.string.home_empty_folder),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                    )
+                }
+            }
+            folderSection(files.folders, isGridMode, selectedFolder, motion, onFolderClick, onFolderLongClick)
+        }
+
+        items(
+            items = files.notes,
+            key = { "note:${it.id.vaultId.value}/${it.id.path.relativePath}" },
+        ) { note ->
+            val isSelected = note.id in selection.noteIds
+            val tags = remember(note.tags) { note.tags.take(2).map { AnnotatedString("#$it") } }
+            NoteCard(
+                title = AnnotatedString(note.title),
+                isSelected = isSelected,
+                onClick = { onNoteClick(note.id) },
+                onLongClick = { onNoteLongClick(note.id) },
+                coverPath = note.coverPath,
+                tags = tags,
+                modifier = Modifier
+                    .animateItem(
+                        fadeInSpec = motion.defaultEffectsSpec(),
+                        placementSpec = motion.defaultSpatialSpec(),
+                        fadeOutSpec = motion.fastEffectsSpec(),
+                    )
+                    .sharedCardBounds(key = note.id),
+            ) { colors ->
+                FadedMarkdownPreview(
+                    markdown = note.markdownSnippet,
+                    bodyColor = colors.body,
+                    containerColor = colors.container,
+                    emptyTextStyle = LoomaTokens.type.notePreview.body,
+                    previewTypography = LoomaTokens.type.notePreview,
+                    onSelectedContainer = isSelected,
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 160.dp),
+                )
+            }
+        }
+    }
+}
+
+private fun LazyStaggeredGridScope.folderSection(
+    folders: List<VaultFolder>,
+    isGridMode: Boolean,
+    selectedFolder: FolderPath?,
+    motion: MotionScheme,
+    onFolderClick: (VaultFolder) -> Unit,
+    onFolderLongClick: (VaultFolder) -> Unit,
+) {
+    if (folders.isEmpty()) return
+    if (isGridMode) {
+        items(
+            items = folders,
+            key = { "folder:${it.path.relativePath}" },
+        ) { folder ->
+            HomeFolderCard(
+                item = folder,
+                isSelected = folder.path == selectedFolder,
+                onClick = { onFolderClick(folder) },
+                onLongClick = { onFolderLongClick(folder) },
+                modifier = Modifier.animateItem(
+                    fadeInSpec = motion.defaultEffectsSpec(),
+                    placementSpec = motion.defaultSpatialSpec(),
+                    fadeOutSpec = motion.fastEffectsSpec(),
+                ),
+            )
+        }
+    } else {
+        item(key = "folders-group", span = StaggeredGridItemSpan.FullLine) {
+            HomeFolderGroup(
+                folders = folders,
+                selected = selectedFolder,
+                onFolderClick = onFolderClick,
+                onFolderLongClick = onFolderLongClick,
+                modifier = Modifier.animateItem(
+                    fadeInSpec = motion.defaultEffectsSpec(),
+                    placementSpec = motion.defaultSpatialSpec(),
+                    fadeOutSpec = motion.fastEffectsSpec(),
+                ),
+            )
+        }
+    }
+}

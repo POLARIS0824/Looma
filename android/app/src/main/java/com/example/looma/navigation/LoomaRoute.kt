@@ -11,6 +11,9 @@ sealed interface LoomaRoute : NavKey {
 
     @Serializable
     data object Home : LoomaRoute
+
+    @Serializable
+    data object Trash : LoomaRoute
 }
 
 internal fun VaultStatus.rootRoute(): LoomaRoute? = when (this) {

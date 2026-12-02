@@ -1,7 +1,9 @@
 package com.example.looma.navigation
 
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -15,7 +17,9 @@ import androidx.navigation3.ui.NavDisplay
 import com.example.looma.LaunchGate
 import com.example.looma.LoomaApp
 import com.example.looma.core.ui.components.LoadingPage
-import com.example.looma.core.ui.components.MessagePage
+import com.example.looma.core.ui.notecard.LocalSharedTransitionScope
+import com.example.looma.feature.home.HomeRoute
+import com.example.looma.feature.home.trash.TrashRoute
 import com.example.looma.feature.vault.VaultSetupRoute
 import com.example.looma.feature.vault.VaultSetupViewModel
 
@@ -45,39 +49,62 @@ fun LoomaNavGraph(
         }
     }
 
-    NavDisplay(
-        backStack = backStack,
-        modifier = modifier,
-        onBack = {
-            if (backStack.size > 1) {
-                backStack.removeLastOrNull()
-            }
-        },
-        entryDecorators = listOf(
-            rememberSaveableStateHolderNavEntryDecorator(),
-            rememberViewModelStoreNavEntryDecorator(),
-        ),
-        entryProvider = entryProvider {
-            entry<LoomaRoute.VaultSetup> {
-                VaultSetupRoute(
-                    viewModel = viewModel(factory = VaultSetupViewModel.factory(app.vaults)),
-                    storage = app.vaultStorage,
-                    onConnected = {
-                        backStack.clear()
-                        backStack.add(LoomaRoute.Home)
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-            entry<LoomaRoute.Home> {
-                HomePlaceholder(onChangeVault = { backStack.add(LoomaRoute.VaultSetup) })
-            }
-        },
-    )
-}
-
-// TODO: 临时文件
-@Composable
-fun HomePlaceholder(onChangeVault: () -> Unit) {
-    MessagePage(title = "Home", actionLabel = "Change vault", onAction = onChangeVault)
+    SharedTransitionLayout(modifier = modifier) {
+        CompositionLocalProvider(LocalSharedTransitionScope provides this) {
+            NavDisplay(
+                backStack = backStack,
+                modifier = Modifier.fillMaxSize(),
+                onBack = {
+                    if (backStack.size > 1) {
+                        backStack.removeLastOrNull()
+                    }
+                },
+                entryDecorators = listOf(
+                    rememberSaveableStateHolderNavEntryDecorator(),
+                    rememberViewModelStoreNavEntryDecorator(),
+                ),
+                entryProvider = entryProvider {
+                    entry<LoomaRoute.VaultSetup> {
+                        VaultSetupRoute(
+                            viewModel = viewModel(factory = VaultSetupViewModel.factory(app.vaults)),
+                            storage = app.vaultStorage,
+                            onConnected = {
+                                backStack.clear()
+                                backStack.add(LoomaRoute.Home)
+                            },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                    entry<LoomaRoute.Home> {
+                        HomeRoute(
+                            viewModel = viewModel(factory = app.home.homeViewModelFactory),
+                            storage = app.home.storage,
+                            onOpenNote = {},
+                            onCreatedNote = {},
+                            onMenuClick = {
+                                if (backStack.lastOrNull() != LoomaRoute.Trash) {
+                                    backStack.add(LoomaRoute.Trash)
+                                }
+                            },
+                            onSettingsClick = {},
+                            searchField = { _, trailing -> trailing() },
+                            searchOverlay = { _, _, _, _, _ -> },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                    entry<LoomaRoute.Trash> {
+                        TrashRoute(
+                            viewModel = viewModel(factory = app.home.trashViewModelFactory),
+                            onNavigateUp = {
+                                if (backStack.size > 1) {
+                                    backStack.removeLastOrNull()
+                                }
+                            },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                },
+            )
+        }
+    }
 }
