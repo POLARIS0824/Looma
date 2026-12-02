@@ -1,0 +1,247 @@
+package com.example.looma.core.note
+
+import com.example.looma.core.model.FolderPath
+import com.example.looma.core.model.ImageSource
+import com.example.looma.core.model.NoteId
+import com.example.looma.core.model.NotePath
+import com.example.looma.core.model.NoteRevision
+import com.example.looma.core.model.Vault
+import com.example.looma.core.model.VaultId
+import java.io.File
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class NoteFileStoreAndRulesTest {
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    private fun newVault(): Pair<File, Vault> {
+        val root = tempFolder.newFolder()
+        return root to Vault(VaultId("v1"), root.absolutePath)
+    }
+
+    @Test
+    fun createDeduplicatesAndSanitizesNames() = runTest {
+        val (_, vault) = newVault()
+        val store = NoteFileStore(vault)
+
+        val first = store.create("a/b:c", FolderPath.Root, "one")
+        val second = store.create("a/b:c", FolderPath.Root, "two")
+        val untitled = store.create("   ...", FolderPath.Root, "")
+
+        assertEquals(NotePath("a_b_c.md"), first.id.path)
+        assertEquals(NotePath("a_b_c (1).md"), second.id.path)
+        assertEquals(NotePath("Untitled.md"), untitled.id.path)
+    }
+
+    @Test
+    fun pathRulesRejectTraversalInvalidNamesAndHiddenFiles() {
+        val (root, _) = newVault()
+        val rules = VaultPathRules(root)
+
+        fun expectFailure(expected: VaultFileFailure, block: () -> Unit) {
+            try {
+                block()
+                fail("Expected $expected")
+            } catch (e: VaultFileException) {
+                assertEquals(expected, e.failure)
+            }
+        }
+
+        expectFailure(VaultFileFailure.INVALID_PATH) { rules.noteFile(NotePath("../escape.md")) }
+        expectFailure(VaultFileFailure.INVALID_PATH) { rules.noteFile(NotePath("a/b.txt")) }
+        expectFailure(VaultFileFailure.INVALID_NAME) { rules.createFolder(FolderPath.Root, "bad:name") }
+        expectFailure(VaultFileFailure.INVALID_NAME) { rules.createFolder(FolderPath.Root, "a".repeat(73)) }
+        expectFailure(VaultFileFailure.INVALID_NAME) { rules.createFolder(FolderPath.Root, ".hidden") }
+
+        val hiddenTrash = File(root, ".looma/trash/sample.md").apply {
+            parentFile.mkdirs()
+            writeText("secret")
+        }
+        assertTrue(hiddenTrash.isFile)
+        expectFailure(VaultFileFailure.INVALID_PATH) {
+            rules.noteFile(NotePath(".looma/trash/sample.md"))
+        }
+    }
+
+    @Test
+    fun saveChecksOptimisticConcurrencyAndOverwriteBacksUp() = runTest {
+        val (root, vault) = newVault()
+        val store = NoteFileStore(vault)
+        val created = store.create("Note", FolderPath.Root, "v1")
+        val diskFile = File(root, created.id.path.relativePath)
+
+        diskFile.writeText("external-v2")
+        val externalRevision = NoteRevision.of("external-v2".toByteArray())
+
+        try {
+            store.save(created.id, "mine", NoteWriteMode.Checked(created.revision))
+            fail("Expected NoteChangedExternallyException")
+        } catch (e: NoteChangedExternallyException) {
+            assertEquals(externalRevision, e.actualRevision)
+        }
+
+        val overwritten = store.save(created.id, "mine", NoteWriteMode.Overwrite(externalRevision))
+        assertEquals("mine", overwritten.content)
+        val backups = File(root, ".looma/conflicts").listFiles().orEmpty()
+        assertEquals(1, backups.size)
+        assertEquals("external-v2", backups.single().readText())
+    }
+
+    @Test
+    fun invalidUtf8RejectedInStrictReadAndCheckedSaveButAllowedInOverwrite() = runTest {
+        val (root, vault) = newVault()
+        val store = NoteFileStore(vault)
+        val badBytes = byteArrayOf(0xC3.toByte(), 0x28.toByte())
+        val file = File(root, "broken.md").apply { writeBytes(badBytes) }
+        val id = NoteId(vault.id, NotePath("broken.md"))
+        val rev = NoteRevision.of(badBytes)
+
+        try {
+            store.read(id, requireUtf8 = true)
+            fail("Expected UnsupportedNoteEncoding")
+        } catch (_: UnsupportedNoteEncoding) {
+        }
+
+        try {
+            store.save(id, "valid utf8", NoteWriteMode.Checked(rev))
+            fail("Expected UnsupportedNoteEncoding in Checked mode")
+        } catch (_: UnsupportedNoteEncoding) {
+        }
+
+        val saved = store.save(id, "valid utf8", NoteWriteMode.Overwrite(rev))
+        assertEquals("valid utf8", saved.content)
+        assertEquals("valid utf8", file.readText())
+    }
+
+    @Test
+    fun conflictCopyReusesPreviousOrForksAndTruncatesMultibyteNameSafely() = runTest {
+        val (root, vault) = newVault()
+        val store = NoteFileStore(vault)
+        val longChinese = "测".repeat(72)
+        val created = store.create(longChinese, FolderPath.Root, "base")
+
+        val copy1 = store.saveConflictCopy(created.id, "draft1", previous = null)
+        assertTrue(File(root, copy1.id.path.relativePath).name.toByteArray(Charsets.UTF_8).size <= 255)
+
+        val copy2 = store.saveConflictCopy(
+            created.id,
+            "draft2",
+            previous = ConflictCopy(copy1.id, copy1.revision),
+        )
+        assertEquals(copy1.id, copy2.id)
+        assertEquals("draft2", File(root, copy2.id.path.relativePath).readText())
+
+        File(root, copy2.id.path.relativePath).writeText("external-edit")
+        val copy3 = store.saveConflictCopy(
+            created.id,
+            "draft3",
+            previous = ConflictCopy(copy2.id, copy2.revision),
+        )
+        assertFalse(copy3.id == copy2.id)
+
+        assertFalse(store.discardConflictCopy(created.id, ConflictCopy(copy2.id, copy2.revision)))
+        assertTrue(store.discardConflictCopy(created.id, ConflictCopy(copy3.id, copy3.revision)))
+        assertFalse(File(root, copy3.id.path.relativePath).exists())
+    }
+
+    @Test
+    fun trashRestoreFolderDeleteAndTrashIfWorkAsExpected() = runTest {
+        val (root, vault) = newVault()
+        val store = NoteFileStore(vault)
+        val rules = VaultPathRules(root)
+
+        val n1 = store.create("One", FolderPath("sub"), "body1")
+        val n2 = store.create("Two", FolderPath("sub"), "body2")
+
+        val trashed = store.trash(n1.id)
+        assertEquals(n1.id.path, trashed.originalPath)
+        assertEquals("One", trashed.title)
+        assertEquals(1, store.trashed().size)
+
+        File(root, n1.id.path.relativePath).writeText("occupying")
+        val conflictRestore = store.restoreTrashed(listOf(trashed.trashId))
+        assertEquals(0, conflictRestore.outcome.succeeded)
+        assertEquals(1, conflictRestore.outcome.failed)
+
+        File(root, n1.id.path.relativePath).delete()
+        val okRestore = store.restoreTrashed(listOf(trashed.trashId))
+        assertEquals(listOf(n1.id), okRestore.restored)
+        assertEquals("body1", File(root, n1.id.path.relativePath).readText())
+
+        try {
+            rules.trashFolder(FolderPath("sub"), expected = listOf(n1.id.path))
+            fail("Expected mismatch IO failure")
+        } catch (e: VaultFileException) {
+            assertEquals(VaultFileFailure.IO, e.failure)
+        }
+
+        val expectedPaths = rules.folderNotePaths(FolderPath("sub"))
+        val folderDeleted = rules.trashFolder(FolderPath("sub"), expected = expectedPaths)
+        assertEquals(2, folderDeleted.records.size)
+        assertTrue(folderDeleted.directoryRemoved)
+
+        assertEquals(ExternalTrashResult.Missing, store.trashIf(NotePath("none.md")) { true })
+        val n3 = store.create("Three", FolderPath.Root, "body3")
+        assertEquals(ExternalTrashResult.Skipped, store.trashIf(n3.id.path) { false })
+        assertEquals(ExternalTrashResult.Trashed, store.trashIf(n3.id.path) { true })
+        assertFalse(File(root, n3.id.path.relativePath).exists())
+    }
+
+    @Test
+    fun noteFilesRespectsMaxSizeLimit() {
+        val (root, _) = newVault()
+        val huge = File(root, "huge.md").apply {
+            writeBytes(ByteArray((MAX_MARKDOWN_BYTES + 1).toInt()))
+        }
+        try {
+            readMarkdownBytes(huge)
+            fail("Expected NoteTooLargeException")
+        } catch (_: NoteTooLargeException) {
+        }
+    }
+
+    @Test
+    fun attachmentResolutionRespectsSecurityPriorityAndCacheInvalidation() {
+        val (root, _) = newVault()
+        val note = File(root, "dir/note.md").apply {
+            parentFile.mkdirs()
+            writeText("")
+        }
+        val nested = File(root, "assets/pic.png").apply {
+            parentFile.mkdirs()
+            writeBytes(byteArrayOf(1))
+        }
+        File(root, ".looma/hidden.png").apply {
+            parentFile.mkdirs()
+            writeBytes(byteArrayOf(1))
+        }
+
+        assertEquals(
+            ImageSource.Remote("https://example.com/a.png", null),
+            resolveImageSource(root.absolutePath, note.absolutePath, "https://example.com/a.png"),
+        )
+        assertNull(resolveImageSource(root.absolutePath, note.absolutePath, "http://example.com/a.png"))
+        assertNull(resolveImageSource(root.absolutePath, note.absolutePath, ".looma/hidden.png"))
+        assertNull(resolveImageSource(root.absolutePath, note.absolutePath, "../outside.png"))
+        assertEquals(
+            ImageSource.Local(nested.canonicalPath, null),
+            resolveImageSource(root.absolutePath, note.absolutePath, "pic.png"),
+        )
+
+        val newlyAdded = File(root, "assets/later.png").apply { writeBytes(byteArrayOf(2)) }
+        assertNull(resolveImageSource(root.absolutePath, note.absolutePath, "later.png"))
+        invalidateAttachmentIndex(root)
+        assertEquals(
+            ImageSource.Local(newlyAdded.canonicalPath, null),
+            resolveImageSource(root.absolutePath, note.absolutePath, "later.png"),
+        )
+    }
+}
