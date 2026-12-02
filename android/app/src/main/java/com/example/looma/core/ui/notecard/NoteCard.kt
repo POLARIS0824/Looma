@@ -1,0 +1,206 @@
+package com.example.looma.core.ui.notecard
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import com.example.looma.R
+import com.example.looma.core.model.ImageSource
+import com.example.looma.core.ui.image.rememberImageRequest
+import com.example.looma.core.ui.markdown.MarkdownDensity
+import com.example.looma.core.ui.markdown.MarkdownPreview
+import com.example.looma.core.ui.theme.LoomaPreviewTypography
+import com.example.looma.core.ui.theme.LoomaTokens
+
+@Immutable
+data class NoteCardColors(
+    val container: Color,
+    val title: Color,
+    val body: Color,
+) {
+    val icon: Color get() = body
+    val selectedCheck: Color get() = body
+}
+
+@Composable
+fun noteCardColors(isSelected: Boolean): NoteCardColors {
+    val scheme = MaterialTheme.colorScheme
+    val colors = LoomaTokens.colors
+    val spec = MaterialTheme.motionScheme.defaultEffectsSpec<Color>()
+    val container by animateColorAsState(
+        targetValue = if (isSelected) scheme.secondaryContainer else colors.card,
+        animationSpec = spec,
+        label = "cardContainer",
+    )
+    val title by animateColorAsState(
+        targetValue = if (isSelected) scheme.onSecondaryContainer else scheme.onSurface,
+        animationSpec = spec,
+        label = "cardTitle",
+    )
+    val body by animateColorAsState(
+        targetValue = if (isSelected) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+        animationSpec = spec,
+        label = "cardBody",
+    )
+    return NoteCardColors(
+        container = container,
+        title = title,
+        body = body,
+    )
+}
+
+@Composable
+fun NoteCard(
+    title: AnnotatedString,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
+    onClickLabel: String? = null,
+    coverPath: String? = null,
+    titleMaxLines: Int = 2,
+    tags: List<AnnotatedString> = emptyList(),
+    tagMaxLines: Int = 1,
+    body: @Composable ColumnScope.(NoteCardColors) -> Unit,
+) {
+    val selectLabel = stringResource(R.string.home_select_note_label)
+    val colors = noteCardColors(isSelected)
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics { selected = isSelected },
+        shape = MaterialTheme.shapes.largeIncreased,
+        colors = CardDefaults.cardColors(containerColor = colors.container, contentColor = colors.title),
+        border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .combinedClickable(
+                    onClickLabel = onClickLabel,
+                    onLongClickLabel = if (onLongClick != null) selectLabel else null,
+                    onLongClick = onLongClick,
+                    onClick = onClick,
+                ),
+        ) {
+            coverPath?.let { path ->
+                AsyncImage(
+                    model = rememberImageRequest(ImageSource.Local(path)),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxWidth().height(150.dp),
+                )
+            }
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMediumEmphasized,
+                    color = colors.title,
+                    maxLines = titleMaxLines,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                body(colors)
+                if (tags.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        tags.forEach { tag ->
+                            NoteCardChip(tag, isSelected, maxLines = tagMaxLines)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun FadedMarkdownPreview(
+    markdown: String,
+    bodyColor: Color,
+    containerColor: Color,
+    emptyTextStyle: TextStyle,
+    modifier: Modifier = Modifier,
+    previewTypography: LoomaPreviewTypography? = null,
+    onSelectedContainer: Boolean = false,
+) {
+    if (markdown.isBlank()) {
+        Box(modifier) {
+            Text(
+                text = stringResource(R.string.home_empty_note),
+                style = emptyTextStyle,
+                color = bodyColor,
+            )
+        }
+    } else {
+        Box(modifier.clipToBounds()) {
+            MarkdownPreview(
+                markdown = markdown,
+                density = MarkdownDensity.Compact,
+                typography = previewTypography,
+                textColor = bodyColor,
+                onSelectedContainer = onSelectedContainer,
+            )
+            val fadeBrush = remember(containerColor) {
+                Brush.verticalGradient(
+                    0.72f to Color.Transparent,
+                    1f to containerColor,
+                )
+            }
+            Box(
+                Modifier.matchParentSize().background(fadeBrush),
+            )
+        }
+    }
+}
+
+@Composable
+private fun NoteCardChip(label: AnnotatedString, onSelectedCard: Boolean, maxLines: Int) {
+    Surface(
+        shape = MaterialTheme.shapes.small,
+        color = if (onSelectedCard) LoomaTokens.colors.card else LoomaTokens.colors.cardInset,
+    ) {
+        Text(
+            text = label,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            style = LoomaTokens.type.cardMeta,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}

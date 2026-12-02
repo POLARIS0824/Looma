@@ -17,8 +17,4 @@ fun isCompactWindow(): Boolean {
 @Composable
 fun pageMargin(): Dp = if (isCompactWindow()) 16.dp else 24.dp
 
-// TODO: 只有 home 在用，考虑放入 feature/home
-@Composable
-fun noteGridMargin(): Dp = if (isCompactWindow()) 8.dp else 16.dp
-
 private val CompactWidthLimit = 600.dp
