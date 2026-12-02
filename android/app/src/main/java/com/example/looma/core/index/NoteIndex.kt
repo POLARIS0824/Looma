@@ -4,7 +4,9 @@ import com.example.looma.core.model.NoteId
 import com.example.looma.core.model.NotePath
 import com.example.looma.core.model.Vault
 import com.example.looma.core.model.VaultFolder
+import com.example.looma.core.model.wiki.WikiContext
 import com.example.looma.core.note.NoteFiles
+import com.example.looma.core.note.NoteStore
 import com.example.looma.core.vault.VaultRepository
 import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
@@ -16,6 +18,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+// core/index 的对外门面
 
 data class NoteEntry(
     val id: NoteId,
@@ -48,6 +52,7 @@ class NoteIndex internal constructor(
     private val store: IndexStore,
     files: NoteFiles,
     private val vaults: VaultRepository,
+    private val notes: NoteStore,
     scope: CoroutineScope,
 ) {
     private val scanner = VaultScanner(store, files)
@@ -83,6 +88,7 @@ class NoteIndex internal constructor(
 
     suspend fun refresh(force: Boolean = false): NoteListing {
         val vault = vaults.requireCurrentVault()
+        notes.recoverPending(vault, retryStalled = true)
         val scan = scanner.scan(vault, force = force)
         return NoteListing(
             vault = vault,
@@ -93,6 +99,8 @@ class NoteIndex internal constructor(
             version = scan.version,
         ).also { _listing.value = it }
     }
+
+    suspend fun wikiContext(id: NoteId): WikiContext = store.wikiContext(id)
 
     private fun applyUpdate(change: IndexChange.Updated) {
         _listing.update { current ->

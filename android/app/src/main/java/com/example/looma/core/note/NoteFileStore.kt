@@ -24,17 +24,18 @@ import kotlinx.coroutines.withContext
 internal data class StoredMarkdown(
     val id: NoteId,
     val content: String,
+    val sizeBytes: Long,
     val modifiedAt: Instant,
     val revision: NoteRevision,
     val fingerprint: FileFingerprint?,
 )
 
 internal class NoteFileStore(private val vault: Vault) {
-    private fun rules(): VaultPathRules = VaultPathRules(File(vault.rootPath))
+    private val rules by lazy { VaultPathRules(File(vault.rootPath)) }
 
     private fun requireVault(id: NoteId): VaultPathRules {
         if (id.vaultId != vault.id) throw VaultFileException(VaultFileFailure.NOT_FOUND)
-        return rules()
+        return rules
     }
 
     suspend fun read(id: NoteId, requireUtf8: Boolean = false): StoredMarkdown = withContext(Dispatchers.IO) {
@@ -46,7 +47,6 @@ internal class NoteFileStore(private val vault: Vault) {
     }
 
     suspend fun create(title: String, folder: FolderPath, content: String): StoredMarkdown = withContext(Dispatchers.IO) {
-        val rules = rules()
         if (content.isEmpty()) {
             val file = rules.newNoteFile(folder, title, fallbackName = UNTITLED_FALLBACK)
             return@withContext storedMarkdown(rules.rootDir, file, byteArrayOf(), FileFingerprint(0L, file.lastModified()))
@@ -71,11 +71,7 @@ internal class NoteFileStore(private val vault: Vault) {
         val before = file.fingerprint()
         val current = readMarkdownBytes(file)
         val actualRevision = NoteRevision.of(current)
-        val expectedRevision = when (mode) {
-            is NoteWriteMode.Checked -> mode.revision
-            is NoteWriteMode.Overwrite -> mode.revision
-        }
-        if (actualRevision != expectedRevision) throw NoteChangedExternallyException(actualRevision)
+        if (actualRevision != mode.revision) throw NoteChangedExternallyException(actualRevision)
         val bytes = markdownBytes(content)
         if (mode is NoteWriteMode.Checked && content == editableText(current)) {
             return@withContext storedMarkdown(rules.rootDir, file, current, verifiedFingerprint(file, before, current))
@@ -128,6 +124,66 @@ internal class NoteFileStore(private val vault: Vault) {
         val actual = NoteRevision.of(readMarkdownBytes(file))
         if (actual != expectedRevision) throw NoteChangedExternallyException(actual)
         if (!file.delete()) throw VaultFileException(VaultFileFailure.IO)
+    }
+
+    suspend fun trash(id: NoteId): TrashedNote = withContext(Dispatchers.IO) {
+        val rules = requireVault(id)
+        val record = rules.trash(rules.noteFile(id.path))
+        TrashedNote(record.trashId, record.originalPath, record.deletedAt)
+    }
+
+    suspend fun trashed(): List<TrashedNote> = withContext(Dispatchers.IO) {
+        rules.trashed().map { record ->
+            TrashedNote(record.trashId, record.originalPath, record.deletedAt)
+        }
+    }
+
+    suspend fun restoreTrashed(trashIds: List<String>): TrashRestoreOutcome = withContext(Dispatchers.IO) {
+        val (restored, outcome) = bulkOverTrash(rules, trashIds) { record ->
+            rules.restore(record)
+            NoteId(vault.id, record.originalPath)
+        }
+        TrashRestoreOutcome(restored, outcome)
+    }
+
+    suspend fun deleteTrashed(trashIds: List<String>): TrashBulkOutcome = withContext(Dispatchers.IO) {
+        bulkOverTrash(rules, trashIds) { record -> rules.deletePermanently(record) }.second
+    }
+
+    suspend fun trashIf(path: NotePath, condition: (File) -> Boolean): ExternalTrashResult =
+        withContext(Dispatchers.IO) {
+            val file = try {
+                rules.noteFile(path)
+            } catch (error: VaultFileException) {
+                if (error.failure == VaultFileFailure.NOT_FOUND) return@withContext ExternalTrashResult.Missing
+                throw error
+            }
+            if (!condition(file)) return@withContext ExternalTrashResult.Skipped
+            rules.trash(file)
+            ExternalTrashResult.Trashed
+        }
+
+    private fun <T> bulkOverTrash(
+        rules: VaultPathRules,
+        trashIds: List<String>,
+        action: (TrashRecord) -> T,
+    ): Pair<List<T>, TrashBulkOutcome> {
+        val records = rules.trashed().associateBy { it.trashId }
+        val results = mutableListOf<T>()
+        var failed = 0
+        for (trashId in trashIds) {
+            val record = records[trashId]
+            if (record == null) {
+                failed++
+                continue
+            }
+            try {
+                results += action(record)
+            } catch (_: IOException) {
+                failed++
+            }
+        }
+        return results to TrashBulkOutcome(results.size, failed)
     }
 
     private fun conflictCopyDirectory(id: NoteId, rules: VaultPathRules): File {
@@ -234,6 +290,7 @@ internal class NoteFileStore(private val vault: Vault) {
     ): StoredMarkdown = StoredMarkdown(
         id = NoteId(vault.id, NotePath(file.relativeTo(root).invariantSeparatorsPath)),
         content = content,
+        sizeBytes = bytes.size.toLong(),
         modifiedAt = Instant.ofEpochMilli(fingerprint?.modifiedAtMillis ?: file.lastModified()),
         revision = NoteRevision.of(bytes),
         fingerprint = fingerprint,

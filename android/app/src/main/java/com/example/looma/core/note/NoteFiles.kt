@@ -78,7 +78,7 @@ class NoteFiles {
                 }
                 if (attributes.isDirectory) {
                     // 过滤隐藏目录
-                    if (child.name.startsWith('.') || !isInside(rootDir, child)) continue
+                    if (child.name.startsWith('.') || !child.isInside(rootDir)) continue
                     val path = FolderPath(child.relativeTo(rootDir).invariantSeparatorsPath)
                     folders += VaultFolder(vaultId = vault.id, path = path)
                     if (depth + 1 < MAX_DEPTH) {
@@ -90,7 +90,7 @@ class NoteFiles {
                 }
                 // 只收集 md 文件
                 if (!attributes.isRegularFile || !child.extension.equals("md", ignoreCase = true)) continue
-                if (!isInside(rootDir, child)) continue
+                if (!child.isInside(rootDir)) continue
                 val path = NotePath(child.relativeTo(rootDir).invariantSeparatorsPath)
                 notes[path] = attributes.fingerprint()
             }
@@ -133,17 +133,15 @@ class NoteFiles {
         return StableRead.Changed
     }
 
-    private fun isInside(rootDir: File, candidate: File): Boolean = runCatching {
-        val canonical = candidate.canonicalFile.path
-        val rootPath = rootDir.path
-        canonical == rootPath || canonical.startsWith(rootPath + File.separator)
-    }.getOrDefault(false)
-
     private companion object {
         const val MAX_DEPTH = 40
         const val MAX_READ_ATTEMPTS = 3
     }
 }
+
+internal fun File.isInside(rootDir: File): Boolean = runCatching {
+    canonicalFile.toPath().startsWith(rootDir.toPath())
+}.getOrDefault(false)
 
 internal fun readMarkdownBytes(file: File): ByteArray = readBytesBounded(file, MAX_MARKDOWN_BYTES)
 
@@ -186,7 +184,7 @@ internal fun writeBytesAtomically(
     }
 }
 
-private fun readBytesBounded(file: File, maxBytes: Long): ByteArray {
+internal fun readBytesBounded(file: File, maxBytes: Long): ByteArray {
     val knownLength = file.length()
     if (knownLength > maxBytes) throw NoteTooLargeException(file.name, maxBytes)
     return file.inputStream().use { input ->

@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 1,
-    "identityHash": "860008fa71009c084877a62b3bff5893",
+    "identityHash": "79f0622228115b500007dd7947fda4ac",
     "entities": [
       {
         "tableName": "indexed_note",
@@ -122,11 +122,76 @@
             ]
           }
         ]
+      },
+      {
+        "tableName": "note_link",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`vaultId` TEXT NOT NULL, `notePath` TEXT NOT NULL, `ordinal` INTEGER NOT NULL, `target` TEXT NOT NULL, PRIMARY KEY(`vaultId`, `notePath`, `ordinal`), FOREIGN KEY(`vaultId`, `notePath`) REFERENCES `indexed_note`(`vaultId`, `path`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "vaultId",
+            "columnName": "vaultId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "notePath",
+            "columnName": "notePath",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ordinal",
+            "columnName": "ordinal",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "target",
+            "columnName": "target",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "vaultId",
+            "notePath",
+            "ordinal"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_note_link_vaultId_notePath",
+            "unique": false,
+            "columnNames": [
+              "vaultId",
+              "notePath"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_note_link_vaultId_notePath` ON `${TABLE_NAME}` (`vaultId`, `notePath`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "indexed_note",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "vaultId",
+              "notePath"
+            ],
+            "referencedColumns": [
+              "vaultId",
+              "path"
+            ]
+          }
+        ]
       }
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '860008fa71009c084877a62b3bff5893')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '79f0622228115b500007dd7947fda4ac')"
     ]
   }
 }

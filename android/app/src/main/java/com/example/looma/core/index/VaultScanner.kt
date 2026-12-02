@@ -44,7 +44,7 @@ internal class VaultScanner(
         for (path in plan.toRead) {
             coroutineContext.ensureActive()
             when (val read = files.readStable(vault, path, tree.notes.getValue(path))) {
-                is StableRead.Read -> fresh += buildIndexedNote(vault.id, path, read.text, read.fingerprint)
+                is StableRead.Read -> fresh += buildIndexedNote(vault, path, read.text, read.fingerprint)
                 StableRead.Missing -> {
                     sawConcurrentChange = true
                     indexedByPath[path]?.let(retained::add)

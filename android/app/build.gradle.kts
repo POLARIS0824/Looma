@@ -79,6 +79,11 @@ android {
     buildFeatures {
         compose = true
     }
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+        }
+    }
     packaging {
         jniLibs {
             useLegacyPackaging = true
@@ -141,6 +146,8 @@ dependencies {
     ksp(libs.androidx.room.compiler)
     ksp(libs.firebase.ai.ksp.processor)
     testImplementation(libs.junit)
+    testImplementation(libs.androidx.junit)
+    testImplementation(libs.robolectric)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.ktor.client.mock)
     testImplementation(libs.org.json)
@@ -204,11 +211,13 @@ tasks.matching {
 
 val verifyFeatureBoundaries = tasks.register("verifyFeatureBoundaries") {
     group = "verification"
-    description = "Fails when core imports a feature, or a feature imports another feature outside its api package."
+    description = "Fails when core/feature dependency boundaries are violated."
     val sourceDir = file("src/main/java/com/example/looma")
     inputs.dir(sourceDir)
     doLast {
         val featureImport = Regex("""^import com\.example\.looma\.feature\.(\w+)\.(\w+)""")
+        val dataImport = Regex("""^import com\.example\.looma\.data\.""")
+        val indexImport = Regex("""^import com\.example\.looma\.core\.index\.""")
         val offenders = mutableListOf<String>()
         sourceDir.walkTopDown()
             .filter { it.isFile && it.extension == "kt" }
@@ -219,11 +228,19 @@ val verifyFeatureBoundaries = tasks.register("verifyFeatureBoundaries") {
                     relative.startsWith("feature/") -> relative.split('/')[1]
                     else -> return@forEach
                 }
+                val forbidIndex = relative.startsWith("core/note/") || relative.startsWith("core/model/")
                 file.readLines().forEachIndexed { index, line ->
-                    val match = featureImport.find(line.trim()) ?: return@forEachIndexed
+                    val trimmed = line.trim()
+                    if (dataImport.containsMatchIn(trimmed)) {
+                        offenders += "$relative:${index + 1}  $trimmed"
+                    }
+                    if (forbidIndex && indexImport.containsMatchIn(trimmed)) {
+                        offenders += "$relative:${index + 1}  $trimmed"
+                    }
+                    val match = featureImport.find(trimmed) ?: return@forEachIndexed
                     val (feature, layer) = match.destructured
                     val allowed = owner != "core" && (feature == owner || layer == "api")
-                    if (!allowed) offenders += "$relative:${index + 1}  ${line.trim()}"
+                    if (!allowed) offenders += "$relative:${index + 1}  $trimmed"
                 }
             }
         if (offenders.isNotEmpty()) {

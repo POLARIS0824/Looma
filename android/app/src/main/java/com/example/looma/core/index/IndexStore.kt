@@ -3,12 +3,15 @@ package com.example.looma.core.index
 import androidx.room.withTransaction
 import com.example.looma.core.index.db.IndexDatabase
 import com.example.looma.core.index.db.IndexedNoteEntity
+import com.example.looma.core.index.db.NoteLinkEntity
 import com.example.looma.core.index.db.NoteTagEntity
 import com.example.looma.core.model.NoteId
 import com.example.looma.core.model.NotePath
 import com.example.looma.core.model.Vault
 import com.example.looma.core.model.VaultId
+import com.example.looma.core.model.wiki.WikiContext
 import com.example.looma.core.note.FileFingerprint
+import com.example.looma.core.note.LinkHint
 import com.example.looma.core.note.NoteChange
 import com.example.looma.core.note.NoteFiles
 import com.example.looma.core.note.NoteIndexPort
@@ -37,6 +40,7 @@ internal class IndexStore(
     private val dao = database.dao()
     private val writeMutex = Mutex()
     private val versions = mutableMapOf<VaultId, Long>()
+    private var wikiSnapshot: WikiSnapshot? = null
     private val _changes = MutableSharedFlow<IndexChange>(
         extraBufferCapacity = 64,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
@@ -51,12 +55,12 @@ internal class IndexStore(
             for (item in change.changed) {
                 val written = item.written
                 if (written != null) {
-                    upserts += buildIndexedNote(change.vault.id, item.path, written.text, written.fingerprint)
+                    upserts += buildIndexedNote(change.vault, item.path, written.text, written.fingerprint)
                 } else {
                     val file = File(File(change.vault.rootPath).canonicalFile, item.path.relativePath)
                     when (val read = files.readStable(change.vault, item.path, file.fingerprint())) {
                         is StableRead.Read -> upserts += buildIndexedNote(
-                            change.vault.id,
+                            change.vault,
                             item.path,
                             read.text,
                             read.fingerprint,
@@ -83,10 +87,29 @@ internal class IndexStore(
         }
     }
 
+    override suspend fun linkHints(vaultId: VaultId): Map<NotePath, LinkHint> =
+        load(vaultId).associate { note ->
+            note.id.path to LinkHint(
+                fingerprint = note.fingerprint,
+                links = note.links,
+                hasCover = note.coverPath != null,
+            )
+        }
+
+    suspend fun wikiContext(id: NoteId): WikiContext {
+        val snapshot = writeMutex.withLock {
+            val cached = wikiSnapshot
+            if (cached?.vaultId == id.vaultId) return@withLock cached
+            WikiSnapshot(id.vaultId, load(id.vaultId)).also { wikiSnapshot = it }
+        }
+        return snapshot.context(id)
+    }
+
     suspend fun load(vaultId: VaultId): List<IndexedNote> {
         val key = vaultId.value
         return database.withTransaction {
             val tagsByPath = dao.tags(key).groupBy { it.notePath }
+            val linksByPath = dao.links(key).groupBy { it.notePath }
             dao.notes(key).map { note ->
                 IndexedNote(
                     id = NoteId(vaultId, NotePath(note.path)),
@@ -96,6 +119,7 @@ internal class IndexStore(
                     modifiedAt = Instant.ofEpochMilli(note.modifiedAt),
                     fingerprint = FileFingerprint(note.sizeBytes, note.modifiedAt),
                     tags = tagsByPath[note.path].orEmpty().map { it.tag },
+                    links = linksByPath[note.path].orEmpty().map { it.target },
                 )
             }
         }
@@ -126,6 +150,10 @@ internal class IndexStore(
                 write(delta)
                 val next = current + 1
                 versions[delta.vaultId] = next
+                val wiki = wikiSnapshot
+                if (wiki?.vaultId == delta.vaultId && wiki.changesWith(delta)) {
+                    wikiSnapshot = null
+                }
                 return@withLock next
             }
             current
@@ -136,13 +164,21 @@ internal class IndexStore(
             val vaultId = delta.vaultId.value
             val upsertPaths = delta.upserts.map { it.id.path.relativePath }
             if (upsertPaths.isNotEmpty()) {
-                upsertPaths.chunked(MAX_SQL_PATHS).forEach { dao.deleteTags(vaultId, it) }
+                upsertPaths.chunked(MAX_SQL_PATHS).forEach {
+                    dao.deleteTags(vaultId, it)
+                    dao.deleteLinks(vaultId, it)
+                }
                 dao.upsertNotes(delta.upserts.map { it.toEntity(vaultId) })
                 val tags = delta.upserts.flatMap { note ->
                     val path = note.id.path.relativePath
                     note.tags.mapIndexed { index, tag -> NoteTagEntity(vaultId, path, tag, index) }
                 }
                 if (tags.isNotEmpty()) dao.insertTags(tags)
+                val links = delta.upserts.flatMap { note ->
+                    val path = note.id.path.relativePath
+                    note.links.mapIndexed { index, target -> NoteLinkEntity(vaultId, path, index, target) }
+                }
+                if (links.isNotEmpty()) dao.insertLinks(links)
             }
             if (delta.removed.isNotEmpty()) {
                 delta.removed.map { it.relativePath }.chunked(MAX_SQL_PATHS).forEach { dao.deleteNotes(vaultId, it) }

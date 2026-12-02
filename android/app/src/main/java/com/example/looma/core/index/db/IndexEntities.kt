@@ -34,3 +34,23 @@ internal data class NoteTagEntity(
     val tag: String,
     val ordinal: Int,
 )
+
+@Entity(
+    tableName = "note_link",
+    primaryKeys = ["vaultId", "notePath", "ordinal"],
+    foreignKeys = [
+        ForeignKey(
+            entity = IndexedNoteEntity::class,
+            parentColumns = ["vaultId", "path"],
+            childColumns = ["vaultId", "notePath"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [Index("vaultId", "notePath")],
+)
+internal data class NoteLinkEntity(
+    val vaultId: String,
+    val notePath: String,
+    val ordinal: Int,
+    val target: String,
+)

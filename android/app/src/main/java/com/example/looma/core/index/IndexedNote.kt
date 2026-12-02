@@ -2,14 +2,17 @@ package com.example.looma.core.index
 
 import com.example.looma.core.model.NoteId
 import com.example.looma.core.model.NotePath
-import com.example.looma.core.model.VaultId
+import com.example.looma.core.model.Vault
 import com.example.looma.core.model.removeMarkdownSuffix
+import com.example.looma.core.model.wiki.LocalNoteLink
 import com.example.looma.core.note.FileFingerprint
 import com.example.looma.core.note.extractNoteTitle
+import com.example.looma.core.note.resolveCover
 import com.example.looma.domain.markdown.InlineTagSpan
 import com.example.looma.domain.markdown.MarkdownIndex
 import com.example.looma.domain.markdown.findInlineTags
 import com.example.looma.domain.markdown.forEachLineRange
+import java.io.File
 import java.time.Instant
 
 internal data class IndexedNote(
@@ -20,10 +23,11 @@ internal data class IndexedNote(
     val modifiedAt: Instant,
     val fingerprint: FileFingerprint,
     val tags: List<String>,
+    val links: List<String>,
 )
 
 internal fun buildIndexedNote(
-    vaultId: VaultId,
+    vault: Vault,
     path: NotePath,
     text: String,
     fingerprint: FileFingerprint,
@@ -31,14 +35,21 @@ internal fun buildIndexedNote(
     val fallbackTitle = path.relativePath.substringAfterLast('/').removeMarkdownSuffix()
     val ast = MarkdownIndex.extractMetadata(text, forIndex = true)
     val title = extractNoteTitle(text, fallbackTitle, ast)
+    val root = File(vault.rootPath)
+    val noteFile = File(root, path.relativePath)
+    val links = ast.indexedLinks.map { it.target } +
+        ast.inlineDestinations.mapNotNull { link ->
+            LocalNoteLink.resolve(path, link.target)?.relativePath
+        }
     return IndexedNote(
-        id = NoteId(vaultId, path),
+        id = NoteId(vault.id, path),
         title = title,
         snippet = markdownSnippetOf(text, title, ast.bodyStart),
-        coverPath = null,
+        coverPath = resolveCover(root, noteFile, ast.imageReferences),
         modifiedAt = Instant.ofEpochMilli(fingerprint.modifiedAtMillis),
         fingerprint = fingerprint,
         tags = ast.tags.toList(),
+        links = links,
     )
 }
 

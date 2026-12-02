@@ -20,5 +20,5 @@ class LoomaApp : Application() {
     private val noteFiles by lazy { NoteFiles() }
     private val indexStore by lazy { IndexStore(IndexDatabase.build(this), noteFiles) }
     val notes by lazy { NoteStore(vaults, indexStore) }
-    val noteIndex by lazy { NoteIndex(indexStore, noteFiles, vaults, appScope) }
+    val noteIndex by lazy { NoteIndex(indexStore, noteFiles, vaults, notes, appScope) }
 }
