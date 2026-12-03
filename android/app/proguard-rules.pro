@@ -11,26 +11,14 @@
     @androidx.annotation.Keep *;
 }
 
-# kotlinx.serialization (Navigation 3 routes, API DTOs, settings)
--keepattributes RuntimeVisibleAnnotations,AnnotationDefault
--keepclassmembers class com.example.looma.** {
-    *** Companion;
-}
--keepclasseswithmembers class com.example.looma.** {
-    kotlinx.serialization.KSerializer serializer(...);
-}
-
-# Room database & entities
--keep class * extends androidx.room.RoomDatabase
--keep @androidx.room.Entity class com.example.looma.** { *; }
-
-# Native JNI callbacks (LiteRT-LM, MediaPipe, :embedding, RaTeX)
--keepclasseswithmembernames class * {
-    native <methods>;
-}
--keep class com.example.looma.embedding.** { *; }
--keep class com.google.ai.edge.litertlm.** { *; }
--keep class com.google.mediapipe.** { *; }
+# Native JNI callbacks for LiteRT-LM and MediaPipe (neither AAR ships consumer rules)
+-keep class com.google.mediapipe.framework.* { *; }
+-keep class com.google.ai.edge.litertlm.LiteRtLmJni { *; }
+-keep class com.google.ai.edge.litertlm.LiteRtLmJni$* { *; }
+-keep class com.google.ai.edge.litertlm.LiteRtLmJniException { *; }
+-keep class * implements com.google.ai.edge.litertlm.LiteRtLmJni$JniMessageCallback { *; }
+-keep class * implements com.google.ai.edge.litertlm.LiteRtLmJni$JniInferenceCallback { *; }
+-keep class com.google.ai.edge.litertlm.EmbeddingCallback { *; }
 
 # Optional MediaPipe internal/build-time classes referenced by mediapipe-retrieval AAR
 -dontwarn com.google.auto.value.extension.memoized.Memoized

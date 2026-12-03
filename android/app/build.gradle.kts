@@ -7,10 +7,6 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
-if (file("google-services.json").exists()) {
-    apply(plugin = "com.google.gms.google-services")
-}
-
 val localProps = Properties().apply {
     val f = rootProject.file("local.properties")
     if (f.exists()) f.inputStream().use { load(it) }
@@ -48,18 +44,20 @@ android {
                 keyAlias = alias
                 keyPassword = keyPw
             }
+        } else if (signingProp("LOOMA_REQUIRE_SIGNING").equals("true", ignoreCase = true)) {
+            throw GradleException(
+                "LOOMA_REQUIRE_SIGNING=true but release signing config is incomplete or keystore file does not exist.",
+            )
         }
     }
 
     buildTypes {
         release {
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
-            isMinifyEnabled = true
-            isShrinkResources = true
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro",
-            )
+            optimization {
+                enable = true
+            }
+            proguardFiles("proguard-rules.pro")
             ndk {
                 debugSymbolLevel = "SYMBOL_TABLE"
             }
@@ -68,8 +66,9 @@ android {
             initWith(getByName("release"))
             matchingFallbacks += listOf("release")
             signingConfig = signingConfigs.getByName("debug")
-            isMinifyEnabled = false
-            isShrinkResources = false
+            optimization {
+                enable = false
+            }
         }
     }
     compileOptions {
@@ -131,9 +130,6 @@ dependencies {
     implementation(libs.androidx.work.runtime)
     implementation(libs.kotlinx.serialization.core)
     implementation(libs.kotlinx.serialization.json)
-    implementation(platform(libs.firebase.bom))
-    implementation(libs.firebase.ai)
-    implementation(libs.firebase.ai.ondevice)
     implementation(libs.markdown.renderer.m3)
     implementation(libs.ratex.compose)
     implementation(libs.coil.compose)
@@ -144,7 +140,6 @@ dependencies {
     implementation(libs.sora.editor)
 
     ksp(libs.androidx.room.compiler)
-    ksp(libs.firebase.ai.ksp.processor)
     testImplementation(libs.junit)
     testImplementation(libs.androidx.junit)
     testImplementation(libs.robolectric)
@@ -158,9 +153,6 @@ dependencies {
     androidTestImplementation(libs.androidx.room.testing)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
-    debugImplementation(libs.firebase.appcheck.debug)
-    releaseImplementation(libs.firebase.appcheck.playintegrity)
-    "devReleaseImplementation"(libs.firebase.appcheck.debug)
 }
 
 val verifyTypography = tasks.register("verifyTypography") {
