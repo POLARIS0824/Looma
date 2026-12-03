@@ -3,7 +3,7 @@ package com.example.looma.feature.note.data
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.example.looma.feature.note.domain.ToolbarItem
-import com.example.looma.feature.note.ui.NoteEditorSettingsViewModel
+import com.example.looma.feature.note.ui.settings.NoteEditorSettingsViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first

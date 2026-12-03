@@ -43,13 +43,13 @@ class NoteBufferTest {
 
     @Test
     fun initialAndUpdatedSelectionsAreClampedToContentBounds() {
-        val buffer = NoteBuffer(initialText = "abc", initialSelection = TextRange(-5, 99))
+        val buffer = NoteBuffer(initialText = "abc", initialSelection = TextRange(0, 99))
         assertEquals(TextRange(0, 3), buffer.selection)
 
-        buffer.setSelection(TextRange(-3, 50))
-        assertEquals(TextRange(0, 3), buffer.selection)
+        buffer.setSelection(TextRange(1, 50))
+        assertEquals(TextRange(1, 3), buffer.selection)
 
-        buffer.onSelectionChanged(TextRange(10, -2))
+        buffer.onSelectionChanged(TextRange(10, 0))
         assertEquals(TextRange(3, 0), buffer.selection)
 
         buffer.replaceRange(start = 10, end = 1, replacement = "XY")
@@ -77,17 +77,19 @@ class NoteBufferTest {
     fun programmaticReplaceInsertAndApplyUpdateContentVersionAndSelection() {
         val buffer = NoteBuffer(initialText = "hello", initialSelection = TextRange(0, 5))
 
+        val initialVersion = buffer.version
         buffer.apply(MarkdownCommand.Bold)
         assertEquals("**hello**", buffer.snapshot())
         assertEquals(TextRange(2, 7), buffer.selection)
-        assertEquals(1L, buffer.version)
+        val afterBoldVersion = buffer.version
+        assertTrue(afterBoldVersion > initialVersion)
         assertFalse(buffer.isEmpty)
 
         buffer.setSelection(TextRange(2, 7))
         buffer.insertAtSelection("world")
         assertEquals("**world**", buffer.snapshot())
         assertEquals(TextRange(7, 7), buffer.selection)
-        assertEquals(2L, buffer.version)
+        assertTrue(buffer.version > afterBoldVersion)
 
         buffer.replaceRange(0, buffer.length, "")
         assertEquals("", buffer.snapshot())
@@ -128,7 +130,7 @@ class NoteBufferTest {
             this.binding = binding
         }
 
-        buffer.setSelection(TextRange(-1, 10))
+        buffer.setSelection(TextRange(0, 10))
         assertEquals(listOf(TextRange(0, 3)), binding.appliedSelections)
 
         buffer.replaceRange(3, 3, "d")

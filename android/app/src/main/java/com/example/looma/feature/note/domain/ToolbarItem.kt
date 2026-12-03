@@ -4,12 +4,12 @@ package com.example.looma.feature.note.domain
  * 作为工具栏按钮的全集定义，
  * 把每个按钮的枚举项和持久化用的稳定字符串 id（如 "bold"、"h1"）绑定在一起
  */
-enum class ToolbarItem(val id: String) {
+enum class ToolbarItem(val id: String, val isAvailable: Boolean = true) {
     Undo("undo"),
     Redo("redo"),
     WikiLink("wikilink"),
     InsertImage("image"),
-    InsertFile("file"),
+    InsertFile("file", isAvailable = false),
     Bold("bold"),
     Italic("italic"),
     Strikethrough("strikethrough"),

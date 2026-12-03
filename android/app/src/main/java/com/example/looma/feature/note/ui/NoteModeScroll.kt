@@ -19,8 +19,6 @@ import kotlin.math.roundToInt
 // 实现阅读态（LazyListState）与编辑态（NoteEditorController）切换时的视线位置双向锚定，
 // 以及按段落打开（openPassage）、大纲/查找跳转（navigateToRange）和 Weave 当前焦点获取（currentWeaveFocus）
 
-enum class NoteMode { Read, Edit }
-
 internal data class ReadingAnchor(
     val sourceOffset: Int,
     val block: ReadingBlock?,

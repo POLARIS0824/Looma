@@ -12,6 +12,8 @@ import com.example.looma.feature.note.domain.TextSelection
 import io.github.rosemoe.sora.text.Content
 import io.github.rosemoe.sora.text.ContentListener
 
+// 草稿正文的唯一变更入口
+
 internal interface EditorBinding {
     fun beforeExternalEdit()
     fun applySelection(range: TextRange)
@@ -167,7 +169,7 @@ private fun clampedRange(range: TextRange, length: Int): TextRange =
 private fun readCursorRange(content: Content): TextRange =
     TextRange(content.cursor.left, content.cursor.right)
 
-private fun applyCursorSelection(content: Content, range: TextRange) {
+internal fun applyCursorSelection(content: Content, range: TextRange) {
     val from = minOf(range.start, range.end).coerceIn(0, content.length)
     val to = maxOf(range.start, range.end).coerceIn(0, content.length)
     val left = content.indexer.getCharPosition(from)
