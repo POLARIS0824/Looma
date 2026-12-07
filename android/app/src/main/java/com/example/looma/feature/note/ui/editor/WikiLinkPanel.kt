@@ -126,26 +126,39 @@ internal fun WikiLinkPanel(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
+                val cardColor = LoomaTokens.colors.card
+                val cardMetaStyle = LoomaTokens.type.cardMeta
+                val colorScheme = MaterialTheme.colorScheme
+                val typography = MaterialTheme.typography
+                val itemColors = ListItemDefaults.segmentedColors(containerColor = cardColor)
                 LazyColumn(
                     modifier = Modifier
                         .heightIn(max = 216.dp)
                         .padding(top = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
                 ) {
-                    itemsIndexed(matches, key = { _, it -> it.id.path.relativePath }) { index, note ->
+                    itemsIndexed(
+                        items = matches,
+                        key = { _, it -> it.id.path.relativePath },
+                        contentType = { _, it ->
+                            if (it.id.path.relativePath.substringBeforeLast('/', "").isNotEmpty()) {
+                                "wiki-with-folder"
+                            } else {
+                                "wiki-root"
+                            }
+                        },
+                    ) { index, note ->
                         val folder = note.id.path.relativePath.substringBeforeLast('/', "")
                         SegmentedListItem(
                             onClick = { onPick(note) },
                             shapes = ListItemDefaults.segmentedShapes(index, matches.size),
-                            colors = ListItemDefaults.segmentedColors(
-                                containerColor = LoomaTokens.colors.card,
-                            ),
+                            colors = itemColors,
                             supportingContent = if (folder.isNotEmpty()) {
                                 {
                                     Text(
                                         text = folder,
-                                        style = LoomaTokens.type.cardMeta,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        style = cardMetaStyle,
+                                        color = colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -156,8 +169,8 @@ internal fun WikiLinkPanel(
                         ) {
                             Text(
                                 text = note.title,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
+                                style = typography.titleMedium,
+                                color = colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )

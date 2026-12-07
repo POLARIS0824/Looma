@@ -200,6 +200,8 @@ internal fun TrashScreen(
                         LinearWavyProgressIndicator(Modifier.fillMaxWidth())
                     }
                     val motion = MaterialTheme.motionScheme
+                    val restoreLabel = stringResource(R.string.trash_restore)
+                    val deleteLabel = stringResource(R.string.trash_delete)
                     LazyColumn(
                         modifier = Modifier.weight(1f).widthIn(max = PageMaxWidth).fillMaxWidth(),
                         contentPadding = PaddingValues(
@@ -210,11 +212,17 @@ internal fun TrashScreen(
                         ),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        items(state.items, key = { it.trashId }) { item ->
+                        items(
+                            items = state.items,
+                            key = { it.trashId },
+                            contentType = { "trash-row" },
+                        ) { item ->
                             TrashRow(
                                 item = item,
                                 isRestoring = state.busy == TrashBusy.Row(item.trashId),
                                 actionsEnabled = state.busy == TrashBusy.None,
+                                restoreLabel = restoreLabel,
+                                deleteLabel = deleteLabel,
                                 onRestoreClick = { onRestoreClick(item.trashId) },
                                 onDeleteClick = { onAskDelete(item) },
                                 modifier = Modifier.animateItem(
@@ -304,10 +312,13 @@ private fun TrashRow(
     item: TrashEntry,
     isRestoring: Boolean,
     actionsEnabled: Boolean,
+    restoreLabel: String,
+    deleteLabel: String,
     onRestoreClick: () -> Unit,
     onDeleteClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val formattedDeletedAt = remember(item.deletedAt) { formatDateTime(item.deletedAt) }
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.largeIncreased,
@@ -336,7 +347,7 @@ private fun TrashRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = stringResource(R.string.trash_deleted_at, formatDateTime(item.deletedAt)),
+                    text = stringResource(R.string.trash_deleted_at, formattedDeletedAt),
                     style = LoomaTokens.type.cardMeta,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -357,7 +368,7 @@ private fun TrashRow(
                         ) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_restore),
-                                contentDescription = stringResource(R.string.trash_restore),
+                                contentDescription = restoreLabel,
                             )
                         }
                         IconButton(
@@ -367,7 +378,7 @@ private fun TrashRow(
                         ) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_delete),
-                                contentDescription = stringResource(R.string.trash_delete),
+                                contentDescription = deleteLabel,
                             )
                         }
                     }

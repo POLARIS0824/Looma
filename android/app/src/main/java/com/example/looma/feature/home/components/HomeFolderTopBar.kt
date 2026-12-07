@@ -59,7 +59,7 @@ internal fun HomeFolderTopBar(
     val density = LocalDensity.current
     val bodyStyle = MaterialTheme.typography.bodyLarge
     val searchFieldPadding = TextFieldDefaults.contentPaddingWithoutLabel()
-    val (searchFieldHeight, searchAppBarHeight) = remember(searchPlaceholder, bodyStyle, density, searchFieldPadding) {
+    val (searchFieldHeight, searchAppBarHeight) = remember(textMeasurer, searchPlaceholder, bodyStyle, density, searchFieldPadding) {
         val searchLineHeight = textMeasurer.measure(
             text = searchPlaceholder,
             style = bodyStyle,

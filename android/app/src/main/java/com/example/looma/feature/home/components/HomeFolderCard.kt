@@ -40,9 +40,9 @@ internal fun HomeFolderCard(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
+    actionsLabel: String = stringResource(R.string.home_folder_actions_description),
 ) {
     val colors = noteCardColors(isSelected)
-    val actionsLabel = stringResource(R.string.home_folder_actions_description)
     Card(
         modifier = modifier
             .fillMaxWidth()
@@ -84,9 +84,9 @@ internal fun HomeFolderGroup(
     onFolderClick: (VaultFolder) -> Unit,
     onFolderLongClick: (VaultFolder) -> Unit,
     modifier: Modifier = Modifier,
+    actionsLabel: String = stringResource(R.string.home_folder_actions_description),
 ) {
     if (folders.isEmpty()) return
-    val actionsLabel = stringResource(R.string.home_folder_actions_description)
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),

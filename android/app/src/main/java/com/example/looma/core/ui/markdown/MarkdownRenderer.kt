@@ -22,12 +22,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.TextUnit
@@ -49,15 +53,17 @@ import com.mikepenz.markdown.compose.elements.MarkdownCodeFence
 import com.mikepenz.markdown.compose.elements.MarkdownDivider
 import com.mikepenz.markdown.compose.elements.MarkdownText
 import com.mikepenz.markdown.compose.extendedspans.ExtendedSpans
-import com.mikepenz.markdown.m3.markdownColor
-import com.mikepenz.markdown.m3.markdownTypography
+import com.mikepenz.markdown.model.DefaultMarkdownColors
+import com.mikepenz.markdown.model.DefaultMarkdownTypography
+import com.mikepenz.markdown.model.MarkdownAlertPadding
 import com.mikepenz.markdown.model.MarkdownColors
 import com.mikepenz.markdown.model.MarkdownExtendedSpans
 import com.mikepenz.markdown.model.MarkdownPadding
 import com.mikepenz.markdown.model.MarkdownTypography
+import com.mikepenz.markdown.model.markdownAlertColors
+import com.mikepenz.markdown.model.markdownAlertPadding
 import com.mikepenz.markdown.model.markdownAnnotatorConfig
 import com.mikepenz.markdown.model.markdownInlineContent
-import com.mikepenz.markdown.model.markdownPadding
 import org.intellij.markdown.IElementType
 import org.intellij.markdown.MarkdownElementTypes
 import org.intellij.markdown.MarkdownTokenTypes
@@ -138,89 +144,100 @@ internal fun markdownTheme(
     textColor: Color = MaterialTheme.colorScheme.onSurface,
     onSelectedContainer: Boolean = false,
 ): MarkdownTheme {
-    val compact = density == MarkdownDensity.Compact
     val colors = LoomaTokens.colors
     val scheme = MaterialTheme.colorScheme
     val shapes = MaterialTheme.shapes
-    val inlineCorner = shapes.extraSmall.topStart
-    val selectedCompact = compact && onSelectedContainer
-    val inset = when {
-        selectedCompact -> colors.card
-        compact -> colors.cardInset
-        else -> scheme.surfaceContainer
-    }
-    val inlineBackground = when {
-        selectedCompact -> colors.card
-        compact -> colors.cardInset
-        else -> scheme.surfaceContainerHigh
-    }
     val type = LoomaTokens.type
     val baseType = MaterialTheme.typography
-    val scale = remember(type, baseType, density, preview) { markdownScale(type, baseType, density, preview) }
-    val extendedSpans = remember(inlineBackground, inlineCorner) {
-        StableMarkdownExtendedSpans(inlineBackground, inlineCorner)
-    }
-    return MarkdownTheme(
-        colors = markdownColor(
-            text = textColor,
-            codeBackground = if (compact) inset else scheme.surfaceContainerLow,
-            inlineCodeBackground = inlineBackground,
-            dividerColor = scheme.outlineVariant,
-            tableBackground = Color.Transparent,
-            highlightText = if (selectedCompact) scheme.onPrimaryContainer else scheme.onSecondaryContainer,
-            highlightBackground = if (selectedCompact) scheme.primaryContainer else scheme.secondaryContainer,
-        ),
-        typography = markdownTypography(
-            text = base.copy(color = textColor),
-            paragraph = base.copy(color = textColor),
-            list = base.copy(color = textColor),
-            ordered = base.copy(color = textColor),
-            bullet = base.copy(color = textColor),
-            quote = base.copy(
-                fontStyle = FontStyle.Normal,
-                color = if (selectedCompact) textColor else scheme.onSurfaceVariant,
+    return remember(base, density, preview, textColor, onSelectedContainer, colors, scheme, shapes, type, baseType) {
+        val compact = density == MarkdownDensity.Compact
+        val inlineCorner = shapes.extraSmall.topStart
+        val selectedCompact = compact && onSelectedContainer
+        val inset = when {
+            selectedCompact -> colors.card
+            compact -> colors.cardInset
+            else -> scheme.surfaceContainer
+        }
+        val inlineBackground = when {
+            selectedCompact -> colors.card
+            compact -> colors.cardInset
+            else -> scheme.surfaceContainerHigh
+        }
+        val scale = markdownScale(type, baseType, density, preview)
+        val extendedSpans = StableMarkdownExtendedSpans(inlineBackground, inlineCorner)
+        val bodyText = base.copy(color = textColor)
+        val darkTheme = scheme.background.luminance() < 0.5f
+        MarkdownTheme(
+            colors = DefaultMarkdownColors(
+                text = textColor,
+                codeBackground = if (compact) inset else scheme.surfaceContainerLow,
+                inlineCodeBackground = inlineBackground,
+                dividerColor = scheme.outlineVariant,
+                tableBackground = Color.Transparent,
+                alert = markdownAlertColors(darkTheme),
+                highlightText = if (selectedCompact) scheme.onPrimaryContainer else scheme.onSecondaryContainer,
+                highlightBackground = if (selectedCompact) scheme.primaryContainer else scheme.secondaryContainer,
             ),
-            code = scale.code.copy(color = textColor),
-            inlineCode = scale.inlineCode.copy(color = textColor),
-            table = base.copy(color = textColor),
-            h1 = scale.h1.copy(color = textColor),
-            h2 = scale.h2.copy(color = textColor),
-            h3 = scale.h3.copy(color = textColor),
-            h4 = scale.h4.copy(color = textColor),
-            h5 = scale.h5.copy(color = textColor),
-            h6 = scale.h6.copy(color = scheme.onSurfaceVariant),
-        ),
-        codeShape = if (compact) shapes.medium else shapes.large,
-        codeBorder = scheme.outlineVariant,
-        tableShape = if (compact) shapes.small else shapes.medium,
-        tableHeader = inset,
-        blockQuoteContainer = if (compact) inset else scheme.surfaceContainerLow,
-        blockQuoteShape = if (compact) shapes.small else shapes.medium,
-        blockQuoteBar = when {
-            selectedCompact -> textColor
-            compact -> scheme.outline
-            else -> scheme.primary
-        },
-        listMarkerColor = if (selectedCompact) textColor else scheme.onSurfaceVariant,
-        extendedSpans = extendedSpans,
-    )
+            typography = DefaultMarkdownTypography(
+                h1 = scale.h1.copy(color = textColor),
+                h2 = scale.h2.copy(color = textColor),
+                h3 = scale.h3.copy(color = textColor),
+                h4 = scale.h4.copy(color = textColor),
+                h5 = scale.h5.copy(color = textColor),
+                h6 = scale.h6.copy(color = scheme.onSurfaceVariant),
+                text = bodyText,
+                code = scale.code.copy(color = textColor),
+                inlineCode = scale.inlineCode.copy(color = textColor),
+                quote = base.copy(
+                    fontStyle = FontStyle.Normal,
+                    color = if (selectedCompact) textColor else scheme.onSurfaceVariant,
+                ),
+                paragraph = bodyText,
+                ordered = bodyText,
+                bullet = bodyText,
+                list = bodyText,
+                textLink = TextLinkStyles(
+                    style = baseType.bodyLarge.copy(
+                        fontWeight = FontWeight.Bold,
+                        textDecoration = TextDecoration.Underline,
+                    ).toSpanStyle(),
+                ),
+                table = bodyText,
+                alertTitle = baseType.bodyLarge.copy(fontWeight = FontWeight.Bold),
+            ),
+            codeShape = if (compact) shapes.medium else shapes.large,
+            codeBorder = scheme.outlineVariant,
+            tableShape = if (compact) shapes.small else shapes.medium,
+            tableHeader = inset,
+            blockQuoteContainer = if (compact) inset else scheme.surfaceContainerLow,
+            blockQuoteShape = if (compact) shapes.small else shapes.medium,
+            blockQuoteBar = when {
+                selectedCompact -> textColor
+                compact -> scheme.outline
+                else -> scheme.primary
+            },
+            listMarkerColor = if (selectedCompact) textColor else scheme.onSurfaceVariant,
+            extendedSpans = extendedSpans,
+        )
+    }
+}
+
+@Immutable
+private object ZeroMarkdownPadding : MarkdownPadding {
+    override val block: Dp = 0.dp
+    override val list: Dp = 0.dp
+    override val listItemTop: Dp = 0.dp
+    override val listItemBottom: Dp = 0.dp
+    override val listIndent: Dp = 0.dp
+    override val codeBlock: PaddingValues = PaddingValues(0.dp)
+    override val blockQuote: PaddingValues = PaddingValues(0.dp)
+    override val blockQuoteText: PaddingValues = PaddingValues(0.dp)
+    override val blockQuoteBar: PaddingValues.Absolute = PaddingValues.Absolute(0.dp)
+    override val alert: MarkdownAlertPadding = markdownAlertPadding()
 }
 
 @Composable
-internal fun zeroMarkdownPadding(): MarkdownPadding {
-    val padding = markdownPadding(
-        block = 0.dp,
-        list = 0.dp,
-        listItemTop = 0.dp,
-        listItemBottom = 0.dp,
-        listIndent = 0.dp,
-        codeBlock = PaddingValues(0.dp),
-        blockQuote = PaddingValues(0.dp),
-        blockQuoteText = PaddingValues(0.dp),
-        blockQuoteBar = PaddingValues.Absolute(0.dp),
-    )
-    return remember(padding) { padding }
-}
+internal fun zeroMarkdownPadding(): MarkdownPadding = ZeroMarkdownPadding
 
 internal val defaultAnnotatorConfig = markdownAnnotatorConfig(
     eolAsNewLine = true,

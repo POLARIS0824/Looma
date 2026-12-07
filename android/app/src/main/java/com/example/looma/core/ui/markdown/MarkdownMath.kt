@@ -10,7 +10,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,7 +37,6 @@ import org.intellij.markdown.flavours.gfm.GFMElementTypes
 
 // 基于 RaTeX 引擎的 LaTeX 数学公式解析与渲染模块
 
-@Immutable
 internal data class MathRenderState(
     private val spans: List<MathSpan>,
     private val displays: Map<Int, DisplayList>,

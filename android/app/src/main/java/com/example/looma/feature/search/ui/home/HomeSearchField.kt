@@ -22,6 +22,7 @@ import androidx.compose.material3.SearchBarValue
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -109,6 +110,9 @@ fun HomeSearchField(
             }
         },
         trailingIcon = {
+            val hasText by remember(textFieldState) {
+                derivedStateOf { textFieldState.text.isNotEmpty() }
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AnimatedVisibility(
                     visible = !expanded,
@@ -118,7 +122,7 @@ fun HomeSearchField(
                     trailing()
                 }
                 AnimatedVisibility(
-                    visible = expanded && textFieldState.text.isNotEmpty(),
+                    visible = expanded && hasText,
                     enter = searchIconEnter(Alignment.End),
                     exit = searchIconExit(Alignment.End),
                 ) {

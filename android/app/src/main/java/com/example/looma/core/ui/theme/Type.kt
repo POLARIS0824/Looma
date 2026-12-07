@@ -3,6 +3,7 @@ package com.example.looma.core.ui.theme
 import android.graphics.Typeface
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -13,6 +14,8 @@ import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.core.content.res.ResourcesCompat
 import com.example.looma.R
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private const val HEADING_WIDTH = 90f
 private const val TEXT_WIDTH = 100f
@@ -82,10 +85,19 @@ fun rememberLoomaTypography(): Typography = remember {
     )
 }
 
+@Volatile
+private var cachedNoteBodyTypeface: Typeface? = null
+
 @Composable
 fun rememberNoteBodyTypeface(): Typeface {
+    val cached = cachedNoteBodyTypeface
+    if (cached != null) return cached
     val context = LocalContext.current
-    return remember(context) {
-        ResourcesCompat.getFont(context, R.font.google_sans_flex) ?: Typeface.SANS_SERIF
-    }
+    val appContext = context.applicationContext ?: context
+    return produceState<Typeface>(initialValue = Typeface.SANS_SERIF, key1 = appContext) {
+        val loaded = cachedNoteBodyTypeface ?: withContext(Dispatchers.IO) {
+            ResourcesCompat.getFont(appContext, R.font.google_sans_flex) ?: Typeface.SANS_SERIF
+        }.also { cachedNoteBodyTypeface = it }
+        value = loaded
+    }.value
 }

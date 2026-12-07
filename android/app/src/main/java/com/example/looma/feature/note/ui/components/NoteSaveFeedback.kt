@@ -12,10 +12,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntSize
@@ -34,8 +31,9 @@ internal fun NoteSaveBanner(
     onReload: () -> Unit,
     onOverwrite: () -> Unit,
 ) {
-    var shown by remember { mutableStateOf(state) }
-    if (state.showSaveBanner) shown = state
+    val lastShown = remember { LastShownHolder(state) }
+    if (state.showSaveBanner) lastShown.value = state
+    val shown = lastShown.value
     val motion = MaterialTheme.motionScheme
     AnimatedVisibility(
         visible = state.showSaveBanner,
@@ -117,3 +115,5 @@ internal fun NoteLeaveDialog(
 
 private fun actionLabel(state: NoteUiState): Int =
     if (state.isConflict) R.string.editor_overwrite else R.string.editor_retry_save
+
+private class LastShownHolder(var value: NoteUiState)

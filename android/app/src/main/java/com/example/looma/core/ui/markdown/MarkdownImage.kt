@@ -2,29 +2,26 @@ package com.example.looma.core.ui.markdown
 
 import android.graphics.BitmapFactory
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -36,9 +33,6 @@ import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.exifinterface.media.ExifInterface
 import coil3.compose.AsyncImage
-import coil3.compose.AsyncImagePainter
-import coil3.compose.rememberAsyncImagePainter
-import coil3.compose.rememberConstraintsSizeResolver
 import com.example.looma.R
 import com.example.looma.core.model.ImageSize
 import com.example.looma.core.model.ImageSource
@@ -93,35 +87,40 @@ internal fun MarkdownImage(model: MarkdownComponentModel, modifier: Modifier = M
             ImageResolution.Missing -> ImageFailure(placeholderFrameModifier(size)) { attempt++ }
             is ImageResolution.Found -> key(attempt) {
                 val imageSize = resolution.source.size ?: size
-                val sizeResolver = rememberConstraintsSizeResolver()
                 val request = rememberImageRequest(resolution.source, reload = attempt > 0)
-                val constrainedRequest = remember(request, sizeResolver) {
-                    request.newBuilder().size(sizeResolver).build()
-                }
                 val scale = imageSize.imageContentScale()
-                val painter = rememberAsyncImagePainter(constrainedRequest, contentScale = scale)
-                val state by painter.state.collectAsState()
-                val aspect = resolution.aspectRatio
-                    ?: (state as? AsyncImagePainter.State.Success)?.result?.image?.let { image ->
-                        if (image.width > 0 && image.height > 0) image.width.toFloat() / image.height else null
-                    }
+                var loadState by remember(request) { mutableStateOf<ImageLoadState>(ImageLoadState.Loading) }
+                val aspect = resolution.aspectRatio ?: (loadState as? ImageLoadState.Success)?.aspectRatio
                 Box(
-                    modifier = imageFrameModifier(imageSize, aspect).then(sizeResolver),
+                    modifier = imageFrameModifier(imageSize, aspect),
                     propagateMinConstraints = true,
                 ) {
-                    when (state) {
-                        is AsyncImagePainter.State.Success -> Image(
-                            painter = painter,
+                    if (loadState !is ImageLoadState.Error) {
+                        AsyncImage(
+                            model = request,
                             contentDescription = alt,
                             contentScale = scale,
                             modifier = modifier,
+                            onSuccess = { result ->
+                                val image = result.result.image
+                                val ratio = if (image.width > 0 && image.height > 0) {
+                                    image.width.toFloat() / image.height
+                                } else {
+                                    null
+                                }
+                                loadState = ImageLoadState.Success(ratio)
+                            },
+                            onError = { loadState = ImageLoadState.Error },
                         )
-                        is AsyncImagePainter.State.Error -> ImageFailure(
-                            if (aspect == null) placeholderFrameModifier(imageSize) else Modifier.fillMaxSize(),
-                        ) { attempt++ }
-                        else -> ImagePlaceholder(
+                    }
+                    when (loadState) {
+                        ImageLoadState.Loading -> ImagePlaceholder(
                             if (aspect == null) placeholderFrameModifier(imageSize) else Modifier,
                         )
+                        ImageLoadState.Error -> ImageFailure(
+                            if (aspect == null) placeholderFrameModifier(imageSize) else Modifier.fillMaxSize(),
+                        ) { attempt++ }
+                        is ImageLoadState.Success -> Unit
                     }
                 }
             }
@@ -200,20 +199,35 @@ private sealed interface ImageResolution {
     data class Found(val source: ImageSource, val aspectRatio: Float?) : ImageResolution
 }
 
+private sealed interface ImageLoadState {
+    data object Loading : ImageLoadState
+    data object Error : ImageLoadState
+    data class Success(val aspectRatio: Float?) : ImageLoadState
+}
+
 @Composable
 private fun ImageFailure(modifier: Modifier, onRetry: () -> Unit) {
     val retry = stringResource(R.string.markdown_image_retry)
     val color = MaterialTheme.colorScheme.onSurfaceVariant
-    BoxWithConstraints(
+    Layout(
         modifier = modifier
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .clickable(role = Role.Button, onClick = onRetry),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (maxWidth >= 64.dp && maxHeight >= 32.dp) {
+        content = {
             Text(retry, color = color, style = MaterialTheme.typography.labelMedium, maxLines = 1)
-        } else {
             Icon(painterResource(R.drawable.ic_retry), contentDescription = retry, tint = color)
+        },
+    ) { measurables, constraints ->
+        val showText = constraints.maxWidth >= 64.dp.roundToPx() && constraints.maxHeight >= 32.dp.roundToPx()
+        val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+        val placeable = measurables[if (showText) 0 else 1].measure(childConstraints)
+        val width = constraints.constrainWidth(placeable.width)
+        val height = constraints.constrainHeight(placeable.height)
+        layout(width, height) {
+            placeable.placeRelative(
+                x = (width - placeable.width) / 2,
+                y = (height - placeable.height) / 2,
+            )
         }
     }
 }

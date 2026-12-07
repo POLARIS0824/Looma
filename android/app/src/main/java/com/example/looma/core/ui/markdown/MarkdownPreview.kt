@@ -92,7 +92,7 @@ fun MarkdownPreview(
     Markdown(
         state = state,
         imageTransformer = InlineMarkdownImageTransformer,
-        annotator = if (showImages) markdownAnnotator(config = defaultAnnotatorConfig) else previewMarkdownAnnotator,
+        annotator = if (showImages) defaultMarkdownAnnotator else previewMarkdownAnnotator,
         colors = theme.colors,
         typography = theme.typography,
         padding = zeroMarkdownPadding(),
@@ -140,6 +140,8 @@ internal class MarkdownPreviewCache(private val capacity: Int) {
 
 private fun parsePreview(markdown: String): State =
     parseMarkdown(content = markdown, flavour = LoomaMarkdownFlavour)
+
+private val defaultMarkdownAnnotator = markdownAnnotator(config = defaultAnnotatorConfig)
 
 internal val previewMarkdownAnnotator =
     markdownAnnotator(config = defaultAnnotatorConfig) { _, node ->

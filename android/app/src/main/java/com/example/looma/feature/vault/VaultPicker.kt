@@ -8,6 +8,9 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
 import com.example.looma.core.vault.VaultStorageAccess
 import java.io.File
@@ -25,10 +28,12 @@ fun rememberVaultFolderChooser(
     onError: (VaultSetupError) -> Unit,
 ): () -> Unit {
     val context = LocalContext.current
+    val currentOnPicked by rememberUpdatedState(onPicked)
+    val currentOnError by rememberUpdatedState(onError)
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         val directory = storage.resolveVaultDirectory(uri)
-        if (directory != null) onPicked(directory) else onError(VaultSetupError.INVALID_FOLDER)
+        if (directory != null) currentOnPicked(directory) else currentOnError(VaultSetupError.INVALID_FOLDER)
     }
     val missingAccess = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
         VaultSetupError.PERMISSION_ALL_FILES
@@ -36,7 +41,7 @@ fun rememberVaultFolderChooser(
         VaultSetupError.PERMISSION_STORAGE
     }
     val afterPermission = {
-        if (storage.hasAccess()) folderPicker.launch(null) else onError(missingAccess)
+        if (storage.hasAccess()) folderPicker.launch(null) else currentOnError(missingAccess)
     }
     val settingsLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -45,23 +50,25 @@ fun rememberVaultFolderChooser(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { afterPermission() }
 
-    return {
-        when {
-            storage.hasAccess() -> folderPicker.launch(null)
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> {
-                val appSettings = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
-                    .setData(Uri.parse("package:${context.packageName}"))
-                try {
-                    settingsLauncher.launch(appSettings)
-                } catch (_: ActivityNotFoundException) {
+    return remember(context, storage, folderPicker, settingsLauncher, legacyLauncher) {
+        {
+            when {
+                storage.hasAccess() -> folderPicker.launch(null)
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> {
+                    val appSettings = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
+                        .setData(Uri.parse("package:${context.packageName}"))
                     try {
-                        settingsLauncher.launch(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                        settingsLauncher.launch(appSettings)
                     } catch (_: ActivityNotFoundException) {
-                        onError(VaultSetupError.STORAGE_SETTINGS)
+                        try {
+                            settingsLauncher.launch(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                        } catch (_: ActivityNotFoundException) {
+                            currentOnError(VaultSetupError.STORAGE_SETTINGS)
+                        }
                     }
                 }
+                else -> legacyLauncher.launch(VaultStorageAccess.LEGACY_PERMISSIONS)
             }
-            else -> legacyLauncher.launch(VaultStorageAccess.LEGACY_PERMISSIONS)
         }
     }
 }

@@ -3,9 +3,16 @@ package com.example.looma.feature.home
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import com.example.looma.core.model.FolderPath
 import com.example.looma.core.vault.VaultStorageAccess
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun rememberMoveTargetPicker(
@@ -13,14 +20,22 @@ internal fun rememberMoveTargetPicker(
     vaultRoot: String?,
     onPicked: (FolderPath?) -> Unit,
 ): () -> Unit {
+    val scope = rememberCoroutineScope()
+    val currentStorage by rememberUpdatedState(storage)
+    val currentVaultRoot by rememberUpdatedState(vaultRoot)
+    val currentOnPicked by rememberUpdatedState(onPicked)
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        val target = vaultRoot?.let { root ->
-            storage.resolveVaultDirectory(uri)?.folderPathWithin(root)
+        scope.launch {
+            val target = withContext(Dispatchers.IO) {
+                currentVaultRoot?.let { root ->
+                    currentStorage.resolveVaultDirectory(uri)?.folderPathWithin(root)
+                }
+            }
+            currentOnPicked(target)
         }
-        onPicked(target)
     }
-    return { launcher.launch(null) }
+    return remember(launcher) { { launcher.launch(null) } }
 }
 
 internal fun File.folderPathWithin(root: String): FolderPath? {

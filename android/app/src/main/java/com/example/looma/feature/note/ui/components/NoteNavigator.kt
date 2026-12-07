@@ -101,7 +101,7 @@ internal fun NoteNavigator(
                         headings == null -> DelayedLoadingIndicator(true)
                         headings.isEmpty() -> Text(stringResource(R.string.note_no_headings))
                         else -> LazyColumn(Modifier.weight(1f, fill = false)) {
-                            items(headings, key = { it.start }) { heading ->
+                            items(headings, key = { it.start }, contentType = { "heading" }) { heading ->
                                 TextButton(onClick = { go(TextRange(heading.start)) }, shapes = ButtonDefaults.shapes()) {
                                     Text("H" + heading.level + "  " + heading.title)
                                 }

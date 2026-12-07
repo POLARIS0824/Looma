@@ -295,7 +295,6 @@ internal object MarkdownLayoutPresets {
 }
 
 
-@Immutable
 internal data class PlannedMarkdownBlock(
     val node: ASTNode,
     val kind: MarkdownBlockKind,

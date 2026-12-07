@@ -32,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,6 +86,8 @@ internal fun WeaveAction(
 
     val context = LocalContext.current
     val sheetState = rememberExpandedSheetState()
+    val expandedOverridesState = rememberUpdatedState(uiState.expandedOverrides)
+    val allExpandedState = rememberUpdatedState(uiState.allExpanded)
 
     ModalBottomSheet(
         onDismissRequest = viewModel::dismiss,
@@ -98,7 +101,7 @@ internal fun WeaveAction(
             contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            item(key = "header") {
+            item(key = "header", contentType = "header") {
                 WeaveSheetHeader(
                     sheet = uiState.sheet,
                     allExpanded = uiState.allExpanded,
@@ -120,7 +123,7 @@ internal fun WeaveAction(
             }
 
             if (uiState.sheet !is WeaveSheetState.Preview) {
-                item(key = "filters") {
+                item(key = "filters", contentType = "filters") {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -136,7 +139,7 @@ internal fun WeaveAction(
             }
 
             when (val current = uiState.sheet) {
-                WeaveSheetState.Loading -> item(key = "loading") {
+                WeaveSheetState.Loading -> item(key = "loading", contentType = "loading") {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -147,7 +150,7 @@ internal fun WeaveAction(
                     }
                 }
 
-                WeaveSheetState.Failed -> item(key = "failed") {
+                WeaveSheetState.Failed -> item(key = "failed", contentType = "failed") {
                     ErrorBanner(message = stringResource(R.string.weave_changed)) {
                         ErrorBannerAction(
                             label = stringResource(R.string.weave_retry),
@@ -157,7 +160,7 @@ internal fun WeaveAction(
                 }
 
                 is WeaveSheetState.Ready -> {
-                    item(key = "semantic-status") {
+                    item(key = "semantic-status", contentType = "semantic-status") {
                         SemanticStatusBanner(
                             status = current.suggestions.semanticStatus,
                             onAction = {
@@ -167,7 +170,7 @@ internal fun WeaveAction(
                         )
                     }
                     if (uiState.copiedNotice) {
-                        item(key = "copied-notice") {
+                        item(key = "copied-notice", contentType = "copied-notice") {
                             Surface(
                                 shape = MaterialTheme.shapes.medium,
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -193,7 +196,7 @@ internal fun WeaveAction(
                         }
                     }
                     if (current.actionError) {
-                        item(key = "action-error") {
+                        item(key = "action-error", contentType = "action-error") {
                             ErrorBanner(message = stringResource(R.string.weave_action_failed)) {
                                 ErrorBannerAction(
                                     label = stringResource(R.string.weave_retry),
@@ -203,7 +206,7 @@ internal fun WeaveAction(
                         }
                     }
                     if (current.suggestions.items.isEmpty()) {
-                        item(key = "empty") {
+                        item(key = "empty", contentType = "empty") {
                             Text(
                                 text = stringResource(R.string.weave_empty),
                                 style = MaterialTheme.typography.bodyMedium,
@@ -214,11 +217,14 @@ internal fun WeaveAction(
                         items(
                             items = current.suggestions.items,
                             key = { "suggestion:${it.targetId.path.relativePath}" },
+                            contentType = { "suggestion" },
                         ) { item ->
-                            val itemExpanded = uiState.expandedOverrides[item.targetId] ?: uiState.allExpanded
+                            val isExpandedProvider = remember(item.targetId) {
+                                { expandedOverridesState.value[item.targetId] ?: allExpandedState.value }
+                            }
                             WeaveSuggestionCard(
                                 item = item,
-                                expanded = itemExpanded,
+                                isExpandedProvider = isExpandedProvider,
                                 onToggleExpand = { viewModel.toggleItemExpanded(item.targetId) },
                                 onTogglePin = { viewModel.togglePin(item.targetId) },
                                 onHide = { viewModel.hide(item.targetId) },
@@ -234,7 +240,7 @@ internal fun WeaveAction(
 
                 is WeaveSheetState.Preview -> {
                     if (current.actionError) {
-                        item(key = "preview-error") {
+                        item(key = "preview-error", contentType = "preview-error") {
                             ErrorBanner(message = stringResource(R.string.weave_action_failed)) {
                                 ErrorBannerAction(
                                     label = stringResource(R.string.weave_retry),
@@ -243,7 +249,7 @@ internal fun WeaveAction(
                             }
                         }
                     }
-                    item(key = "preview") {
+                    item(key = "preview", contentType = "preview") {
                         WeaveInsertPreview(
                             proposal = current.proposal,
                             applying = current.applying,

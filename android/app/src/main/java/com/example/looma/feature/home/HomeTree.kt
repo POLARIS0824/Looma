@@ -16,7 +16,6 @@ internal const val RECENT_LIMIT = 10
 @Immutable
 internal data class HomeCrumb(val path: FolderPath, val label: String?)
 
-@Immutable
 internal data class HomeFilesState(
     val path: FolderPath = FolderPath.Root,
     val crumbs: List<HomeCrumb> = emptyList(),

@@ -9,6 +9,7 @@ import com.example.looma.core.vault.VaultRepository
 import com.example.looma.core.vault.VaultStatus
 import java.io.File
 import java.io.IOException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private sealed interface Selection {
     data object None : Selection
@@ -71,14 +73,18 @@ class VaultSetupViewModel(private val vaults: VaultRepository) : ViewModel() {
     private fun connect(directory: File) {
         local.update { it.copy(selection = Selection.Connecting(directory), error = null) }
         viewModelScope.launch {
-            val connected = try {
-                vaults.connect(directory) == null
+            val connectedPath = try {
+                if (vaults.connect(directory) == null) {
+                    withContext(Dispatchers.IO) { directory.canonicalPath }
+                } else {
+                    null
+                }
             } catch (_: IOException) {
-                false
+                null
             }
             local.update {
-                if (connected) {
-                    it.copy(selection = Selection.None, connectedPath = directory.canonicalPath)
+                if (connectedPath != null) {
+                    it.copy(selection = Selection.None, connectedPath = connectedPath)
                 } else {
                     it.copy(selection = Selection.Pending(directory), error = VaultSetupError.GENERIC)
                 }

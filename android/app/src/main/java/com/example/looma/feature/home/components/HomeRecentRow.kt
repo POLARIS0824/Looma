@@ -44,15 +44,21 @@ internal fun HomeRecentRow(
 ) {
     if (items.isEmpty()) return
     val motion = MaterialTheme.motionScheme
+    val selectLabel = stringResource(R.string.home_select_note_label)
     LazyRow(
         state = listState,
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        items(items = items, key = { "${it.id.vaultId.value}/${it.id.path.relativePath}" }) { item ->
+        items(
+            items = items,
+            key = { "${it.id.vaultId.value}/${it.id.path.relativePath}" },
+            contentType = { "recent-card" },
+        ) { item ->
             HomeRecentCard(
                 item = item,
                 isSelected = item.id in selection,
+                selectLabel = selectLabel,
                 onClick = { onNoteClick(item.id) },
                 onLongClick = { onNoteLongClick(item.id) },
                 modifier = Modifier.animateItem(
@@ -69,11 +75,11 @@ internal fun HomeRecentRow(
 private fun HomeRecentCard(
     item: NoteEntry,
     isSelected: Boolean,
+    selectLabel: String,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val selectLabel = stringResource(R.string.home_select_note_label)
     val colors = noteCardColors(isSelected)
     Card(
         modifier = modifier

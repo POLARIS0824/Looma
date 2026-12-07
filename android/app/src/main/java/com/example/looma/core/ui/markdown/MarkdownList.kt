@@ -1,6 +1,5 @@
 package com.example.looma.core.ui.markdown
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -29,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -268,34 +268,53 @@ private fun BulletGlyph(
     size: Dp,
     color: Color,
 ) {
-    Canvas(modifier = Modifier.size(size)) {
-        val diameter = this.size.minDimension
-        when (depth % 3) {
-            0 -> drawCircle(
-                color = color,
-                radius = diameter / 2f,
-            )
-            1 -> {
-                val stroke = 1.25.dp.toPx()
-                drawCircle(
-                    color = color,
-                    radius = (diameter - stroke) / 2f,
-                    style = Stroke(width = stroke),
-                )
-            }
-            else -> {
-                val side = diameter * 0.88f
-                val offset = (diameter - side) / 2f
-                val corner = 1.dp.toPx()
-                drawRoundRect(
-                    color = color,
-                    topLeft = Offset(offset, offset),
-                    size = Size(side, side),
-                    cornerRadius = CornerRadius(corner, corner),
-                )
-            }
-        }
-    }
+    val variant = depth % 3
+    Spacer(
+        modifier = Modifier
+            .size(size)
+            .drawWithCache {
+                val diameter = this.size.minDimension
+                when (variant) {
+                    0 -> {
+                        val radius = diameter / 2f
+                        onDrawBehind {
+                            drawCircle(
+                                color = color,
+                                radius = radius,
+                            )
+                        }
+                    }
+                    1 -> {
+                        val strokeWidth = 1.25.dp.toPx()
+                        val stroke = Stroke(width = strokeWidth)
+                        val radius = (diameter - strokeWidth) / 2f
+                        onDrawBehind {
+                            drawCircle(
+                                color = color,
+                                radius = radius,
+                                style = stroke,
+                            )
+                        }
+                    }
+                    else -> {
+                        val side = diameter * 0.88f
+                        val offset = (diameter - side) / 2f
+                        val topLeft = Offset(offset, offset)
+                        val rectSize = Size(side, side)
+                        val corner = 1.dp.toPx()
+                        val cornerRadius = CornerRadius(corner, corner)
+                        onDrawBehind {
+                            drawRoundRect(
+                                color = color,
+                                topLeft = topLeft,
+                                size = rectSize,
+                                cornerRadius = cornerRadius,
+                            )
+                        }
+                    }
+                }
+            },
+    )
 }
 
 @Composable

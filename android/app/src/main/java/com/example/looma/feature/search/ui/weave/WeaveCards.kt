@@ -28,6 +28,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -129,13 +130,24 @@ internal fun SemanticStatusBanner(
 @Composable
 internal fun WeaveSuggestionCard(
     item: WeaveSuggestion,
-    expanded: Boolean,
+    isExpandedProvider: () -> Boolean,
     onToggleExpand: () -> Unit,
     onTogglePin: () -> Unit,
     onHide: () -> Unit,
     onOpenNote: () -> Unit,
     onPreviewInsert: () -> Unit,
 ) {
+    val expanded by remember(isExpandedProvider) { derivedStateOf(isExpandedProvider) }
+    val metadata = remember(item.targetId.path.relativePath, item.section) {
+        val folder = item.targetId.path.relativePath.substringBeforeLast('/', "")
+        listOf(folder, item.section).filter { it.isNotBlank() }.joinToString(" · ")
+    }
+    val keywordsText = remember(item.keywords) {
+        if (item.keywords.isNotEmpty()) item.keywords.joinToString(" · ") else ""
+    }
+    val tagsText = remember(item.tags) {
+        if (item.tags.isNotEmpty()) item.tags.joinToString(" ") { "#$it" } else ""
+    }
     Card(
         shape = MaterialTheme.shapes.largeIncreased,
         colors = CardDefaults.cardColors(containerColor = LoomaTokens.colors.card),
@@ -210,8 +222,6 @@ internal fun WeaveSuggestionCard(
                     }
                 }
             }
-            val folder = item.targetId.path.relativePath.substringBeforeLast('/', "")
-            val metadata = listOf(folder, item.section).filter { it.isNotBlank() }.joinToString(" · ")
             if (metadata.isNotEmpty()) {
                 Text(
                     text = metadata,
@@ -222,16 +232,16 @@ internal fun WeaveSuggestionCard(
                 )
             }
             ConnectionProvenanceRow(item)
-            if (item.keywords.isNotEmpty()) {
+            if (keywordsText.isNotEmpty()) {
                 Text(
-                    text = stringResource(R.string.weave_keywords, item.keywords.joinToString(" · ")),
+                    text = stringResource(R.string.weave_keywords, keywordsText),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (item.tags.isNotEmpty()) {
+            if (tagsText.isNotEmpty()) {
                 Text(
-                    text = item.tags.joinToString(" ") { "#$it" },
+                    text = tagsText,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -314,12 +324,13 @@ internal fun WeaveInsertPreview(
             shape = MaterialTheme.shapes.medium,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            val linkToken = "[[${proposal.reference}]]"
             val linkColor = MaterialTheme.colorScheme.primary
             val linkBackground = MaterialTheme.colorScheme.primaryContainer
-            val annotated = buildAnnotatedString {
-                withStyle(SpanStyle(color = linkColor, background = linkBackground)) {
-                    append(linkToken)
+            val annotated = remember(proposal.reference, linkColor, linkBackground) {
+                buildAnnotatedString {
+                    withStyle(SpanStyle(color = linkColor, background = linkBackground)) {
+                        append("[[${proposal.reference}]]")
+                    }
                 }
             }
             Text(
@@ -353,13 +364,14 @@ internal fun WeaveInsertPreview(
 
 @Composable
 internal fun WeaveExcerptBox(excerpt: String) {
+    val trimmed = remember(excerpt) { trimExcerpt(excerpt, 420) }
     Surface(
         color = LoomaTokens.colors.cardInset,
         shape = MaterialTheme.shapes.medium,
         modifier = Modifier.fillMaxWidth(),
     ) {
         MarkdownPreview(
-            markdown = trimExcerpt(excerpt, 420),
+            markdown = trimmed,
             density = MarkdownDensity.Compact,
             modifier = Modifier
                 .fillMaxWidth()

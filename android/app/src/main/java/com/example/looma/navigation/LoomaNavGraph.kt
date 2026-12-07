@@ -106,32 +106,36 @@ fun LoomaNavGraph(
     }
 
     val motion = MaterialTheme.motionScheme
-    val fadeMetadata = metadata {
-        put(NavDisplay.TransitionKey) {
-            fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
-        }
-        put(NavDisplay.PopTransitionKey) {
-            fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
-        }
-        put(NavDisplay.PredictivePopTransitionKey) {
-            fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
+    val fadeMetadata = remember(motion) {
+        metadata {
+            put(NavDisplay.TransitionKey) {
+                fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
+            }
+            put(NavDisplay.PopTransitionKey) {
+                fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
+            }
+            put(NavDisplay.PredictivePopTransitionKey) {
+                fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
+            }
         }
     }
-    val noteMetadata = metadata {
-        put(NavDisplay.TransitionKey) {
-            fadeIn(motion.defaultEffectsSpec()) togetherWith
-                fadeOut(motion.slowEffectsSpec(), targetAlpha = 0.85f)
-        }
-        put(NavDisplay.PopTransitionKey) {
-            fadeIn(motion.fastEffectsSpec(), initialAlpha = 0.85f) togetherWith
-                fadeOut(motion.defaultEffectsSpec())
-        }
-        put(NavDisplay.PredictivePopTransitionKey) {
-            fadeIn(motion.defaultEffectsSpec(), initialAlpha = 0.85f) togetherWith
-                (scaleOut(
-                    targetScale = 0.90f,
-                    animationSpec = motion.defaultSpatialSpec(),
-                ) + fadeOut(motion.defaultEffectsSpec()))
+    val noteMetadata = remember(motion) {
+        metadata {
+            put(NavDisplay.TransitionKey) {
+                fadeIn(motion.defaultEffectsSpec()) togetherWith
+                    fadeOut(motion.slowEffectsSpec(), targetAlpha = 0.85f)
+            }
+            put(NavDisplay.PopTransitionKey) {
+                fadeIn(motion.fastEffectsSpec(), initialAlpha = 0.85f) togetherWith
+                    fadeOut(motion.defaultEffectsSpec())
+            }
+            put(NavDisplay.PredictivePopTransitionKey) {
+                fadeIn(motion.defaultEffectsSpec(), initialAlpha = 0.85f) togetherWith
+                    (scaleOut(
+                        targetScale = 0.90f,
+                        animationSpec = motion.defaultSpatialSpec(),
+                    ) + fadeOut(motion.defaultEffectsSpec()))
+            }
         }
     }
 
@@ -146,12 +150,14 @@ fun LoomaNavGraph(
         }
     }
 
+    val saveableStateHolderDecorator = rememberSaveableStateHolderNavEntryDecorator<NavKey>()
+    val viewModelStoreDecorator = rememberViewModelStoreNavEntryDecorator<NavKey>()
+    val entryDecorators = remember(saveableStateHolderDecorator, viewModelStoreDecorator) {
+        listOf(saveableStateHolderDecorator, viewModelStoreDecorator)
+    }
     val entries = rememberDecoratedNavEntries(
         backStack = backStack,
-        entryDecorators = listOf(
-            rememberSaveableStateHolderNavEntryDecorator(),
-            rememberViewModelStoreNavEntryDecorator(),
-        ),
+        entryDecorators = entryDecorators,
         entryProvider = entryProvider {
             entry<LoomaRoute.VaultSetup> {
                 VaultSetupRoute(
@@ -330,9 +336,10 @@ fun LoomaNavGraph(
         }
         Unit
     }
+    val sceneStrategies = remember { listOf(SinglePaneSceneStrategy<NavKey>()) }
     val sceneState = rememberSceneState(
         entries = entries,
-        sceneStrategies = listOf(SinglePaneSceneStrategy()),
+        sceneStrategies = sceneStrategies,
         onBack = onBack,
     )
     val sceneBackState = rememberNavigationEventState(sceneState)
@@ -437,8 +444,9 @@ private fun NoteBackHandler(
     val focusManager = LocalFocusManager.current
     val sceneBackState = LocalSceneBackState.current
     val blockBackState = rememberNavigationEventState(NavigationEventInfo.None)
-    val noteState by viewModel.uiState.collectAsStateWithLifecycle()
-    val backBlocked = noteState.leave == NoteLeave.Blocked
+    val backBlocked by remember(viewModel) {
+        viewModel.uiState.map { it.leave == NoteLeave.Blocked }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = false)
     val backState = if (sceneBackState.transitionState is InProgress) {
         sceneBackState
     } else if (backBlocked) {

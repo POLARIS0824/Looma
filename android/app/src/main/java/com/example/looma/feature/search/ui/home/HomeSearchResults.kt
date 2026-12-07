@@ -80,14 +80,18 @@ internal fun HomeSearchResults(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = recentContentPadding,
             ) {
-                item(key = "recent-searches-header") {
+                item(key = "recent-searches-header", contentType = "recent-header") {
                     SectionHeader(
                         title = stringResource(R.string.home_recent_searches),
                         parentSpacing = RecentSearchItemInset,
                         modifier = Modifier.padding(horizontal = margin).padding(top = 8.dp),
                     )
                 }
-                items(recentSearches) { search ->
+                items(
+                    items = recentSearches,
+                    key = { it },
+                    contentType = { "recent-query" },
+                ) { search ->
                     ListItem(
                         onClick = { onRecentSearchClick(search) },
                         leadingContent = {
@@ -136,6 +140,9 @@ internal fun HomeSearchResults(
                 )
             }
             val openLabel = stringResource(R.string.home_open_note_label)
+            val cardMetaStyle = LoomaTokens.type.cardMeta
+            val notePreviewBodyStyle = LoomaTokens.type.notePreview.body
+            val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
             val baseContentPadding = NoteGridDefaults.contentPadding(bottom = 24.dp)
             val resultsContentPadding = remember(baseContentPadding, bottomInsets, density) {
                 BottomInsetPaddingValues(
@@ -149,34 +156,47 @@ internal fun HomeSearchResults(
                 modifier = Modifier.testTag("home_search_results"),
                 contentPadding = resultsContentPadding,
             ) {
-                gridItems(results, key = { "search:${it.listKey}" }) { result ->
+                gridItems(
+                    items = results,
+                    key = { "search:${it.listKey}" },
+                    contentType = { "search-result" },
+                ) { result ->
+                    val title = remember(result, highlight) {
+                        result.titleMatch?.highlighted(highlight) ?: AnnotatedString(result.title)
+                    }
+                    val tags = remember(result, highlight) {
+                        result.tagMatches.take(2).map { it.highlighted(highlight) }
+                    }
+                    val highlightedMatches = remember(result, highlight) {
+                        result.matches.take(3).map { it.highlighted(highlight) }
+                    }
                     NoteCard(
-                        title = result.titleMatch?.highlighted(highlight) ?: AnnotatedString(result.title),
+                        title = title,
                         isSelected = false,
                         onClick = { onNoteClick(result) },
                         onClickLabel = openLabel,
                         coverPath = result.coverPath,
                         titleMaxLines = if (result.titleMatch == null) 2 else 3,
-                        tags = result.tagMatches.take(2).map { it.highlighted(highlight) },
+                        tags = tags,
                         tagMaxLines = 2,
                     ) { colors ->
                         Text(
                             text = result.path.relativePath,
-                            style = LoomaTokens.type.cardMeta,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = cardMetaStyle,
+                            color = onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.MiddleEllipsis,
                         )
                         if (result.section.isNotBlank()) {
                             Text(
                                 text = result.section,
-                                style = LoomaTokens.type.cardMeta,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = cardMetaStyle,
+                                color = onSurfaceVariant,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        if (result.matches.isNotEmpty()) {
+                        if (highlightedMatches.isNotEmpty()) {
                             Box(
                                 Modifier
                                     .fillMaxWidth()
@@ -184,10 +204,10 @@ internal fun HomeSearchResults(
                                     .clipToBounds(),
                             ) {
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    result.matches.take(3).forEach { match ->
+                                    highlightedMatches.forEach { matchText ->
                                         Text(
-                                            text = match.highlighted(highlight),
-                                            style = LoomaTokens.type.notePreview.body,
+                                            text = matchText,
+                                            style = notePreviewBodyStyle,
                                             color = colors.body,
                                             maxLines = 4,
                                             overflow = TextOverflow.Ellipsis,

@@ -1,13 +1,11 @@
 package com.example.looma.feature.search.ui.home
 
-import androidx.compose.runtime.Immutable
 import com.example.looma.core.index.NoteEntry
 import com.example.looma.core.model.NoteId
 import com.example.looma.core.model.NotePath
 import com.example.looma.core.model.PassageAnchor
 import com.example.looma.feature.search.domain.SearchMatch
 
-@Immutable
 data class HomeSearchResult(
     val note: NoteEntry,
     val titleMatch: SearchMatch? = null,
@@ -39,7 +37,6 @@ enum class SemanticMode {
         get() = this == Ready || this == Updating || this == Partial
 }
 
-@Immutable
 data class HomeSearchUiState(
     val vaultName: String = "",
     val query: String = "",

@@ -34,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -99,13 +100,16 @@ fun SettingsRoute(
         viewModel.refreshStorageAccess()
     }
 
+    val configuration = LocalConfiguration.current
+    val language = remember(configuration) { AppLocale.current() }
+
     SettingsScreen(
         vaultStatus = state.vaultStatus,
         hasStorageAccess = state.hasStorageAccess,
         storageSettingsError = storageSettingsError,
         versionName = versionName,
         appearance = state.appearance,
-        language = AppLocale.current(),
+        language = language,
         onChangeVaultClick = onChangeVaultClick,
         onStorageAccessClick = {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {

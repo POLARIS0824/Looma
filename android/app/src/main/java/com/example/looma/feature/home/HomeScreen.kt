@@ -529,19 +529,20 @@ private fun StatusBarProtection(
     val statusBarTopPx = WindowInsets.statusBars.getTop(density)
     if (statusBarTopPx <= 0) return
     val height = with(density) { (statusBarTopPx * 1.2f).toDp() }
+    val brush = remember(color) {
+        Brush.verticalGradient(
+            colors = listOf(
+                color.copy(alpha = 0.92f),
+                color.copy(alpha = 0.65f),
+                Color.Transparent,
+            ),
+        )
+    }
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(height)
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        color.copy(alpha = 0.92f),
-                        color.copy(alpha = 0.65f),
-                        Color.Transparent,
-                    ),
-                ),
-            ),
+            .background(brush),
     )
 }
 

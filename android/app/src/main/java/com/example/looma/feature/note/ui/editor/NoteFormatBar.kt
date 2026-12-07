@@ -28,6 +28,7 @@ import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -61,6 +62,7 @@ internal fun NoteFormatBar(
     onInsertImage: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val availableItems = remember(toolbarOrder) { toolbarOrder.filter { it.isAvailable } }
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -73,7 +75,7 @@ internal fun NoteFormatBar(
                 .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            toolbarOrder.filter { it.isAvailable }.forEach { item ->
+            availableItems.forEach { item ->
                 when (item) {
                     ToolbarItem.Undo -> HistoryButton(
                         icon = R.drawable.ic_editor_undo,

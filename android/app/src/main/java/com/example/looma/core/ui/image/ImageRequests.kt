@@ -14,19 +14,24 @@ import com.example.looma.core.model.ImageSource
 import java.io.File
 
 @Composable
-fun rememberImageRequest(source: ImageSource, reload: Boolean = false): ImageRequest {
-    val context = LocalPlatformContext.current
-    return remember(context, source, reload) {
-        ImageRequest.Builder(context)
-            .data(source.coilModel())
-            .apply {
-                if (reload) {
-                    memoryCachePolicy(CachePolicy.WRITE_ONLY)
-                    diskCachePolicy(CachePolicy.WRITE_ONLY)
-                }
+fun rememberImageRequest(source: ImageSource, reload: Boolean = false): ImageRequest =
+    rememberImageRequest(LocalPlatformContext.current, source, reload)
+
+@Composable
+fun rememberImageRequest(
+    context: PlatformContext,
+    source: ImageSource,
+    reload: Boolean = false,
+): ImageRequest = remember(context, source, reload) {
+    ImageRequest.Builder(context)
+        .data(source.coilModel())
+        .apply {
+            if (reload) {
+                memoryCachePolicy(CachePolicy.WRITE_ONLY)
+                diskCachePolicy(CachePolicy.WRITE_ONLY)
             }
-            .build()
-    }
+        }
+        .build()
 }
 
 fun createImageLoader(context: PlatformContext): ImageLoader =

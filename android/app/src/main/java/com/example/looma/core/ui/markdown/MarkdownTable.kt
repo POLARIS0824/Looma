@@ -5,14 +5,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -21,7 +17,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CollectionInfo
 import androidx.compose.ui.semantics.CollectionItemInfo
@@ -35,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import com.mikepenz.markdown.annotator.annotatorSettings
 import com.mikepenz.markdown.annotator.buildMarkdownAnnotatedString
@@ -47,6 +47,13 @@ import org.intellij.markdown.flavours.gfm.GFMTokenTypes
 // 自定义 GFM 表格布局与渲染
 
 private data class TableCell(val node: ASTNode, val text: AnnotatedString)
+
+private class TableLayoutMetrics {
+    var viewportWidth: Int = 0
+    var tableWidth: Int = 0
+    var columnWidths: IntArray = IntArray(0)
+    var rowHeights: IntArray = IntArray(0)
+}
 
 @Composable
 internal fun MarkdownTable(
@@ -108,14 +115,112 @@ internal fun MarkdownTable(
         }
     }
 
-    BoxWithConstraints(
+    val scrollState = rememberScrollState()
+    val metrics = remember { TableLayoutMetrics() }
+
+    Layout(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
             .background(theme.colors.tableBackground)
             .border(spec.borderWidth, gridColor, shape)
             .semantics { collectionInfo = CollectionInfo(rows.size, columnCount) },
-    ) {
+        content = {
+            Box(Modifier.horizontalScroll(scrollState)) {
+                Layout(
+                    modifier = Modifier.drawBehind {
+                        val headerHeight = metrics.rowHeights.firstOrNull()?.toFloat() ?: 0f
+                        if (headerHeight > 0f) {
+                            drawRect(
+                                color = theme.tableHeader,
+                                topLeft = Offset.Zero,
+                                size = Size(size.width, headerHeight),
+                            )
+                        }
+                        val stroke = 1.dp.toPx()
+                        val columnWidths = metrics.columnWidths
+                        var edge = 0
+                        for (column in 0 until columnWidths.lastIndex) {
+                            edge += columnWidths[column]
+                            val x = if (layoutDirection == LayoutDirection.Ltr) edge.toFloat() else size.width - edge
+                            drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), stroke)
+                        }
+                        var yEdge = 0
+                        for (rowIndex in 0 until metrics.rowHeights.lastIndex) {
+                            yEdge += metrics.rowHeights[rowIndex]
+                            val y = yEdge - stroke / 2f
+                            drawLine(gridColor, Offset(0f, y), Offset(size.width, y), stroke)
+                        }
+                    },
+                    content = {
+                        rows.forEachIndexed { index, row ->
+                            val header = index == 0
+                            val style = if (header) headerStyle else bodyStyle
+                            for (column in 0 until columnCount) {
+                                Box(
+                                    Modifier
+                                        .semantics {
+                                            if (header) heading()
+                                            collectionItemInfo = CollectionItemInfo(index, 1, column, 1)
+                                        }
+                                        .padding(horizontal = horizontalPadding, vertical = verticalPadding),
+                                ) {
+                                    val cell = row.getOrNull(column)
+                                    if (cell != null && cell.text.isNotEmpty()) {
+                                        MarkdownText(
+                                            content = cell.text,
+                                            node = cell.node,
+                                            style = style,
+                                            sourceContent = model.content,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    },
+                ) { measurables, _ ->
+                    val colWidths = metrics.columnWidths
+                    val totalWidth = metrics.tableWidth
+                    val rowCount = rows.size
+                    val rowHeights = IntArray(rowCount)
+                    val placeables = ArrayList<Placeable>(measurables.size)
+                    var totalHeight = 0
+                    for (rowIndex in 0 until rowCount) {
+                        var maxRowHeight = 0
+                        for (col in 0 until columnCount) {
+                            val placeable = measurables[rowIndex * columnCount + col].measure(
+                                Constraints(
+                                    minWidth = colWidths[col],
+                                    maxWidth = colWidths[col],
+                                    minHeight = 0,
+                                    maxHeight = Constraints.Infinity,
+                                ),
+                            )
+                            placeables.add(placeable)
+                            if (placeable.height > maxRowHeight) {
+                                maxRowHeight = placeable.height
+                            }
+                        }
+                        rowHeights[rowIndex] = maxRowHeight
+                        totalHeight += maxRowHeight
+                    }
+                    metrics.rowHeights = rowHeights
+                    layout(totalWidth, totalHeight) {
+                        var y = 0
+                        for (rowIndex in 0 until rowCount) {
+                            var x = 0
+                            for (col in 0 until columnCount) {
+                                placeables[rowIndex * columnCount + col].placeRelative(x, y)
+                                x += colWidths[col]
+                            }
+                            y += rowHeights[rowIndex]
+                        }
+                    }
+                }
+            }
+            TableScrollIndicator(scrollState, metrics)
+        },
+    ) { measurables, constraints ->
         val viewportWidth = if (constraints.hasBoundedWidth) constraints.maxWidth else preferredWidths.sum()
         val minimumTableWidth = minimumWidth * columnCount
         val tableWidth = when {
@@ -123,68 +228,39 @@ internal fun MarkdownTable(
             spec.constrainToMinWidth -> minimumTableWidth
             else -> preferredWidths.sum()
         }
-        val columnWidths = remember(preferredWidths, minimumWidth, tableWidth) {
-            fitTableColumns(preferredWidths, minimumWidth, tableWidth)
+        metrics.viewportWidth = viewportWidth
+        metrics.tableWidth = tableWidth
+        metrics.columnWidths = fitTableColumns(preferredWidths, minimumWidth, tableWidth)
+
+        val gridPlaceable = measurables[0].measure(
+            constraints.copy(
+                minWidth = viewportWidth,
+                maxWidth = viewportWidth,
+                minHeight = 0,
+            ),
+        )
+        val indicatorPlaceable = if (tableWidth > viewportWidth) {
+            measurables[1].measure(
+                Constraints(
+                    minWidth = viewportWidth,
+                    maxWidth = viewportWidth,
+                    minHeight = 0,
+                    maxHeight = Constraints.Infinity,
+                ),
+            )
+        } else {
+            null
         }
-        val scrollState = if (tableWidth > viewportWidth) rememberScrollState() else null
-        Column {
-            val scroll = if (scrollState != null) Modifier.horizontalScroll(scrollState) else Modifier
-            Column(scroll.width(with(density) { tableWidth.toDp() })) {
-                rows.forEachIndexed { index, row ->
-                    val header = index == 0
-                    val style = if (header) headerStyle else bodyStyle
-                    val fill = if (header) Modifier.background(theme.tableHeader) else Modifier
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .then(fill)
-                            .drawBehind {
-                                val stroke = 1.dp.toPx()
-                                var edge = 0
-                                for (column in 0 until columnWidths.lastIndex) {
-                                    edge += columnWidths[column]
-                                    val x = if (layoutDirection == LayoutDirection.Ltr) edge.toFloat() else size.width - edge
-                                    drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), stroke)
-                                }
-                                if (index < rows.lastIndex) {
-                                    val y = size.height - stroke / 2
-                                    drawLine(gridColor, Offset(0f, y), Offset(size.width, y), stroke)
-                                }
-                            },
-                    ) {
-                        columnWidths.forEachIndexed { column, width ->
-                            Box(
-                                Modifier
-                                    .width(with(density) { width.toDp() })
-                                    .semantics {
-                                        if (header) heading()
-                                        collectionItemInfo = CollectionItemInfo(index, 1, column, 1)
-                                    }
-                                    .padding(horizontal = horizontalPadding, vertical = verticalPadding),
-                            ) {
-                                val cell = row.getOrNull(column)
-                                if (cell != null && cell.text.isNotEmpty()) {
-                                    MarkdownText(
-                                        content = cell.text,
-                                        node = cell.node,
-                                        style = style,
-                                        sourceContent = model.content,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            if (scrollState != null) {
-                TableScrollIndicator(scrollState, viewportWidth, tableWidth)
-            }
+        val totalHeight = gridPlaceable.height + (indicatorPlaceable?.height ?: 0)
+        layout(viewportWidth, constraints.constrainHeight(totalHeight)) {
+            gridPlaceable.placeRelative(0, 0)
+            indicatorPlaceable?.placeRelative(0, gridPlaceable.height)
         }
     }
 }
 
 @Composable
-private fun TableScrollIndicator(state: ScrollState, viewportWidth: Int, tableWidth: Int) {
+private fun TableScrollIndicator(state: ScrollState, metrics: TableLayoutMetrics) {
     val colors = MaterialTheme.colorScheme
     Spacer(
         Modifier
@@ -192,6 +268,9 @@ private fun TableScrollIndicator(state: ScrollState, viewportWidth: Int, tableWi
             .padding(horizontal = 16.dp, vertical = 6.dp)
             .height(3.dp)
             .drawBehind {
+                val viewportWidth = metrics.viewportWidth
+                val tableWidth = metrics.tableWidth
+                if (tableWidth <= viewportWidth) return@drawBehind
                 val y = size.height / 2
                 val track = (size.width - size.height).coerceAtLeast(0f)
                 val thumb = (track * viewportWidth / tableWidth).coerceIn(minOf(16.dp.toPx(), track), track)

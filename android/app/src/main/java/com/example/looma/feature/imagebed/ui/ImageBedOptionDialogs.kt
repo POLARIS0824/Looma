@@ -12,6 +12,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
@@ -56,10 +57,6 @@ internal fun ImageNamingSheet(
 ) {
     val templateState = rememberTextFieldState(currentTemplate)
     val sheetState = rememberExpandedSheetState()
-    val templateText = templateState.text.toString()
-    val preview = remember(templateText, pathPrefix) {
-        ImageNaming.preview(templateText, pathPrefix)
-    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -86,19 +83,7 @@ internal fun ImageNamingSheet(
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                ImageNaming.PRESETS.forEach { preset ->
-                    val selected = templateText == preset.template
-                    FilterChip(
-                        selected = selected,
-                        onClick = { templateState.setTextAndPlaceCursorAtEnd(preset.template) },
-                        label = { Text(namingPresetLabel(preset.id)) },
-                    )
-                }
-            }
+            ImageNamingPresetRow(templateState = templateState)
             OutlinedTextField(
                 state = templateState,
                 label = { Text(stringResource(R.string.settings_image_naming_template_label)) },
@@ -107,10 +92,9 @@ internal fun ImageNamingSheet(
                 lineLimits = TextFieldLineLimits.SingleLine,
                 modifier = Modifier.fillMaxWidth(),
             )
-            Text(
-                text = stringResource(R.string.settings_image_naming_preview, preview),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            ImageNamingPreviewText(
+                templateState = templateState,
+                pathPrefix = pathPrefix,
             )
             Text(
                 text = stringResource(R.string.settings_image_naming_variables),
@@ -124,7 +108,7 @@ internal fun ImageNamingSheet(
                 ImageNaming.VARIABLES.forEach { variable ->
                     AssistChip(
                         onClick = {
-                            templateState.setTextAndPlaceCursorAtEnd(templateText + variable)
+                            templateState.setTextAndPlaceCursorAtEnd(templateState.text.toString() + variable)
                         },
                         label = { Text(variable) },
                     )
@@ -138,7 +122,7 @@ internal fun ImageNamingSheet(
                     Text(stringResource(R.string.dialog_cancel))
                 }
                 Button(
-                    onClick = { onSave(templateText) },
+                    onClick = { onSave(templateState.text.toString()) },
                     shapes = ButtonDefaults.shapes(),
                 ) {
                     Text(stringResource(R.string.dialog_save))
@@ -146,6 +130,40 @@ internal fun ImageNamingSheet(
             }
         }
     }
+}
+
+@Composable
+private fun ImageNamingPresetRow(templateState: TextFieldState) {
+    val templateText = templateState.text.toString()
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        ImageNaming.PRESETS.forEach { preset ->
+            val selected = templateText == preset.template
+            FilterChip(
+                selected = selected,
+                onClick = { templateState.setTextAndPlaceCursorAtEnd(preset.template) },
+                label = { Text(namingPresetLabel(preset.id)) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ImageNamingPreviewText(
+    templateState: TextFieldState,
+    pathPrefix: String,
+) {
+    val templateText = templateState.text.toString()
+    val preview = remember(templateText, pathPrefix) {
+        ImageNaming.preview(templateText, pathPrefix)
+    }
+    Text(
+        text = stringResource(R.string.settings_image_naming_preview, preview),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 @Composable

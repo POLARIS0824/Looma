@@ -69,6 +69,8 @@ internal fun HomeFilesGrid(
         acknowledge.value(request)
     }
     val motion = MaterialTheme.motionScheme
+    val notePreviewType = LoomaTokens.type.notePreview
+    val folderActionsLabel = stringResource(R.string.home_folder_actions_description)
     NoteGrid(
         isGridMode = isGridMode,
         modifier = modifier.consumeWindowInsets(contentPadding).testTag("home_files_grid"),
@@ -77,7 +79,11 @@ internal fun HomeFilesGrid(
     ) {
         if (files.isAtRoot) {
             if (files.recents.isNotEmpty()) {
-                item(key = "recents-header", span = StaggeredGridItemSpan.FullLine) {
+                item(
+                    key = "recents-header",
+                    span = StaggeredGridItemSpan.FullLine,
+                    contentType = "section-header",
+                ) {
                     SectionHeader(
                         title = stringResource(R.string.home_section_recents),
                         modifier = Modifier.animateItem(
@@ -88,7 +94,11 @@ internal fun HomeFilesGrid(
                         parentSpacing = NoteGridDefaults.Gap,
                     )
                 }
-                item(key = "recents-row", span = StaggeredGridItemSpan.FullLine) {
+                item(
+                    key = "recents-row",
+                    span = StaggeredGridItemSpan.FullLine,
+                    contentType = "recents-row",
+                ) {
                     HomeRecentRow(
                         items = files.recents,
                         selection = selection.noteIds,
@@ -99,7 +109,11 @@ internal fun HomeFilesGrid(
                 }
             }
             if (files.folders.isNotEmpty()) {
-                item(key = "folders-header", span = StaggeredGridItemSpan.FullLine) {
+                item(
+                    key = "folders-header",
+                    span = StaggeredGridItemSpan.FullLine,
+                    contentType = "section-header",
+                ) {
                     SectionHeader(
                         title = stringResource(R.string.home_section_folders),
                         modifier = Modifier.animateItem(
@@ -111,10 +125,22 @@ internal fun HomeFilesGrid(
                         parentSpacing = NoteGridDefaults.Gap,
                     )
                 }
-                folderSection(files.folders, isGridMode, selectedFolder, motion, onFolderClick, onFolderLongClick)
+                folderSection(
+                    folders = files.folders,
+                    isGridMode = isGridMode,
+                    selectedFolder = selectedFolder,
+                    actionsLabel = folderActionsLabel,
+                    motion = motion,
+                    onFolderClick = onFolderClick,
+                    onFolderLongClick = onFolderLongClick,
+                )
             }
             if (files.notes.isNotEmpty()) {
-                item(key = "notes-header", span = StaggeredGridItemSpan.FullLine) {
+                item(
+                    key = "notes-header",
+                    span = StaggeredGridItemSpan.FullLine,
+                    contentType = "section-header",
+                ) {
                     SectionHeader(
                         title = stringResource(R.string.home_section_notes),
                         modifier = Modifier.animateItem(
@@ -129,7 +155,11 @@ internal fun HomeFilesGrid(
             }
         } else {
             if (files.isEmpty) {
-                item(key = "empty-folder", span = StaggeredGridItemSpan.FullLine) {
+                item(
+                    key = "empty-folder",
+                    span = StaggeredGridItemSpan.FullLine,
+                    contentType = "empty-folder",
+                ) {
                     Text(
                         text = stringResource(R.string.home_empty_folder),
                         style = MaterialTheme.typography.bodyMedium,
@@ -138,12 +168,21 @@ internal fun HomeFilesGrid(
                     )
                 }
             }
-            folderSection(files.folders, isGridMode, selectedFolder, motion, onFolderClick, onFolderLongClick)
+            folderSection(
+                folders = files.folders,
+                isGridMode = isGridMode,
+                selectedFolder = selectedFolder,
+                actionsLabel = folderActionsLabel,
+                motion = motion,
+                onFolderClick = onFolderClick,
+                onFolderLongClick = onFolderLongClick,
+            )
         }
 
         items(
             items = files.notes,
             key = { "note:${it.id.vaultId.value}/${it.id.path.relativePath}" },
+            contentType = { "note-card" },
         ) { note ->
             val isSelected = note.id in selection.noteIds
             val tags = remember(note.tags) { note.tags.take(2).map { AnnotatedString("#$it") } }
@@ -167,8 +206,8 @@ internal fun HomeFilesGrid(
                     markdown = note.markdownSnippet,
                     bodyColor = colors.body,
                     containerColor = colors.container,
-                    emptyTextStyle = LoomaTokens.type.notePreview.body,
-                    previewTypography = LoomaTokens.type.notePreview,
+                    emptyTextStyle = notePreviewType.body,
+                    previewTypography = notePreviewType,
                     onSelectedContainer = isSelected,
                     modifier = Modifier.fillMaxWidth().heightIn(max = 160.dp),
                 )
@@ -181,6 +220,7 @@ private fun LazyStaggeredGridScope.folderSection(
     folders: List<VaultFolder>,
     isGridMode: Boolean,
     selectedFolder: FolderPath?,
+    actionsLabel: String,
     motion: MotionScheme,
     onFolderClick: (VaultFolder) -> Unit,
     onFolderLongClick: (VaultFolder) -> Unit,
@@ -190,12 +230,14 @@ private fun LazyStaggeredGridScope.folderSection(
         items(
             items = folders,
             key = { "folder:${it.path.relativePath}" },
+            contentType = { "folder-card" },
         ) { folder ->
             HomeFolderCard(
                 item = folder,
                 isSelected = folder.path == selectedFolder,
                 onClick = { onFolderClick(folder) },
                 onLongClick = { onFolderLongClick(folder) },
+                actionsLabel = actionsLabel,
                 modifier = Modifier.animateItem(
                     fadeInSpec = motion.defaultEffectsSpec(),
                     placementSpec = motion.defaultSpatialSpec(),
@@ -204,12 +246,17 @@ private fun LazyStaggeredGridScope.folderSection(
             )
         }
     } else {
-        item(key = "folders-group", span = StaggeredGridItemSpan.FullLine) {
+        item(
+            key = "folders-group",
+            span = StaggeredGridItemSpan.FullLine,
+            contentType = "folder-group",
+        ) {
             HomeFolderGroup(
                 folders = folders,
                 selected = selectedFolder,
                 onFolderClick = onFolderClick,
                 onFolderLongClick = onFolderLongClick,
+                actionsLabel = actionsLabel,
                 modifier = Modifier.animateItem(
                     fadeInSpec = motion.defaultEffectsSpec(),
                     placementSpec = motion.defaultSpatialSpec(),
