@@ -25,11 +25,15 @@ android {
 
     defaultConfig {
         applicationId = "io.github.polaris0824.looma"
-        minSdk = 26
+        minSdk = 28
         targetSdk = 37
         versionCode = 1
-        versionName = "0.3.0"
+        versionName = "0.4.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    androidResources {
+        localeFilters += listOf("en", "zh", "zh-rCN")
     }
 
     signingConfigs {
@@ -59,6 +63,7 @@ android {
             }
             proguardFiles("proguard-rules.pro")
             ndk {
+                abiFilters += "arm64-v8a"
                 debugSymbolLevel = "SYMBOL_TABLE"
             }
         }
@@ -68,6 +73,9 @@ android {
             signingConfig = signingConfigs.getByName("debug")
             optimization {
                 enable = false
+            }
+            ndk {
+                abiFilters.clear()
             }
         }
     }
@@ -85,7 +93,22 @@ android {
     }
     packaging {
         jniLibs {
-            useLegacyPackaging = true
+            useLegacyPackaging = false
+        }
+        dex {
+            useLegacyPackaging = false
+        }
+        resources {
+            excludes += setOf(
+                "DebugProbesKt.bin",
+                "META-INF/*.version",
+                "META-INF/androidx/**/LICENSE.txt",
+                "META-INF/native-image/**",
+                "META-INF/org/jetbrains/**",
+                "google/protobuf/*.proto",
+                "firebase-encoders*.properties",
+                "transport-*.properties",
+            )
         }
     }
     sourceSets {
@@ -102,9 +125,12 @@ ksp {
 }
 
 dependencies {
-    implementation(project(":embedding"))
     implementation(libs.litertlm.android)
-    implementation(project(":markdown-core"))
+    implementation(libs.litert.npu.runtime.qualcomm)
+    implementation(libs.litert.npu.runtime.mediatek)
+    implementation(libs.litert.npu.runtime.google.tensor)
+    implementation(libs.markdown.renderer.core)
+    implementation(libs.kotlinx.coroutines.core)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.appcompat)
@@ -210,6 +236,7 @@ val verifyFeatureBoundaries = tasks.register("verifyFeatureBoundaries") {
         val featureImport = Regex("""^import com\.example\.looma\.feature\.(\w+)\.(\w+)""")
         val dataImport = Regex("""^import com\.example\.looma\.data\.""")
         val indexImport = Regex("""^import com\.example\.looma\.core\.index\.""")
+        val androidImport = Regex("""^import (android|androidx)\.""")
         val offenders = mutableListOf<String>()
         sourceDir.walkTopDown()
             .filter { it.isFile && it.extension == "kt" }
@@ -221,12 +248,16 @@ val verifyFeatureBoundaries = tasks.register("verifyFeatureBoundaries") {
                     else -> return@forEach
                 }
                 val forbidIndex = relative.startsWith("core/note/") || relative.startsWith("core/model/")
+                val forbidAndroid = relative.startsWith("core/markdown/")
                 file.readLines().forEachIndexed { index, line ->
                     val trimmed = line.trim()
                     if (dataImport.containsMatchIn(trimmed)) {
                         offenders += "$relative:${index + 1}  $trimmed"
                     }
                     if (forbidIndex && indexImport.containsMatchIn(trimmed)) {
+                        offenders += "$relative:${index + 1}  $trimmed"
+                    }
+                    if (forbidAndroid && androidImport.containsMatchIn(trimmed)) {
                         offenders += "$relative:${index + 1}  $trimmed"
                     }
                     val match = featureImport.find(trimmed) ?: return@forEachIndexed
