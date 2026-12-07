@@ -49,6 +49,12 @@ private sealed interface StatusSlot {
     data class Shown(val status: FeatureStatus) : StatusSlot
 }
 
+private data class StatusTransitionKey(
+    val label: String,
+    val title: String,
+    val tone: FeatureStatusTone,
+)
+
 @Composable
 fun FeatureStatusCard(
     status: FeatureStatus?,
@@ -65,7 +71,11 @@ fun FeatureStatusCard(
         targetState = slot,
         modifier = modifier.fillMaxWidth(),
         contentKey = { target ->
-            if (target is StatusSlot.Shown) Triple(target.status.label, target.status.title, target.status.tone) else target
+            if (target is StatusSlot.Shown) {
+                StatusTransitionKey(target.status.label, target.status.title, target.status.tone)
+            } else {
+                target
+            }
         },
         transitionSpec = {
             (fadeIn(motion.defaultEffectsSpec()) +

@@ -58,6 +58,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -123,8 +124,11 @@ fun NoteRoute(
             navigateUp()
         }
     }
-    LaunchedEffect(state.leave) {
-        if (state.leave == NoteLeave.Left) handleNavigateUp()
+    val latestHandleNavigateUp by rememberUpdatedState(handleNavigateUp)
+    if (state.leave == NoteLeave.Left) {
+        LaunchedEffect(Unit) {
+            latestHandleNavigateUp()
+        }
     }
     val export = rememberDraftExport()
     val titleBuffer = rememberSaveable(state.noteId, saver = TextFieldState.Saver) { TextFieldState() }
@@ -285,13 +289,14 @@ private fun NoteWorkspace(
         )
     }
     val fences = remember(buffer) { FenceIndex() }
-    LaunchedEffect(buffer, mode, editorActive) {
-        if (mode != NoteMode.Edit || !editorActive) return@LaunchedEffect
-        snapshotFlow { buffer.version to buffer.selection }.collectLatest { (_, selection) ->
-            delay(48)
-            val text = buffer.snapshot()
-            formatState.value = withContext(Dispatchers.Default) {
-                MarkdownEditing.formatState(text, TextSelection(selection.start, selection.end), fences)
+    if (mode == NoteMode.Edit && editorActive) {
+        LaunchedEffect(buffer) {
+            snapshotFlow { FormatSelectionKey(buffer.version, buffer.selection) }.collectLatest { (_, selection) ->
+                delay(48)
+                val text = buffer.snapshot()
+                formatState.value = withContext(Dispatchers.Default) {
+                    MarkdownEditing.formatState(text, TextSelection(selection.start, selection.end), fences)
+                }
             }
         }
     }
@@ -353,32 +358,36 @@ private fun NoteWorkspace(
 
     var previewState by remember(buffer) { mutableStateOf<VersionedPreview?>(null) }
     val preview = previewState?.prepared
-    LaunchedEffect(buffer, editorActive, mode) {
-        if (!editorActive) return@LaunchedEffect
-        snapshotFlow {
-            if (mode == NoteMode.Edit && buffer.length >= LARGE_NOTE_READ_THRESHOLD) null
-            else buffer.version
-        }.collectLatest { version ->
-            if (version == null) return@collectLatest
-            val current = previewState
-            if (current != null && current.version == version && current.prepared !is PreparedMarkdown.Opening) {
-                return@collectLatest
+    val latestClearEditorFocus by rememberUpdatedState(clearEditorFocus)
+    val latestOnNoticeShown by rememberUpdatedState(onNoticeShown)
+
+    if (editorActive) {
+        LaunchedEffect(buffer, mode) {
+            snapshotFlow {
+                if (mode == NoteMode.Edit && buffer.length >= LARGE_NOTE_READ_THRESHOLD) null
+                else buffer.version
+            }.collectLatest { version ->
+                if (version == null) return@collectLatest
+                val current = previewState
+                if (current != null && current.version == version && current.prepared !is PreparedMarkdown.Opening) {
+                    return@collectLatest
+                }
+                val sourceVersion = buffer.version
+                val source = buffer.snapshot()
+                if (current != null && current.prepared.source == source && current.prepared !is PreparedMarkdown.Opening) {
+                    previewState = VersionedPreview(sourceVersion, current.prepared)
+                    return@collectLatest
+                }
+                if (mode == NoteMode.Edit) delay(READ_PREVIEW_IDLE_MILLIS)
+                val currentAfterDelay = previewState
+                if (
+                    source.length >= LARGE_NOTE_READ_THRESHOLD &&
+                    (currentAfterDelay == null || currentAfterDelay.prepared is PreparedMarkdown.Failed)
+                ) {
+                    prepareMarkdownOpening(source)?.let { previewState = VersionedPreview(sourceVersion, it) }
+                }
+                previewState = VersionedPreview(sourceVersion, prepareMarkdown(source))
             }
-            val sourceVersion = buffer.version
-            val source = buffer.snapshot()
-            if (current != null && current.prepared.source == source && current.prepared !is PreparedMarkdown.Opening) {
-                previewState = VersionedPreview(sourceVersion, current.prepared)
-                return@collectLatest
-            }
-            if (mode == NoteMode.Edit) delay(READ_PREVIEW_IDLE_MILLIS)
-            val currentAfterDelay = previewState
-            if (
-                source.length >= LARGE_NOTE_READ_THRESHOLD &&
-                (currentAfterDelay == null || currentAfterDelay.prepared is PreparedMarkdown.Failed)
-            ) {
-                prepareMarkdownOpening(source)?.let { previewState = VersionedPreview(sourceVersion, it) }
-            }
-            previewState = VersionedPreview(sourceVersion, prepareMarkdown(source))
         }
     }
 
@@ -386,42 +395,46 @@ private fun NoteWorkspace(
         appBarState.contentOffset = if (mode == NoteMode.Edit) -controller.totalScrollOffsetY else 0f
         if (mode == NoteMode.Read) {
             linkPanelOpen = false
-            clearEditorFocus(false, true)
+            latestClearEditorFocus(false, true)
         }
     }
 
-    LaunchedEffect(state.passageStart, passageOpened, previewState, mode, state.showInlineTitle, editorActive) {
-        val offset = state.passageStart ?: return@LaunchedEffect
-        if (passageOpened || !editorActive) return@LaunchedEffect
-        val reading = (previewState?.takeIf { it.version == buffer.version }?.prepared as? PreparedMarkdown.Ready)
-            ?: return@LaunchedEffect
-        if (mode == NoteMode.Read) {
-            modeScroll.openPassage(offset, reading, state.showInlineTitle)
+    val passageStart = state.passageStart
+    if (passageStart != null && !passageOpened && editorActive) {
+        LaunchedEffect(passageStart, previewState, mode, state.showInlineTitle) {
+            val reading = (previewState?.takeIf { it.version == buffer.version }?.prepared as? PreparedMarkdown.Ready)
+                ?: return@LaunchedEffect
+            if (mode == NoteMode.Read) {
+                modeScroll.openPassage(passageStart, reading, state.showInlineTitle)
+            }
+            passageOpened = true
         }
-        passageOpened = true
     }
 
     val request = modeScroll.pendingModeScroll
     val requestedPreview = if (request?.isReadRequest == true) preview else null
-    LaunchedEffect(request, requestedPreview, state.showInlineTitle) {
-        modeScroll.applyPendingScroll(request, requestedPreview, state.showInlineTitle)
+    if (request != null) {
+        LaunchedEffect(request, requestedPreview, state.showInlineTitle) {
+            modeScroll.applyPendingScroll(request, requestedPreview, state.showInlineTitle)
+        }
     }
 
     val currentNotice = state.notices.firstOrNull()
-    LaunchedEffect(currentNotice) {
-        val notice = currentNotice ?: return@LaunchedEffect
-        val text = when (notice) {
-            is NoteNotice.TitleFailed -> titleErrorText(resources, notice.error)
-            is NoteNotice.ImageFailed -> imageErrorText(resources, notice.failure, notice.detail)
-            is NoteNotice.Renamed -> if (notice.linksFailed > 0) {
-                resources.getString(R.string.editor_rename_links_failed, notice.linksFailed)
-            } else {
-                resources.getString(R.string.editor_rename_links, notice.linksUpdated)
+    if (currentNotice != null) {
+        LaunchedEffect(currentNotice) {
+            val text = when (currentNotice) {
+                is NoteNotice.TitleFailed -> titleErrorText(resources, currentNotice.error)
+                is NoteNotice.ImageFailed -> imageErrorText(resources, currentNotice.failure, currentNotice.detail)
+                is NoteNotice.Renamed -> if (currentNotice.linksFailed > 0) {
+                    resources.getString(R.string.editor_rename_links_failed, currentNotice.linksFailed)
+                } else {
+                    resources.getString(R.string.editor_rename_links, currentNotice.linksUpdated)
+                }
+                NoteNotice.PassageChanged -> resources.getString(R.string.note_passage_changed)
             }
-            NoteNotice.PassageChanged -> resources.getString(R.string.note_passage_changed)
+            snackbarHostState.showSnackbar(text)
+            latestOnNoticeShown(currentNotice)
         }
-        snackbarHostState.showSnackbar(text)
-        onNoticeShown(notice)
     }
 
     val titleError = (currentNotice as? NoteNotice.TitleFailed)?.error
@@ -682,6 +695,11 @@ private fun imageErrorText(
     )
     ImageInsertFailure.Unknown -> resources.getString(R.string.note_image_error_unknown)
 }
+
+private data class FormatSelectionKey(
+    val version: Long,
+    val selection: TextRange,
+)
 
 private data class VersionedPreview(
     val version: Long,

@@ -5,7 +5,6 @@
 
 package com.example.looma.feature.home.components
 
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
@@ -23,7 +22,6 @@ import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -52,7 +50,10 @@ internal fun HomeFolderTopBar(
     onSortClick: () -> Unit,
 ) {
     val rootLabel = stringResource(R.string.home_breadcrumb_root)
-    val labels = crumbs.map { it.label ?: rootLabel }
+    val (labels, parentPath) = remember(crumbs, rootLabel) {
+        val resolved = crumbs.map { it.label ?: rootLabel }
+        resolved to resolved.dropLast(1).joinToString(separator = " / ")
+    }
     val scope = rememberCoroutineScope()
     val searchPlaceholder = stringResource(R.string.home_search_placeholder, vaultName)
     val textMeasurer = rememberTextMeasurer()
@@ -85,7 +86,7 @@ internal fun HomeFolderTopBar(
         },
         subtitle = {
             Text(
-                text = labels.dropLast(1).joinToString(separator = " / "),
+                text = parentPath,
                 maxLines = 1,
                 overflow = TextOverflow.StartEllipsis,
             )
@@ -102,16 +103,14 @@ internal fun HomeFolderTopBar(
             SearchBar(
                 state = searchBarState,
                 inputField = {
-                    Box(contentAlignment = Alignment.Center) {
-                        IconButton(
-                            onClick = { scope.launch { searchBarState.animateToExpanded() } },
-                            shapes = IconButtonDefaults.shapes(),
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_search),
-                                contentDescription = searchPlaceholder,
-                            )
-                        }
+                    IconButton(
+                        onClick = { scope.launch { searchBarState.animateToExpanded() } },
+                        shapes = IconButtonDefaults.shapes(),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_search),
+                            contentDescription = searchPlaceholder,
+                        )
                     }
                 },
                 modifier = Modifier

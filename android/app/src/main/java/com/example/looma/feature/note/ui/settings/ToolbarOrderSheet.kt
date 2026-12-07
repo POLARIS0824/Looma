@@ -90,10 +90,12 @@ internal fun ToolbarOrderSheet(
         val contentY = viewportY + scrollState.value
         val desiredTop = contentY - grabOffset
         val dragCenterY = desiredTop + rowHeights[currentIndex] / 2f
-        val otherMiddles = order.indices.mapNotNull { idx ->
-            if (idx == currentIndex) null else rowTops[idx] + rowHeights[idx] / 2f
+        var targetIndex = 0
+        for (idx in order.indices) {
+            if (idx != currentIndex && rowTops[idx] + rowHeights[idx] / 2f < dragCenterY) {
+                targetIndex++
+            }
         }
-        val targetIndex = toolbarDropIndex(dragCenterY, otherMiddles)
         if (targetIndex != currentIndex) {
             order = order.toMutableList().apply {
                 add(targetIndex, removeAt(currentIndex))
@@ -102,19 +104,21 @@ internal fun ToolbarOrderSheet(
         }
     }
 
-    LaunchedEffect(draggedItem) {
-        while (draggedItem != null) {
-            withFrameNanos { }
-            val speed = toolbarEdgeScrollSpeed(
-                y = viewportY,
-                viewportHeight = viewportHeight.toFloat(),
-                edge = edgeZonePx,
-                maxSpeed = maxAutoScrollPx,
-            )
-            if (speed != 0f) {
-                val consumed = scrollState.dispatchRawDelta(speed)
-                if (consumed != 0f) {
-                    syncDragPosition()
+    if (draggedItem != null) {
+        LaunchedEffect(draggedItem) {
+            while (draggedItem != null) {
+                withFrameNanos { }
+                val speed = toolbarEdgeScrollSpeed(
+                    y = viewportY,
+                    viewportHeight = viewportHeight.toFloat(),
+                    edge = edgeZonePx,
+                    maxSpeed = maxAutoScrollPx,
+                )
+                if (speed != 0f) {
+                    val consumed = scrollState.dispatchRawDelta(speed)
+                    if (consumed != 0f) {
+                        syncDragPosition()
+                    }
                 }
             }
         }
@@ -348,9 +352,6 @@ internal fun ToolbarOrderSheet(
         }
     }
 }
-
-private fun toolbarDropIndex(y: Float, middles: List<Float>): Int =
-    middles.count { it < y }.coerceIn(0, middles.size)
 
 private fun toolbarEdgeScrollSpeed(
     y: Float,

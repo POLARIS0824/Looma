@@ -17,11 +17,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextFieldLabelPosition
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -59,23 +60,27 @@ internal fun NoteNavigator(
     val query = field.text.toString()
     var start by remember(query, source) { mutableIntStateOf(if (query.isEmpty()) 0 else lastOffset) }
     var backwards by remember(query) { mutableStateOf(false) }
-    var match by remember(query, source, start, backwards) { mutableStateOf<Int?>(null) }
-    var outline by remember(source) { mutableStateOf<List<OutlineHeading>?>(null) }
-    LaunchedEffect(source, query, start, backwards) {
-        if (query.isEmpty()) {
-            if (outline == null) outline = withContext(Dispatchers.Default) {
-                val ready = prepared?.takeIf { it.source == source }
-                MarkdownOutline.headings(source, ready?.index?.bodyStart, ready?.state?.node)
-            }
-        } else {
-            match = withContext(Dispatchers.Default) {
+    val latestPrepared by rememberUpdatedState(prepared)
+    val outline by produceState<List<OutlineHeading>?>(initialValue = null, key1 = source) {
+        value = null
+        value = withContext(Dispatchers.Default) {
+            val ready = latestPrepared?.takeIf { it.source == source }
+            MarkdownOutline.headings(source, ready?.index?.bodyStart, ready?.state?.node)
+        }
+    }
+    val match = if (query.isEmpty()) {
+        null
+    } else {
+        produceState<Int?>(initialValue = null, source, query, start, backwards) {
+            value = null
+            value = withContext(Dispatchers.Default) {
                 if (backwards) {
                     source.lastIndexOf(query, start, true).takeIf { it >= 0 } ?: source.lastIndexOf(query, ignoreCase = true)
                 } else {
                     source.indexOf(query, start, true).takeIf { it >= 0 } ?: source.indexOf(query, ignoreCase = true)
                 }
             }
-        }
+        }.value
     }
     fun go(range: TextRange) {
         lastOffset = range.min

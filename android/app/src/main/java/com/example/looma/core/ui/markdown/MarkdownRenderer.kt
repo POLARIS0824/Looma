@@ -363,24 +363,32 @@ internal fun RenderPlannedMarkdownBlock(
     math: MathRenderState? = null,
 ) {
     if (!planned.visible) return
-    val modifier = if (planned.topSpacing > 0.dp) {
-        Modifier.padding(top = planned.topSpacing)
+    if (planned.topSpacing > 0.dp) {
+        Box(modifier = Modifier.padding(top = planned.topSpacing)) {
+            PlannedMarkdownBlockContent(planned.node, components, content, math)
+        }
     } else {
-        Modifier
+        PlannedMarkdownBlockContent(planned.node, components, content, math)
     }
-    Box(modifier = modifier) {
-        val node = planned.node
-        val range = node.startOffset until node.endOffset
-        if (math != null && math.hasInlineMath(range)) {
-            val inline = rememberMathInlineContent(math, math.fontSize, range)
-            CompositionLocalProvider(
-                LocalMarkdownInlineContent provides markdownInlineContent(inline),
-            ) {
-                MarkdownElement(node, components, content, includeSpacer = false)
-            }
-        } else {
+}
+
+@Composable
+private fun PlannedMarkdownBlockContent(
+    node: ASTNode,
+    components: MarkdownComponents,
+    content: String,
+    math: MathRenderState?,
+) {
+    val range = node.startOffset until node.endOffset
+    if (math != null && math.hasInlineMath(range)) {
+        val inline = rememberMathInlineContent(math, math.fontSize, range)
+        CompositionLocalProvider(
+            LocalMarkdownInlineContent provides markdownInlineContent(inline),
+        ) {
             MarkdownElement(node, components, content, includeSpacer = false)
         }
+    } else {
+        MarkdownElement(node, components, content, includeSpacer = false)
     }
 }
 

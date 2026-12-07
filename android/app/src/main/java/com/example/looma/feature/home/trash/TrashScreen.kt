@@ -42,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -77,15 +78,19 @@ fun TrashRoute(
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.load() }
 
-    LaunchedEffect(state.message) {
-        val message = state.message ?: return@LaunchedEffect
-        val result = snackbarHostState.showSnackbar(
-            message = formatTrashNotice(message.notice, resources),
-            actionLabel = if (message.undo != null) undoLabel else null,
-        )
-        viewModel.onMessageShown()
-        if (result == SnackbarResult.ActionPerformed) {
-            message.undo?.let(viewModel::undo)
+    val currentOnMessageShown by rememberUpdatedState(viewModel::onMessageShown)
+    val currentOnUndo by rememberUpdatedState(viewModel::undo)
+
+    state.message?.let { message ->
+        LaunchedEffect(message) {
+            val result = snackbarHostState.showSnackbar(
+                message = formatTrashNotice(message.notice, resources),
+                actionLabel = if (message.undo != null) undoLabel else null,
+            )
+            currentOnMessageShown()
+            if (result == SnackbarResult.ActionPerformed) {
+                message.undo?.let(currentOnUndo)
+            }
         }
     }
 
@@ -171,67 +176,65 @@ internal fun TrashScreen(
             )
         },
     ) { innerPadding ->
-        Box(Modifier.fillMaxSize()) {
-            when {
-                state.isLoading && state.items.isEmpty() -> LoadingPage(Modifier.padding(innerPadding))
+        when {
+            state.isLoading && state.items.isEmpty() -> LoadingPage(Modifier.padding(innerPadding))
 
-                state.loadFailed -> MessagePage(
-                    title = stringResource(R.string.trash_load_failed),
-                    isError = true,
-                    actionLabel = stringResource(R.string.trash_retry),
-                    onAction = onRetryClick,
-                    modifier = Modifier.padding(innerPadding),
-                )
+            state.loadFailed -> MessagePage(
+                title = stringResource(R.string.trash_load_failed),
+                isError = true,
+                actionLabel = stringResource(R.string.trash_retry),
+                onAction = onRetryClick,
+                modifier = Modifier.padding(innerPadding),
+            )
 
-                state.isEmpty -> MessagePage(
-                    title = stringResource(R.string.trash_empty),
-                    supportingText = stringResource(R.string.trash_empty_hint),
-                    modifier = Modifier.padding(innerPadding),
-                )
+            state.isEmpty -> MessagePage(
+                title = stringResource(R.string.trash_empty),
+                supportingText = stringResource(R.string.trash_empty_hint),
+                modifier = Modifier.padding(innerPadding),
+            )
 
-                else -> Column(
-                    Modifier
-                        .fillMaxSize()
-                        .padding(top = innerPadding.calculateTopPadding())
-                        .consumeWindowInsets(innerPadding),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+            else -> Column(
+                Modifier
+                    .fillMaxSize()
+                    .padding(top = innerPadding.calculateTopPadding())
+                    .consumeWindowInsets(innerPadding),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                if (state.busy == TrashBusy.Bulk) {
+                    LinearWavyProgressIndicator(Modifier.fillMaxWidth())
+                }
+                val motion = MaterialTheme.motionScheme
+                val restoreLabel = stringResource(R.string.trash_restore)
+                val deleteLabel = stringResource(R.string.trash_delete)
+                LazyColumn(
+                    modifier = Modifier.weight(1f).widthIn(max = PageMaxWidth).fillMaxWidth(),
+                    contentPadding = PaddingValues(
+                        start = pageMargin(),
+                        end = pageMargin(),
+                        top = 8.dp,
+                        bottom = innerPadding.calculateBottomPadding() + 8.dp,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (state.busy == TrashBusy.Bulk) {
-                        LinearWavyProgressIndicator(Modifier.fillMaxWidth())
-                    }
-                    val motion = MaterialTheme.motionScheme
-                    val restoreLabel = stringResource(R.string.trash_restore)
-                    val deleteLabel = stringResource(R.string.trash_delete)
-                    LazyColumn(
-                        modifier = Modifier.weight(1f).widthIn(max = PageMaxWidth).fillMaxWidth(),
-                        contentPadding = PaddingValues(
-                            start = pageMargin(),
-                            end = pageMargin(),
-                            top = 8.dp,
-                            bottom = innerPadding.calculateBottomPadding() + 8.dp,
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(
-                            items = state.items,
-                            key = { it.trashId },
-                            contentType = { "trash-row" },
-                        ) { item ->
-                            TrashRow(
-                                item = item,
-                                isRestoring = state.busy == TrashBusy.Row(item.trashId),
-                                actionsEnabled = state.busy == TrashBusy.None,
-                                restoreLabel = restoreLabel,
-                                deleteLabel = deleteLabel,
-                                onRestoreClick = { onRestoreClick(item.trashId) },
-                                onDeleteClick = { onAskDelete(item) },
-                                modifier = Modifier.animateItem(
-                                    fadeInSpec = motion.defaultEffectsSpec(),
-                                    placementSpec = motion.defaultSpatialSpec(),
-                                    fadeOutSpec = motion.fastEffectsSpec(),
-                                ),
-                            )
-                        }
+                    items(
+                        items = state.items,
+                        key = { it.trashId },
+                        contentType = { "trash-row" },
+                    ) { item ->
+                        TrashRow(
+                            item = item,
+                            isRestoring = (state.busy as? TrashBusy.Row)?.trashId == item.trashId,
+                            actionsEnabled = state.busy == TrashBusy.None,
+                            restoreLabel = restoreLabel,
+                            deleteLabel = deleteLabel,
+                            onRestoreClick = { onRestoreClick(item.trashId) },
+                            onDeleteClick = { onAskDelete(item) },
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = motion.defaultEffectsSpec(),
+                                placementSpec = motion.defaultSpatialSpec(),
+                                fadeOutSpec = motion.fastEffectsSpec(),
+                            ),
+                        )
                     }
                 }
             }

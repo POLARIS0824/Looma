@@ -38,8 +38,10 @@ fun VaultSetupRoute(
     val chooseFolder = rememberVaultFolderChooser(storage, viewModel::onFolderPicked, viewModel::showError)
     val currentOnConnected by rememberUpdatedState(onConnected)
 
-    LaunchedEffect(uiState.connected) {
-        if (uiState.connected) currentOnConnected()
+    if (uiState.connected) {
+        LaunchedEffect(Unit) {
+            currentOnConnected()
+        }
     }
     NavigationBackHandler(
         state = rememberNavigationEventState(NavigationEventInfo.None),

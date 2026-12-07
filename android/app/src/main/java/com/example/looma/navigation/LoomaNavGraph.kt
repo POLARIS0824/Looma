@@ -85,8 +85,10 @@ fun LoomaNavGraph(
     val root = status.rootRoute()
     val readyVault = (status as? VaultStatus.Ready)?.vault
 
-    LaunchedEffect(root, appearanceLoaded) {
-        if (root != null && appearanceLoaded) launchGate.release()
+    if (root != null && appearanceLoaded) {
+        LaunchedEffect(launchGate) {
+            launchGate.release()
+        }
     }
     if (root == null) {
         LoadingPage(modifier = modifier, loading = launchGate.isReleased)
@@ -98,8 +100,8 @@ fun LoomaNavGraph(
     val compact = isCompactWindow()
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(root) {
-        if (root == LoomaRoute.VaultSetup && backStack.lastOrNull() != LoomaRoute.VaultSetup) {
+    if (root == LoomaRoute.VaultSetup && backStack.lastOrNull() != LoomaRoute.VaultSetup) {
+        LaunchedEffect(root) {
             backStack.clear()
             backStack.add(LoomaRoute.VaultSetup)
         }

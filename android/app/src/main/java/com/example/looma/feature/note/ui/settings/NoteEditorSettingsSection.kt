@@ -1,6 +1,5 @@
 package com.example.looma.feature.note.ui.settings
 
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -25,40 +24,41 @@ fun NoteEditorSettingsSection(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var showToolbarSheet by rememberSaveable { mutableStateOf(false) }
 
-    Box(modifier = modifier.fillMaxWidth()) {
-        SettingsGroup(title = stringResource(R.string.settings_section_notes)) {
-            SettingsSwitchRow(
-                index = 0,
-                count = 3,
-                title = stringResource(R.string.settings_show_inline_title),
-                description = stringResource(R.string.settings_show_inline_title_desc),
-                checked = state.showInlineTitle,
-                enabled = true,
-                onCheckedChange = viewModel::setShowInlineTitle,
-            )
-            SettingsSwitchRow(
-                index = 1,
-                count = 3,
-                title = stringResource(R.string.settings_keep_empty_notes),
-                description = stringResource(R.string.settings_keep_empty_notes_desc),
-                checked = state.keepEmptyNotes,
-                enabled = true,
-                onCheckedChange = viewModel::setKeepEmptyNotes,
-            )
-            SettingsRow(
-                index = 2,
-                count = 3,
-                title = stringResource(R.string.settings_toolbar_order),
-                description = stringResource(R.string.settings_toolbar_order_desc),
-                trailing = {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_chevron_right),
-                        contentDescription = null,
-                    )
-                },
-                onClick = { showToolbarSheet = true },
-            )
-        }
+    SettingsGroup(
+        title = stringResource(R.string.settings_section_notes),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        SettingsSwitchRow(
+            index = 0,
+            count = 3,
+            title = stringResource(R.string.settings_show_inline_title),
+            description = stringResource(R.string.settings_show_inline_title_desc),
+            checked = state.showInlineTitle,
+            enabled = true,
+            onCheckedChange = viewModel::setShowInlineTitle,
+        )
+        SettingsSwitchRow(
+            index = 1,
+            count = 3,
+            title = stringResource(R.string.settings_keep_empty_notes),
+            description = stringResource(R.string.settings_keep_empty_notes_desc),
+            checked = state.keepEmptyNotes,
+            enabled = true,
+            onCheckedChange = viewModel::setKeepEmptyNotes,
+        )
+        SettingsRow(
+            index = 2,
+            count = 3,
+            title = stringResource(R.string.settings_toolbar_order),
+            description = stringResource(R.string.settings_toolbar_order_desc),
+            trailing = {
+                Icon(
+                    painter = painterResource(R.drawable.ic_chevron_right),
+                    contentDescription = null,
+                )
+            },
+            onClick = { showToolbarSheet = true },
+        )
     }
 
     if (showToolbarSheet) {

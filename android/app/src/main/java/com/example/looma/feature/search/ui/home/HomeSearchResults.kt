@@ -2,7 +2,6 @@ package com.example.looma.feature.search.ui.home
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
@@ -197,31 +197,33 @@ internal fun HomeSearchResults(
                             )
                         }
                         if (highlightedMatches.isNotEmpty()) {
-                            Box(
-                                Modifier
+                            val containerColor = colors.container
+                            Column(
+                                modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(max = 180.dp)
-                                    .clipToBounds(),
-                            ) {
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    highlightedMatches.forEach { matchText ->
-                                        Text(
-                                            text = matchText,
-                                            style = notePreviewBodyStyle,
-                                            color = colors.body,
-                                            maxLines = 4,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
-                                Box(
-                                    Modifier.matchParentSize().background(
-                                        Brush.verticalGradient(
+                                    .clipToBounds()
+                                    .drawWithCache {
+                                        val brush = Brush.verticalGradient(
                                             0.78f to Color.Transparent,
-                                            1f to colors.container,
-                                        ),
-                                    ),
-                                )
+                                            1f to containerColor,
+                                        )
+                                        onDrawWithContent {
+                                            drawContent()
+                                            drawRect(brush)
+                                        }
+                                    },
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                highlightedMatches.forEach { matchText ->
+                                    Text(
+                                        text = matchText,
+                                        style = notePreviewBodyStyle,
+                                        color = colors.body,
+                                        maxLines = 4,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
                     }
@@ -275,15 +277,12 @@ internal fun SearchDelayedContent(
 
 @Composable
 private fun HomeSearchHint(text: String) {
-    Box(
-        Modifier
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
             .fillMaxSize()
             .padding(start = NoteGridDefaults.margin(), end = NoteGridDefaults.margin(), top = 24.dp),
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
+    )
 }

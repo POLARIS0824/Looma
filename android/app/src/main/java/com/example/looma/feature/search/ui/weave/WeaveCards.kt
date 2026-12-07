@@ -385,10 +385,20 @@ internal fun WeaveExcerptBox(excerpt: String) {
 @Composable
 private fun ConnectionProvenanceRow(item: WeaveSuggestion) {
     val scheme = MaterialTheme.colorScheme
-    val (sourceContainer, sourceContent, sourceLabel) = when (item.matchSource) {
-        WeaveMatchSource.Hybrid -> Triple(scheme.primaryContainer, scheme.onPrimaryContainer, R.string.weave_source_hybrid)
-        WeaveMatchSource.Semantic -> Triple(scheme.secondaryContainer, scheme.onSecondaryContainer, R.string.weave_source_semantic)
-        WeaveMatchSource.Lexical -> Triple(scheme.tertiaryContainer, scheme.onTertiaryContainer, R.string.weave_source_lexical)
+    val sourceContainer = when (item.matchSource) {
+        WeaveMatchSource.Hybrid -> scheme.primaryContainer
+        WeaveMatchSource.Semantic -> scheme.secondaryContainer
+        WeaveMatchSource.Lexical -> scheme.tertiaryContainer
+    }
+    val sourceContent = when (item.matchSource) {
+        WeaveMatchSource.Hybrid -> scheme.onPrimaryContainer
+        WeaveMatchSource.Semantic -> scheme.onSecondaryContainer
+        WeaveMatchSource.Lexical -> scheme.onTertiaryContainer
+    }
+    val sourceLabel = when (item.matchSource) {
+        WeaveMatchSource.Hybrid -> R.string.weave_source_hybrid
+        WeaveMatchSource.Semantic -> R.string.weave_source_semantic
+        WeaveMatchSource.Lexical -> R.string.weave_source_lexical
     }
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),

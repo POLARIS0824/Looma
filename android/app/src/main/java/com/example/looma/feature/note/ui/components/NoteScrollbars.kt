@@ -42,6 +42,12 @@ private val TrackVerticalPadding = 8.dp
 private const val HideDelayMillis = 2000L
 private const val ThumbGrabSlopPx = 12f
 
+private data class ScrollbarSignalKey(
+    val canScroll: Boolean,
+    val active: Boolean,
+    val signal: Long,
+)
+
 private data class ScrollbarSnapshot(
     val thumbSizeFraction: Float,
     val offsetFraction: Float,
@@ -232,10 +238,10 @@ private fun VerticalScrollbar(
         var initialized = false
         var lastSignal = 0L
         snapshotFlow {
-            Triple(
-                latestReadSnapshot().canScroll,
-                latestIsScrolling() || isDragging,
-                latestScrollSignal(),
+            ScrollbarSignalKey(
+                canScroll = latestReadSnapshot().canScroll,
+                active = latestIsScrolling() || isDragging,
+                signal = latestScrollSignal(),
             )
         }.collect { (canScroll, active, signal) ->
             if (!initialized) {
@@ -261,27 +267,29 @@ private fun VerticalScrollbar(
         }
     }
 
-    LaunchedEffect(visible, isDragging, enabled) {
-        if (!enabled || !visible || isDragging) return@LaunchedEffect
-        while (true) {
-            if (latestIsScrolling()) {
-                lastActivityTimeMs[0] = SystemClock.uptimeMillis()
-                delay(100L)
-                continue
+    if (enabled && visible && !isDragging) {
+        LaunchedEffect(Unit) {
+            while (true) {
+                if (latestIsScrolling()) {
+                    lastActivityTimeMs[0] = SystemClock.uptimeMillis()
+                    delay(100L)
+                    continue
+                }
+                val remaining = HideDelayMillis - (SystemClock.uptimeMillis() - lastActivityTimeMs[0])
+                if (remaining <= 0L) {
+                    visible = false
+                    break
+                }
+                delay(remaining)
             }
-            val remaining = HideDelayMillis - (SystemClock.uptimeMillis() - lastActivityTimeMs[0])
-            if (remaining <= 0L) {
-                visible = false
-                break
-            }
-            delay(remaining)
         }
     }
 
-    LaunchedEffect(isDragging) {
-        if (!isDragging) return@LaunchedEffect
-        snapshotFlow { dragFraction }.collectLatest { fraction ->
-            latestOnScrollToFraction(fraction)
+    if (isDragging) {
+        LaunchedEffect(Unit) {
+            snapshotFlow { dragFraction }.collectLatest { fraction ->
+                latestOnScrollToFraction(fraction)
+            }
         }
     }
 

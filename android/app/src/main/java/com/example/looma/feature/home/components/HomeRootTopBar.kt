@@ -56,33 +56,37 @@ internal fun HomeRootTopBar(
         ),
         inputField = inputField,
         navigationIcon = {
-            Box(Modifier.graphicsLayer { alpha = 1f - searchBarState.progress }) {
-                IconButton(onClick = onMenuClick, shapes = IconButtonDefaults.shapes()) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_menu),
-                        contentDescription = stringResource(R.string.home_menu_description),
-                    )
-                }
+            IconButton(
+                onClick = onMenuClick,
+                modifier = Modifier.graphicsLayer { alpha = 1f - searchBarState.progress },
+                shapes = IconButtonDefaults.shapes(),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_menu),
+                    contentDescription = stringResource(R.string.home_menu_description),
+                )
             }
         },
         actions = {
-            Box(
-                Modifier
+            HomeAvatarButton(
+                onClick = onAvatarClick,
+                modifier = Modifier
                     .graphicsLayer { alpha = 1f - searchBarState.progress }
                     .padding(start = 8.dp, end = 8.dp),
-            ) {
-                HomeAvatarButton(onClick = onAvatarClick)
-            }
+            )
         },
     )
 }
 
 @Composable
-private fun HomeAvatarButton(onClick: () -> Unit) {
+private fun HomeAvatarButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val avatarDescription = stringResource(R.string.home_avatar_description)
     Surface(
         onClick = onClick,
-        modifier = Modifier
+        modifier = modifier
             .size(40.dp)
             .semantics { contentDescription = avatarDescription },
         shape = CircleShape,

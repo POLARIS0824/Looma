@@ -61,6 +61,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -254,14 +255,16 @@ internal fun HomeScreen(
     val folderScrollBehavior = key(state.files.path) {
         TopAppBarDefaults.enterAlwaysScrollBehavior(scrollableState = gridState)
     }
-    LaunchedEffect(state.files.path) {
-        if (state.files.isAtRoot) {
+    if (state.files.isAtRoot) {
+        LaunchedEffect(state.files.path) {
             rootScrollBehavior.scrollState.scrollOffset = 0f
             rootScrollBehavior.scrollState.contentOffset = 0f
         }
     }
-    LaunchedEffect(topBarMode) {
-        if (topBarMode == HomeTopBarMode.Root) rootScrollBehavior.scrollState.scrollOffset = 0f
+    if (topBarMode == HomeTopBarMode.Root) {
+        LaunchedEffect(topBarMode) {
+            rootScrollBehavior.scrollState.scrollOffset = 0f
+        }
     }
     val scrollConnection = when (topBarMode) {
         HomeTopBarMode.Selection -> null
@@ -283,20 +286,21 @@ internal fun HomeScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val pullToRefreshState = rememberPullToRefreshState()
     val undoLabel = stringResource(R.string.action_undo)
-    val messageText = state.message?.let { homeNoticeText(it.notice) }
-    LaunchedEffect(state.message) {
-        val message = state.message ?: return@LaunchedEffect
-        val text = messageText ?: return@LaunchedEffect
-        val undo = message.undo
-        val result = snackbarHostState.showSnackbar(
-            message = text,
-            actionLabel = if (undo != null) undoLabel else null,
-            duration = if (undo != null) SnackbarDuration.Long else SnackbarDuration.Short,
-        )
-        if (result == SnackbarResult.ActionPerformed && undo != null) {
-            actions.browse.onUndo(undo)
+    val currentBrowseActions by rememberUpdatedState(actions.browse)
+    state.message?.let { message ->
+        val text = homeNoticeText(message.notice)
+        LaunchedEffect(message) {
+            val undo = message.undo
+            val result = snackbarHostState.showSnackbar(
+                message = text,
+                actionLabel = if (undo != null) undoLabel else null,
+                duration = if (undo != null) SnackbarDuration.Long else SnackbarDuration.Short,
+            )
+            if (result == SnackbarResult.ActionPerformed && undo != null) {
+                currentBrowseActions.onUndo(undo)
+            }
+            currentBrowseActions.onMessageShown()
         }
-        actions.browse.onMessageShown()
     }
     val onRecentRevealed = remember(rootScrollBehavior, actions.browse.onRecentRevealed) {
         { request: RecentReveal ->
@@ -605,13 +609,23 @@ private fun HomeContent(
             )
 
             else -> key(state.files.path) {
-                Box(
-                    Modifier
+                val backgroundInteraction = remember { MutableInteractionSource() }
+                HomeFilesGrid(
+                    files = state.files,
+                    isGridMode = state.isGridMode,
+                    selection = state.selection,
+                    recentReveal = state.recentReveal,
+                    onRecentRevealed = onRecentRevealed,
+                    onFolderClick = actions.onFolderClick,
+                    onFolderLongClick = actions.onFolderLongClick,
+                    onNoteClick = actions.onNoteClick,
+                    onNoteLongClick = actions.onNoteLongClick,
+                    modifier = Modifier
                         .fillMaxSize()
                         .then(
                             if (state.isSelecting) {
                                 Modifier.clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
+                                    interactionSource = backgroundInteraction,
                                     indication = null,
                                     onClick = actions.onBackgroundClick,
                                 )
@@ -619,21 +633,9 @@ private fun HomeContent(
                                 Modifier
                             },
                         ),
-                ) {
-                    HomeFilesGrid(
-                        files = state.files,
-                        isGridMode = state.isGridMode,
-                        selection = state.selection,
-                        recentReveal = state.recentReveal,
-                        onRecentRevealed = onRecentRevealed,
-                        onFolderClick = actions.onFolderClick,
-                        onFolderLongClick = actions.onFolderLongClick,
-                        onNoteClick = actions.onNoteClick,
-                        onNoteLongClick = actions.onNoteLongClick,
-                        gridState = gridState,
-                        contentPadding = contentInsets,
-                    )
-                }
+                    gridState = gridState,
+                    contentPadding = contentInsets,
+                )
             }
         }
     }

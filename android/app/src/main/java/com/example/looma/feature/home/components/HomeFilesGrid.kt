@@ -61,12 +61,12 @@ internal fun HomeFilesGrid(
     val recentState = rememberLazyListState()
     val acknowledge = rememberUpdatedState(onRecentRevealed)
     val targetIndex = recentReveal?.let { request -> files.recents.indexOfFirst { it.id == request.noteId } } ?: -1
-    LaunchedEffect(recentReveal, targetIndex, files.path) {
-        val request = recentReveal ?: return@LaunchedEffect
-        if (!files.isAtRoot || targetIndex < 0) return@LaunchedEffect
-        gridState.animateScrollToItem(0)
-        recentState.animateScrollToItem(targetIndex)
-        acknowledge.value(request)
+    if (recentReveal != null && files.isAtRoot && targetIndex >= 0) {
+        LaunchedEffect(recentReveal, targetIndex, files.path) {
+            gridState.animateScrollToItem(0)
+            recentState.animateScrollToItem(targetIndex)
+            acknowledge.value(recentReveal)
+        }
     }
     val motion = MaterialTheme.motionScheme
     val notePreviewType = LoomaTokens.type.notePreview

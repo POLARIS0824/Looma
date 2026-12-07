@@ -76,34 +76,35 @@ internal fun rememberMathRenderState(
 ): MathRenderState {
     val cachedDisplays = remember(spans, color) { mathDisplays.forSpans(spans, color) }
     val displayState = remember(spans, color) { mutableStateOf(cachedDisplays) }
-    LaunchedEffect(spans, color) {
-        if (cachedDisplays.size == spans.size) return@LaunchedEffect
-        withContext(Dispatchers.Default) {
-            runCatching { RaTeXFontLoader.ensureLoaded() }
-                .onFailure { if (it is CancellationException) throw it }
-            val parsed = cachedDisplays.toMutableMap()
-            var publishedCount = 0
-            fun loadedCount() = parsed.size - cachedDisplays.size
-            suspend fun publish() {
-                val displays = parsed.toMap()
-                withContext(Dispatchers.Main) { displayState.value = displays }
-                publishedCount = loadedCount()
-            }
-
-            for (span in spans) {
-                ensureActive()
-                if (span.range.first in parsed) continue
-                val display = mathDisplays.get(span.latex, span.display, color)
-                    ?: runCatching { RaTeXEngine.parseBlocking(span.latex, span.display, color) }
-                        .getOrNull()
-                        ?.also { mathDisplays.put(span.latex, span.display, color, it) }
-                    ?: continue
-                parsed[span.range.first] = display
-                if (loadedCount() >= publishedCount * 2) {
-                    publish()
+    if (cachedDisplays.size < spans.size) {
+        LaunchedEffect(spans, color) {
+            withContext(Dispatchers.Default) {
+                runCatching { RaTeXFontLoader.ensureLoaded() }
+                    .onFailure { if (it is CancellationException) throw it }
+                val parsed = cachedDisplays.toMutableMap()
+                var publishedCount = 0
+                fun loadedCount() = parsed.size - cachedDisplays.size
+                suspend fun publish() {
+                    val displays = parsed.toMap()
+                    withContext(Dispatchers.Main) { displayState.value = displays }
+                    publishedCount = loadedCount()
                 }
+
+                for (span in spans) {
+                    ensureActive()
+                    if (span.range.first in parsed) continue
+                    val display = mathDisplays.get(span.latex, span.display, color)
+                        ?: runCatching { RaTeXEngine.parseBlocking(span.latex, span.display, color) }
+                            .getOrNull()
+                            ?.also { mathDisplays.put(span.latex, span.display, color, it) }
+                        ?: continue
+                    parsed[span.range.first] = display
+                    if (loadedCount() >= publishedCount * 2) {
+                        publish()
+                    }
+                }
+                if (loadedCount() > publishedCount) publish()
             }
-            if (loadedCount() > publishedCount) publish()
         }
     }
     val displays = displayState.value

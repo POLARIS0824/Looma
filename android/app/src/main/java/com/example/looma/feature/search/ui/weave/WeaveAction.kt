@@ -65,14 +65,17 @@ internal fun WeaveAction(
     onOpenSemanticSettings: () -> Unit,
 ) {
     val noteId = host.currentNoteId
-    val viewModel: WeaveViewModel = viewModel(
-        key = "weave:${noteId.vaultId.value}:${noteId.path.relativePath}",
-        factory = WeaveViewModel.factory(
+    val factory = remember(noteId, semantic, feedback, noteIndex) {
+        WeaveViewModel.factory(
             noteId = noteId,
             semantic = semantic,
             feedback = feedback,
             noteIndex = noteIndex,
-        ),
+        )
+    }
+    val viewModel: WeaveViewModel = viewModel(
+        key = "weave:${noteId.vaultId.value}:${noteId.path.relativePath}",
+        factory = factory,
     )
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 

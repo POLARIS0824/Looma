@@ -74,6 +74,7 @@ internal fun MarkdownList(
     theme: MarkdownTheme,
     onCheckboxToggle: ((position: Int, checked: Boolean) -> Unit)?,
     bodyStart: Int,
+    modifier: Modifier = Modifier,
 ) {
     val spec = layout.list
     val items = remember(node) { node.children.filter { it.type == MarkdownElementTypes.LIST_ITEM } }
@@ -98,7 +99,7 @@ internal fun MarkdownList(
     val lineHeight = lineHeightOf(theme.typography.paragraph)
     val orderedHandler = LocalOrderedListHandler.current
 
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(modifier = modifier.fillMaxWidth()) {
         items.forEachIndexed { index, itemNode ->
             key(itemNode.startOffset) {
                 if (index > 0) {
@@ -236,18 +237,17 @@ private fun LoomaListItemRow(
                         } else {
                             Modifier
                         }
-                        Box(nestedModifier) {
-                            MarkdownList(
-                                content = content,
-                                node = nestedChild,
-                                ordered = nestedChild.type == MarkdownElementTypes.ORDERED_LIST,
-                                depth = depth + 1,
-                                layout = layout,
-                                theme = theme,
-                                onCheckboxToggle = onCheckboxToggle,
-                                bodyStart = bodyStart,
-                            )
-                        }
+                        MarkdownList(
+                            content = content,
+                            node = nestedChild,
+                            ordered = nestedChild.type == MarkdownElementTypes.ORDERED_LIST,
+                            depth = depth + 1,
+                            layout = layout,
+                            theme = theme,
+                            onCheckboxToggle = onCheckboxToggle,
+                            bodyStart = bodyStart,
+                            modifier = nestedModifier,
+                        )
                     } else {
                         MarkdownElement(
                             node = nestedChild,

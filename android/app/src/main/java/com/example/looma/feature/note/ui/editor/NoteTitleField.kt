@@ -72,24 +72,30 @@ internal fun NoteTitleField(
     var lastCommitted by remember { mutableStateOf<String?>(null) }
     val keyboard = LocalSoftwareKeyboardController.current
 
-    LaunchedEffect(fileName, isRenaming) {
-        if (!focused && !isRenaming && buffer.text.toString() != fileName) {
-            buffer.setTextAndPlaceCursorAtEnd(fileName)
+    val latestFileName by rememberUpdatedState(fileName)
+    val latestOnInitialFocusShown by rememberUpdatedState(onInitialFocusShown)
+    val latestKeyboard by rememberUpdatedState(keyboard)
+
+    if (!isRenaming) {
+        LaunchedEffect(buffer, fileName) {
+            if (!focused && buffer.text.toString() != fileName) {
+                buffer.setTextAndPlaceCursorAtEnd(fileName)
+            }
         }
     }
 
-    LaunchedEffect(error) {
-        if (error != null) {
-            buffer.setTextAndPlaceCursorAtEnd(fileName)
+    if (error != null) {
+        LaunchedEffect(buffer, error) {
+            buffer.setTextAndPlaceCursorAtEnd(latestFileName)
         }
     }
 
-    LaunchedEffect(Unit) {
-        if (isNewNote && requestInitialFocus) {
-            onInitialFocusShown()
+    if (isNewNote && requestInitialFocus) {
+        LaunchedEffect(buffer, focusRequester) {
+            latestOnInitialFocusShown()
             focusRequester.requestFocus()
             buffer.edit { selection = TextRange(0, length) }
-            keyboard?.show()
+            latestKeyboard?.show()
         }
     }
 
@@ -178,15 +184,17 @@ private fun NoteTextField(
         containsText = false,
         containsControls = true,
     ) ?: 3_000L
-    LaunchedEffect(state, focused, active, timeout) {
-        if (!focused || !active) {
-            showInsertionHandle = false
-            return@LaunchedEffect
-        }
-        snapshotFlow { Triple(lastTouch, state.selection, state.text) }.collectLatest {
-            showInsertionHandle = true
-            delay(timeout)
-            showInsertionHandle = false
+    if (focused && active) {
+        LaunchedEffect(state, timeout) {
+            try {
+                snapshotFlow { TitleScrollKey(lastTouch, state.selection, state.text) }.collectLatest {
+                    showInsertionHandle = true
+                    delay(timeout)
+                    showInsertionHandle = false
+                }
+            } finally {
+                showInsertionHandle = false
+            }
         }
     }
     val selectionColors = LocalTextSelectionColors.current
@@ -221,3 +229,9 @@ private fun NoteTextField(
         )
     }
 }
+
+private data class TitleScrollKey(
+    val lastTouch: Long,
+    val selection: TextRange,
+    val text: CharSequence,
+)

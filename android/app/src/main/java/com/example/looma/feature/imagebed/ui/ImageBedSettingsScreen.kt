@@ -3,7 +3,6 @@ package com.example.looma.feature.imagebed.ui
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.FlowRowScope
@@ -209,9 +208,10 @@ fun ImageBedSettingsScreen(
             loading = !uiState.isLoaded,
         )
         if (testState !is S3ConnectionTestState.Idle) {
-            Box(Modifier.padding(top = 16.dp, start = 4.dp, end = 4.dp)) {
-                S3TestFeedback(testState = testState)
-            }
+            S3TestFeedback(
+                testState = testState,
+                modifier = Modifier.padding(top = 16.dp, start = 4.dp, end = 4.dp),
+            )
         }
         Spacer(Modifier.height(32.dp))
         UploadDestinationSection(

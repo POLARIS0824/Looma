@@ -65,8 +65,8 @@ fun HomeSearchOverlay(
         viewModel.setSort(sort)
     }
 
-    LaunchedEffect(isSearchExpanded, visible) {
-        if (isSearchExpanded || !visible) {
+    if (isSearchExpanded || !visible) {
+        LaunchedEffect(isSearchExpanded, visible) {
             focusManager.clearFocus(force = true)
         }
     }
@@ -97,8 +97,10 @@ fun HomeSearchOverlay(
 
     val resultsFocusRequester = remember { FocusRequester() }
     val keyboardDismissRequest = input.keyboardDismissRequest
-    LaunchedEffect(keyboardDismissRequest) {
-        if (keyboardDismissRequest > 0) resultsFocusRequester.requestFocus()
+    if (keyboardDismissRequest > 0) {
+        LaunchedEffect(keyboardDismissRequest) {
+            resultsFocusRequester.requestFocus()
+        }
     }
 
     if (visible) {
@@ -141,7 +143,7 @@ fun HomeSearchOverlay(
             collapsedShape = CircleShape,
             colors = searchBarColors(containerColor = expandedColor),
         ) {
-            Box(
+            Column(
                 Modifier
                     .fillMaxSize()
                     .drawBehind {
@@ -154,35 +156,33 @@ fun HomeSearchOverlay(
                         translationY = (1f - lift) * 12.dp.toPx()
                     },
             ) {
-                Column(Modifier.fillMaxSize()) {
-                    val semantic = searchState.semantic
-                    HomeSemanticSearchControls(
-                        state = semantic,
-                        onToggle = viewModel::setSemantic,
-                        onManage = {
+                val semantic = searchState.semantic
+                HomeSemanticSearchControls(
+                    state = semantic,
+                    onToggle = viewModel::setSemantic,
+                    onManage = {
+                        keyboard?.hide()
+                        onOpenSemanticSettings()
+                    },
+                    onRetry = viewModel::retrySemantic,
+                )
+                if (semantic == SemanticMode.Off || semantic.showsResults) {
+                    HomeSearchResults(
+                        query = searchState.query,
+                        results = searchState.results,
+                        isGridMode = isGridMode,
+                        isSearching = searchState.isSearching,
+                        recentSearches = searchState.recentSearches,
+                        semanticSearch = semantic.showsResults,
+                        onNoteClick = { result ->
                             keyboard?.hide()
-                            onOpenSemanticSettings()
+                            viewModel.record()
+                            onOpenNote(result.id, result.passage)
                         },
-                        onRetry = viewModel::retrySemantic,
+                        onRecentSearchClick = { query ->
+                            textFieldState.setTextAndPlaceCursorAtEnd(query)
+                        },
                     )
-                    if (semantic == SemanticMode.Off || semantic.showsResults) {
-                        HomeSearchResults(
-                            query = searchState.query,
-                            results = searchState.results,
-                            isGridMode = isGridMode,
-                            isSearching = searchState.isSearching,
-                            recentSearches = searchState.recentSearches,
-                            semanticSearch = semantic.showsResults,
-                            onNoteClick = { result ->
-                                keyboard?.hide()
-                                viewModel.record()
-                                onOpenNote(result.id, result.passage)
-                            },
-                            onRecentSearchClick = { query ->
-                                textFieldState.setTextAndPlaceCursorAtEnd(query)
-                            },
-                        )
-                    }
                 }
             }
         }

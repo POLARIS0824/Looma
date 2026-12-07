@@ -134,7 +134,7 @@ internal fun HomeTextInputDialog(
 ) {
     val value = rememberSaveable(initialValue, saver = TextFieldState.Saver) { TextFieldState(initialValue) }
     val focusRequester = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(initialValue) {
         focusRequester.requestFocus()
         if (initialValue.isNotEmpty()) {
             value.edit { selection = TextRange(0, length) }

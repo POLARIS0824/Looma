@@ -32,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -146,7 +147,10 @@ internal fun SemanticSearchSettingsScreen(
     onNavigateUp: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val formattedModelSize = Formatter.formatFileSize(LocalContext.current, state.modelSizeBytes)
+    val context = LocalContext.current
+    val formattedModelSize = remember(context, state.modelSizeBytes) {
+        Formatter.formatFileSize(context, state.modelSizeBytes)
+    }
     var showDeleteConfirm by rememberSaveable { mutableStateOf(false) }
     if (showDeleteConfirm) {
         ConfirmDeleteModelDialog(
@@ -244,20 +248,22 @@ private fun semanticStatus(
     state: SemanticSearchSettingsUiState,
     formattedModelSize: String,
 ): FeatureStatus? {
-    val unavailable = FeatureStatus(
-        label = stringResource(R.string.settings_semantic_status_unavailable),
-        title = stringResource(R.string.settings_semantic_model),
-        detail = stringResource(R.string.settings_semantic_unsupported),
-        tone = FeatureStatusTone.Error,
-    )
-    if (!state.supported) return unavailable
+    if (!state.supported) return unavailableSemanticStatus()
     val model = state.model.status ?: return null
     return when (model) {
-        SemanticWorkState.Unavailable -> unavailable
+        SemanticWorkState.Unavailable -> unavailableSemanticStatus()
         SemanticWorkState.Ready -> indexStatus(state.vaultName, state.index.status)
         else -> modelStatus(model, formattedModelSize)
     }
 }
+
+@Composable
+private fun unavailableSemanticStatus(): FeatureStatus = FeatureStatus(
+    label = stringResource(R.string.settings_semantic_status_unavailable),
+    title = stringResource(R.string.settings_semantic_model),
+    detail = stringResource(R.string.settings_semantic_unsupported),
+    tone = FeatureStatusTone.Error,
+)
 
 @Composable
 private fun modelStatus(model: SemanticWorkState, modelSize: String): FeatureStatus {

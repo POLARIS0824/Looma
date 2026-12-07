@@ -109,8 +109,12 @@ fun SettingsRow(
 val SettingsGroupGap = SectionHeaderDefaults.GroupGap
 
 @Composable
-fun SettingsGroup(title: String, content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth()) {
+fun SettingsGroup(
+    title: String,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Column(modifier.fillMaxWidth()) {
         SectionHeader(title = title)
         Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
             content()
