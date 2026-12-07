@@ -4,16 +4,25 @@ import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.WideNavigationRailValue
+import androidx.compose.material3.rememberWideNavigationRailState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
@@ -36,14 +45,30 @@ import androidx.navigationevent.compose.rememberNavigationEventState
 import com.example.looma.LaunchGate
 import com.example.looma.LoomaApp
 import com.example.looma.core.ui.components.LoadingPage
+import com.example.looma.core.ui.components.isCompactWindow
 import com.example.looma.core.ui.notecard.LocalSharedTransitionScope
+import com.example.looma.core.ui.theme.LoomaTokens
+import com.example.looma.core.vault.VaultStatus
 import com.example.looma.feature.home.HomeRoute
 import com.example.looma.feature.home.trash.TrashRoute
+import com.example.looma.feature.imagebed.ui.ImageBedSettingsRoute
 import com.example.looma.feature.note.ui.NoteLeave
 import com.example.looma.feature.note.ui.NoteRoute
 import com.example.looma.feature.note.ui.NoteViewModel
+import com.example.looma.feature.note.ui.settings.NoteEditorSettingsSection
+import com.example.looma.feature.search.ui.home.HomeSearchField
+import com.example.looma.feature.search.ui.home.HomeSearchOverlay
+import com.example.looma.feature.search.ui.home.HomeSearchViewModel
+import com.example.looma.feature.search.ui.home.rememberHomeSearchInputState
+import com.example.looma.feature.search.ui.settings.SemanticSearchSettingsRoute
+import com.example.looma.feature.search.ui.weave.WeaveAction
+import com.example.looma.feature.settings.ui.AboutRoute
+import com.example.looma.feature.settings.ui.SettingsRoute
 import com.example.looma.feature.vault.VaultSetupRoute
 import com.example.looma.feature.vault.VaultSetupViewModel
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 private val LocalSceneBackState = compositionLocalOf<NavigationEventState<SceneInfo<NavKey>>> {
     error("Missing scene back state")
@@ -53,13 +78,15 @@ private val LocalSceneBackState = compositionLocalOf<NavigationEventState<SceneI
 fun LoomaNavGraph(
     app: LoomaApp,
     launchGate: LaunchGate,
+    appearanceLoaded: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val status by app.vaults.status.collectAsStateWithLifecycle()
     val root = status.rootRoute()
+    val readyVault = (status as? VaultStatus.Ready)?.vault
 
-    LaunchedEffect(root) {
-        if (root != null) launchGate.release()
+    LaunchedEffect(root, appearanceLoaded) {
+        if (root != null && appearanceLoaded) launchGate.release()
     }
     if (root == null) {
         LoadingPage(modifier = modifier, loading = launchGate.isReleased)
@@ -67,6 +94,9 @@ fun LoomaNavGraph(
     }
 
     val backStack = rememberNavBackStack(root)
+    val railState = rememberWideNavigationRailState()
+    val compact = isCompactWindow()
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(root) {
         if (root == LoomaRoute.VaultSetup && backStack.lastOrNull() != LoomaRoute.VaultSetup) {
@@ -76,6 +106,17 @@ fun LoomaNavGraph(
     }
 
     val motion = MaterialTheme.motionScheme
+    val fadeMetadata = metadata {
+        put(NavDisplay.TransitionKey) {
+            fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
+        }
+        put(NavDisplay.PopTransitionKey) {
+            fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
+        }
+        put(NavDisplay.PredictivePopTransitionKey) {
+            fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
+        }
+    }
     val noteMetadata = metadata {
         put(NavDisplay.TransitionKey) {
             fadeIn(motion.defaultEffectsSpec()) togetherWith
@@ -91,6 +132,17 @@ fun LoomaNavGraph(
                     targetScale = 0.90f,
                     animationSpec = motion.defaultSpatialSpec(),
                 ) + fadeOut(motion.defaultEffectsSpec()))
+        }
+    }
+
+    val pushRoute: (LoomaRoute) -> Unit = { target ->
+        if (backStack.lastOrNull() != target) {
+            backStack.add(target)
+        }
+    }
+    val navigateUp: () -> Unit = {
+        if (backStack.size > 1) {
+            backStack.removeLastOrNull()
         }
     }
 
@@ -112,31 +164,92 @@ fun LoomaNavGraph(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-            entry<LoomaRoute.Home> {
+            entry<LoomaRoute.Home>(
+                clazzContentKey = { "home/${readyVault?.id?.value.orEmpty()}" },
+                metadata = fadeMetadata,
+            ) {
+                val searchViewModel: HomeSearchViewModel = viewModel(
+                    factory = app.search.homeSearchViewModelFactory(),
+                )
+                val searchInput = rememberHomeSearchInputState(searchViewModel.uiState.value.query)
                 HomeRoute(
                     viewModel = viewModel(factory = app.home.homeViewModelFactory),
                     storage = app.home.storage,
                     onOpenNote = { backStack.add(LoomaRoute.Note.from(it)) },
                     onCreatedNote = { backStack.add(LoomaRoute.Note.from(it, isNew = true)) },
-                    onMenuClick = {
-                        if (backStack.lastOrNull() != LoomaRoute.Trash) {
-                            backStack.add(LoomaRoute.Trash)
-                        }
+                    onMenuClick = { scope.launch { railState.toggle() } },
+                    onSettingsClick = { pushRoute(LoomaRoute.Settings) },
+                    searchField = { bar, trailing ->
+                        val vaultName by remember(searchViewModel) {
+                            searchViewModel.uiState.map { it.vaultName }.distinctUntilChanged()
+                        }.collectAsStateWithLifecycle(initialValue = searchViewModel.uiState.value.vaultName)
+                        HomeSearchField(
+                            vaultName = vaultName,
+                            bar = bar,
+                            input = searchInput,
+                            onSearchSubmit = searchViewModel::record,
+                            trailing = trailing,
+                        )
                     },
-                    onSettingsClick = {},
-                    searchField = { _, trailing -> trailing() },
-                    searchOverlay = { _, _, _, _, _ -> },
+                    searchOverlay = { bar, inputField, isGridMode, sort, visible ->
+                        HomeSearchOverlay(
+                            viewModel = searchViewModel,
+                            bar = bar,
+                            input = searchInput,
+                            inputField = inputField,
+                            isGridMode = isGridMode,
+                            sort = sort,
+                            visible = visible,
+                            onOpenNote = { noteId, passage ->
+                                backStack.add(LoomaRoute.Note.from(noteId, passage = passage))
+                            },
+                            onOpenSemanticSettings = { pushRoute(LoomaRoute.SemanticSearchSettings) },
+                        )
+                    },
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-            entry<LoomaRoute.Trash> {
+            entry<LoomaRoute.Trash>(metadata = fadeMetadata) {
                 TrashRoute(
                     viewModel = viewModel(factory = app.home.trashViewModelFactory),
-                    onNavigateUp = {
-                        if (backStack.size > 1) {
-                            backStack.removeLastOrNull()
-                        }
+                    onNavigateUp = navigateUp,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            entry<LoomaRoute.Settings>(metadata = fadeMetadata) {
+                SettingsRoute(
+                    viewModel = viewModel(factory = app.settings.settingsViewModelFactory()),
+                    onNavigateUp = navigateUp,
+                    onChangeVaultClick = { pushRoute(LoomaRoute.VaultSetup) },
+                    onImageBedClick = { pushRoute(LoomaRoute.ImageBedSettings) },
+                    onSemanticSearchClick = { pushRoute(LoomaRoute.SemanticSearchSettings) },
+                    onAboutClick = { pushRoute(LoomaRoute.About) },
+                    editorSection = {
+                        NoteEditorSettingsSection(
+                            viewModel = viewModel(factory = app.note.editorSettingsViewModelFactory()),
+                        )
                     },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            entry<LoomaRoute.About> {
+                AboutRoute(
+                    onNavigateUp = navigateUp,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            entry<LoomaRoute.ImageBedSettings> {
+                ImageBedSettingsRoute(
+                    viewModel = viewModel(factory = app.imageBed.settingsViewModelFactory()),
+                    onNavigateUp = navigateUp,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            entry<LoomaRoute.SemanticSearchSettings> {
+                SemanticSearchSettingsRoute(
+                    viewModel = viewModel(factory = app.search.semanticSettingsViewModelFactory()),
+                    vaultName = readyVault?.name.orEmpty(),
+                    onNavigateUp = navigateUp,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -155,7 +268,7 @@ fun LoomaNavGraph(
                 val isActive = {
                     (backStack.lastOrNull() as? LoomaRoute.Note)?.visitId == route.visitId
                 }
-                val navigateUp = {
+                val noteNavigateUp = {
                     if (isActive() && backStack.size > 1) {
                         backStack.removeLastOrNull()
                     }
@@ -166,18 +279,50 @@ fun LoomaNavGraph(
                         viewModel = noteViewModel,
                         enabled = backStack.size > 1,
                         canLeave = isActive,
-                        onNavigateUp = navigateUp,
+                        onNavigateUp = noteNavigateUp,
                     )
                 }
                 NoteRoute(
                     viewModel = noteViewModel,
-                    onNavigateUp = navigateUp,
+                    onNavigateUp = noteNavigateUp,
                     onOpenNote = { noteId -> backStack.add(LoomaRoute.Note.from(noteId)) },
+                    weave = { host ->
+                        WeaveAction(
+                            host = host,
+                            semantic = app.search.semantic,
+                            feedback = app.search.weaveFeedback,
+                            noteIndex = app.noteIndex,
+                            onOpenNote = { noteId, passage ->
+                                backStack.add(LoomaRoute.Note.from(noteId, passage = passage))
+                            },
+                            onOpenSemanticSettings = { pushRoute(LoomaRoute.SemanticSearchSettings) },
+                        )
+                    },
                     modifier = Modifier.fillMaxSize(),
                 )
             }
         },
     )
+
+    val currentTop = backStack.lastOrNull()
+    val currentDestination = when (currentTop) {
+        LoomaRoute.Home -> LoomaDestination.Notes
+        LoomaRoute.Trash -> LoomaDestination.Trash
+        LoomaRoute.Settings,
+        LoomaRoute.About,
+        LoomaRoute.ImageBedSettings,
+        LoomaRoute.SemanticSearchSettings,
+        -> LoomaDestination.Settings
+        else -> null
+    }
+    val railBackState = rememberNavigationEventState(NavigationEventInfo.None)
+    if (currentDestination != null && compact && railState.targetValue == WideNavigationRailValue.Expanded) {
+        NavigationBackHandler(
+            state = railBackState,
+            isBackEnabled = true,
+            onBackCompleted = { scope.launch { railState.collapse() } },
+        )
+    }
 
     val onBack = {
         if (backStack.size > 1 && backStack.lastOrNull() !is LoomaRoute.Note) {
@@ -199,16 +344,85 @@ fun LoomaNavGraph(
         )
     }
 
-    SharedTransitionLayout(modifier = modifier) {
-        CompositionLocalProvider(
-            LocalSceneBackState provides sceneBackState,
-            LocalSharedTransitionScope provides this,
-        ) {
-            NavDisplay(
-                sceneState = sceneState,
-                navigationEventState = sceneBackState,
-                modifier = Modifier.fillMaxSize(),
-            )
+    LoomaNavigationRail(
+        state = railState,
+        compact = compact,
+        current = currentDestination,
+        vaultName = readyVault?.name.orEmpty(),
+        onSelect = { destination ->
+            if (compact) scope.launch { railState.collapse() }
+            val target = when (destination) {
+                LoomaDestination.Notes -> LoomaRoute.Home
+                LoomaDestination.Trash -> LoomaRoute.Trash
+                LoomaDestination.Settings -> LoomaRoute.Settings
+            }
+            if (target == LoomaRoute.Home) {
+                while (backStack.size > 1) backStack.removeLastOrNull()
+                if (backStack.lastOrNull() != LoomaRoute.Home) {
+                    backStack.clear()
+                    backStack.add(LoomaRoute.Home)
+                }
+            } else {
+                while (backStack.size > 1) backStack.removeLastOrNull()
+                if (backStack.lastOrNull() != target) {
+                    backStack.add(target)
+                }
+            }
+        },
+        modifier = modifier,
+    ) {
+        val directionMultiplier = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
+        SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
+            CompositionLocalProvider(
+                LocalSceneBackState provides sceneBackState,
+                LocalSharedTransitionScope provides this,
+            ) {
+                NavDisplay(
+                    sceneState = sceneState,
+                    navigationEventState = sceneBackState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(LoomaTokens.colors.page),
+                    transitionSpec = {
+                        slideInHorizontally(
+                            animationSpec = motion.defaultSpatialSpec(),
+                            initialOffsetX = { directionMultiplier * it },
+                        ) togetherWith (
+                            slideOutHorizontally(
+                                animationSpec = motion.defaultSpatialSpec(),
+                                targetOffsetX = { directionMultiplier * -it / 4 },
+                            ) + fadeOut(motion.defaultEffectsSpec())
+                        )
+                    },
+                    popTransitionSpec = {
+                        (
+                            slideInHorizontally(
+                                animationSpec = motion.defaultSpatialSpec(),
+                                initialOffsetX = { directionMultiplier * -it / 4 },
+                            ) + fadeIn(motion.defaultEffectsSpec())
+                        ) togetherWith slideOutHorizontally(
+                            animationSpec = motion.defaultSpatialSpec(),
+                            targetOffsetX = { directionMultiplier * it },
+                        )
+                    },
+                    predictivePopTransitionSpec = {
+                        (
+                            slideInHorizontally(
+                                animationSpec = motion.defaultSpatialSpec(),
+                                initialOffsetX = { directionMultiplier * -it / 4 },
+                            ) + fadeIn(motion.defaultEffectsSpec())
+                        ) togetherWith (
+                            slideOutHorizontally(
+                                animationSpec = motion.defaultSpatialSpec(),
+                                targetOffsetX = { directionMultiplier * it },
+                            ) + scaleOut(
+                                targetScale = 0.92f,
+                                animationSpec = motion.defaultSpatialSpec(),
+                            )
+                        )
+                    },
+                )
+            }
         }
     }
 }

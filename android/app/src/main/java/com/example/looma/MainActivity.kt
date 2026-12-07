@@ -4,11 +4,14 @@ import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.runtime.getValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.example.looma.core.ui.theme.LoomaTheme
+import com.example.looma.feature.settings.data.AppearanceSettings
 import com.example.looma.navigation.LoomaNavGraph
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -32,8 +35,18 @@ class MainActivity : AppCompatActivity() {
         }
         enableEdgeToEdge()
         setContent {
-            LoomaTheme {
-                LoomaNavGraph(app = app, launchGate = launchGate)
+            val appearance by app.settings.appearance.collectAsStateWithLifecycle(
+                initialValue = AppearanceSettings(),
+            )
+            LoomaTheme(
+                dynamicColor = appearance.dynamicColor,
+                preset = appearance.themePreset,
+            ) {
+                LoomaNavGraph(
+                    app = app,
+                    launchGate = launchGate,
+                    appearanceLoaded = appearance.isLoaded,
+                )
             }
         }
     }

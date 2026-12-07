@@ -125,10 +125,19 @@ fun FlowRowScope.FeatureAction(
     modifier: Modifier = Modifier,
     style: FeatureActionStyle = FeatureActionStyle.Filled,
     enabled: Boolean = true,
+    @DrawableRes iconRes: Int? = null,
 ) {
     val height = ButtonDefaults.MediumContainerHeight
     val buttonModifier = modifier.weight(1f).heightIn(min = height)
     val label: @Composable () -> Unit = {
+        if (iconRes != null) {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = null,
+                modifier = Modifier.size(ButtonDefaults.IconSize),
+            )
+            Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+        }
         Text(
             text = text,
             style = ButtonDefaults.textStyleFor(height),

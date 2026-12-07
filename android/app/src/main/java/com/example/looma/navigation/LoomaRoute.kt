@@ -21,6 +21,18 @@ sealed interface LoomaRoute : NavKey {
     data object Trash : LoomaRoute
 
     @Serializable
+    data object Settings : LoomaRoute
+
+    @Serializable
+    data object About : LoomaRoute
+
+    @Serializable
+    data object ImageBedSettings : LoomaRoute
+
+    @Serializable
+    data object SemanticSearchSettings : LoomaRoute
+
+    @Serializable
     data class Note(
         val vaultId: String,
         val relativePath: String,
