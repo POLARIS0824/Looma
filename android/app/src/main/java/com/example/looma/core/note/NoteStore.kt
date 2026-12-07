@@ -11,7 +11,7 @@ import com.example.looma.core.model.VaultId
 import com.example.looma.core.model.removeMarkdownSuffix
 import com.example.looma.core.vault.VaultRepository
 import com.example.looma.core.vault.VaultWriteCoordinator
-import com.example.looma.domain.markdown.MarkdownIndex
+import com.example.looma.core.markdown.MarkdownIndex
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -168,6 +168,27 @@ class NoteStore(
         writeBytesAtomically(target, bytes)
         invalidateAttachmentIndex(rules.rootDir)
         target
+    }
+
+    suspend fun <T> writeAttachment(
+        vaultId: VaultId,
+        bytes: ByteArray,
+        selectTarget: (root: File) -> Pair<File, Boolean>,
+        formatResult: (root: File, file: File) -> T,
+    ): T = write(vaultId) { vault, _ ->
+        val rules = VaultPathRules(File(vault.rootPath))
+        val root = rules.rootDir
+        val (target, needsWrite) = selectTarget(root)
+        val relativePath = target.canonicalFile.relativeTo(root).invariantSeparatorsPath
+        val validatedTarget = rules.attachmentFile(relativePath)
+        if (needsWrite) {
+            validatedTarget.parentFile?.let { parent ->
+                if (!parent.isDirectory && !parent.mkdirs()) throw VaultFileException(VaultFileFailure.IO)
+            }
+            writeBytesAtomically(validatedTarget, bytes)
+        }
+        invalidateAttachmentIndex(root)
+        formatResult(root, validatedTarget)
     }
 
     suspend fun applyExternalChanges(

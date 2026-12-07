@@ -311,6 +311,7 @@ class S3Client(
         contentType: String,
         condition: S3PutCondition = S3PutCondition.Unconditional,
         extraHeaders: Map<String, String> = emptyMap(),
+        precomputedSha256: String? = null,
     ): S3PutResult = withContext(Dispatchers.IO) {
         putObject(
             config = config,
@@ -318,7 +319,7 @@ class S3Client(
             contentType = contentType,
             condition = condition,
             extraHeaders = extraHeaders,
-            payloadSha256 = S3RequestSigner.sha256Hex(bytes),
+            payloadSha256 = precomputedSha256 ?: S3RequestSigner.sha256Hex(bytes),
             sizeBytes = bytes.size.toLong(),
             body = byteArrayContent(bytes),
         )
