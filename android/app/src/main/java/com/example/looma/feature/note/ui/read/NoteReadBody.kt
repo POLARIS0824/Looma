@@ -14,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.res.stringResource
@@ -97,6 +98,7 @@ internal fun NoteReadBody(
                     }
                 },
                 modifier = Modifier
+                    .testTag("note_read_body")
                     .widthIn(max = PageMaxWidth)
                     .fillMaxWidth(),
                 wikiTargets = wikiTargets,

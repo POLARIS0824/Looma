@@ -5,6 +5,10 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -20,6 +24,7 @@ import kotlin.time.Duration.Companion.milliseconds
 class MainActivity : AppCompatActivity() {
     private val app get() = application as LoomaApp
 
+    @OptIn(ExperimentalComposeUiApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         val launchGate = LaunchGate()
         installSplashScreen().setKeepOnScreenCondition {
@@ -46,6 +51,7 @@ class MainActivity : AppCompatActivity() {
                     app = app,
                     launchGate = launchGate,
                     appearanceLoaded = appearance.isLoaded,
+                    modifier = Modifier.semantics { testTagsAsResourceId = true },
                 )
             }
         }

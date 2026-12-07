@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -123,6 +124,7 @@ internal fun HomeSearchResults(
             val openLabel = stringResource(R.string.home_open_note_label)
             NoteGrid(
                 isGridMode = isGridMode,
+                modifier = Modifier.testTag("home_search_results"),
                 contentPadding = NoteGridDefaults.contentPadding(bottom = 24.dp + bottomInset),
             ) {
                 gridItems(results, key = { "search:${it.listKey}" }) { result ->

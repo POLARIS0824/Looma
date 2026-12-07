@@ -5,6 +5,7 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
+    alias(libs.plugins.androidx.baselineprofile)
 }
 
 val localProps = Properties().apply {
@@ -119,12 +120,22 @@ android {
     }
 }
 
+androidComponents {
+    finalizeDsl { extension ->
+        extension.buildTypes
+            .filter { it.name.startsWith("nonMinified") }
+            .forEach { it.optimization.enable = false }
+    }
+}
+
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
     arg("room.generateKotlin", "true")
 }
 
 dependencies {
+    baselineProfile(project(":baselineprofile"))
+    implementation(libs.androidx.profileinstaller)
     implementation(libs.litertlm.android)
     implementation(libs.litert.npu.runtime.qualcomm)
     implementation(libs.litert.npu.runtime.mediatek)

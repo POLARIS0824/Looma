@@ -30,6 +30,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -73,7 +74,7 @@ fun HomeSearchField(
     SearchBarDefaults.InputField(
         textFieldState = textFieldState,
         searchBarState = bar,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().testTag("home_search_field"),
         colors = searchInputFieldColors(),
         textStyle = MaterialTheme.typography.bodyLarge,
         onSearch = { input.submit(bar, onSearchSubmit) },
@@ -97,6 +98,7 @@ fun HomeSearchField(
                         keyboard?.hide()
                         scope.launch { bar.animateToCollapsed() }
                     },
+                    modifier = Modifier.testTag("home_search_close"),
                     shapes = IconButtonDefaults.shapes(),
                 ) {
                     Icon(

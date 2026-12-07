@@ -23,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
@@ -70,7 +71,7 @@ internal fun HomeFilesGrid(
     val motion = MaterialTheme.motionScheme
     NoteGrid(
         isGridMode = isGridMode,
-        modifier = modifier.consumeWindowInsets(contentPadding),
+        modifier = modifier.consumeWindowInsets(contentPadding).testTag("home_files_grid"),
         state = gridState,
         contentPadding = NoteGridDefaults.contentPadding(extra = contentPadding),
     ) {
@@ -154,6 +155,7 @@ internal fun HomeFilesGrid(
                 coverPath = note.coverPath,
                 tags = tags,
                 modifier = Modifier
+                    .testTag("home_note_card")
                     .animateItem(
                         fadeInSpec = motion.defaultEffectsSpec(),
                         placementSpec = motion.defaultSpatialSpec(),

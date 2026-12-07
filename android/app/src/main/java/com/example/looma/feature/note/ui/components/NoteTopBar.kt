@@ -9,6 +9,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import com.example.looma.R
@@ -29,7 +30,11 @@ internal fun NoteTopBar(
         title = title,
         modifier = modifier,
         navigationIcon = {
-            IconButton(onClick = onNavigateUp, shapes = IconButtonDefaults.shapes()) {
+            IconButton(
+                onClick = onNavigateUp,
+                modifier = Modifier.testTag("note_back_button"),
+                shapes = IconButtonDefaults.shapes(),
+            ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_arrow_back),
                     contentDescription = stringResource(R.string.editor_back),
@@ -40,7 +45,11 @@ internal fun NoteTopBar(
             actions()
             val toggle = onToggleMode
             if (toggle != null) {
-                IconButton(onClick = toggle, shapes = IconButtonDefaults.shapes()) {
+                IconButton(
+                    onClick = toggle,
+                    modifier = Modifier.testTag("note_toggle_mode_button"),
+                    shapes = IconButtonDefaults.shapes(),
+                ) {
                     Icon(
                         painter = painterResource(
                             if (mode == NoteMode.Read) {
