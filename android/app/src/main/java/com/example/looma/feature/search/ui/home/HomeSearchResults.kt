@@ -1,0 +1,226 @@
+package com.example.looma.feature.search.ui.home
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.staggeredgrid.items as gridItems
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.looma.R
+import com.example.looma.core.ui.components.DelayedLoadingIndicator
+import com.example.looma.core.ui.components.SectionHeader
+import com.example.looma.core.ui.components.rememberDelayedVisibility
+import com.example.looma.core.ui.notecard.NoteCard
+import com.example.looma.core.ui.notecard.NoteGrid
+import com.example.looma.core.ui.notecard.NoteGridDefaults
+import com.example.looma.core.ui.theme.LoomaTokens
+import com.example.looma.feature.search.domain.SearchMatch
+
+@Composable
+internal fun HomeSearchResults(
+    query: String,
+    results: List<HomeSearchResult>,
+    isGridMode: Boolean,
+    onNoteClick: (HomeSearchResult) -> Unit,
+    recentSearches: List<String> = emptyList(),
+    onRecentSearchClick: (String) -> Unit = {},
+    isSearching: Boolean = false,
+    semanticSearch: Boolean = false,
+) {
+    val margin = NoteGridDefaults.margin()
+    val bottomInset = WindowInsets.navigationBars.union(WindowInsets.ime).asPaddingValues().calculateBottomPadding()
+    when {
+        query.isBlank() && recentSearches.isNotEmpty() -> LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 24.dp + bottomInset),
+        ) {
+            item(key = "recent-searches-header") {
+                SectionHeader(
+                    title = stringResource(R.string.home_recent_searches),
+                    parentSpacing = RecentSearchItemInset,
+                    modifier = Modifier.padding(horizontal = margin).padding(top = 8.dp),
+                )
+            }
+            items(recentSearches) { search ->
+                ListItem(
+                    onClick = { onRecentSearchClick(search) },
+                    leadingContent = {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_search),
+                            contentDescription = null,
+                        )
+                    },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = search,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
+        query.isBlank() -> HomeSearchHint(
+            stringResource(if (semanticSearch) R.string.home_semantic_hint else R.string.home_search_hint),
+        )
+
+        isSearching -> Box(
+            Modifier.fillMaxWidth().padding(top = 24.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            DelayedLoadingIndicator(loading = true)
+        }
+
+        results.isEmpty() -> SearchDelayedContent {
+            HomeSearchHint(stringResource(R.string.home_search_no_match))
+        }
+
+        else -> {
+            val primaryContainer = MaterialTheme.colorScheme.primaryContainer
+            val onPrimaryContainer = MaterialTheme.colorScheme.onPrimaryContainer
+            val highlight = remember(onPrimaryContainer, primaryContainer) {
+                SpanStyle(
+                    color = onPrimaryContainer,
+                    background = primaryContainer,
+                )
+            }
+            val openLabel = stringResource(R.string.home_open_note_label)
+            NoteGrid(
+                isGridMode = isGridMode,
+                contentPadding = NoteGridDefaults.contentPadding(bottom = 24.dp + bottomInset),
+            ) {
+                gridItems(results, key = { "search:${it.listKey}" }) { result ->
+                    NoteCard(
+                        title = result.titleMatch?.highlighted(highlight) ?: AnnotatedString(result.title),
+                        isSelected = false,
+                        onClick = { onNoteClick(result) },
+                        onClickLabel = openLabel,
+                        coverPath = result.coverPath,
+                        titleMaxLines = if (result.titleMatch == null) 2 else 3,
+                        tags = result.tagMatches.take(2).map { it.highlighted(highlight) },
+                        tagMaxLines = 2,
+                    ) { colors ->
+                        Text(
+                            text = result.path.relativePath,
+                            style = LoomaTokens.type.cardMeta,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.MiddleEllipsis,
+                        )
+                        if (result.section.isNotBlank()) {
+                            Text(
+                                text = result.section,
+                                style = LoomaTokens.type.cardMeta,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (result.matches.isNotEmpty()) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 180.dp)
+                                    .clipToBounds(),
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    result.matches.take(3).forEach { match ->
+                                        Text(
+                                            text = match.highlighted(highlight),
+                                            style = LoomaTokens.type.notePreview.body,
+                                            color = colors.body,
+                                            maxLines = 4,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                                Box(
+                                    Modifier.matchParentSize().background(
+                                        Brush.verticalGradient(
+                                            0.78f to Color.Transparent,
+                                            1f to colors.container,
+                                        ),
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private val RecentSearchItemInset = 8.dp
+
+private fun SearchMatch.highlighted(style: SpanStyle): AnnotatedString = buildAnnotatedString {
+    append(text)
+    ranges.forEach { range ->
+        addStyle(style, range.first, range.last + 1)
+    }
+}
+
+@Composable
+internal fun SearchDelayedContent(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    AnimatedVisibility(
+        visible = rememberDelayedVisibility(active = true),
+        modifier = modifier,
+        enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun HomeSearchHint(text: String) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .padding(start = NoteGridDefaults.margin(), end = NoteGridDefaults.margin(), top = 24.dp),
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}

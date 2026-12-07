@@ -1,0 +1,57 @@
+package com.example.looma.feature.search
+
+import android.content.Context
+import androidx.lifecycle.ViewModelProvider
+import com.example.looma.core.index.NoteIndex
+import com.example.looma.core.localmodel.LocalModelSession
+import com.example.looma.core.note.NoteFiles
+import com.example.looma.core.vault.VaultRepository
+import com.example.looma.feature.search.data.KeywordSearcher
+import com.example.looma.feature.search.data.SearchDatabase
+import com.example.looma.feature.search.data.SearchHistoryRepository
+import com.example.looma.feature.search.data.SearchPreferences
+import com.example.looma.feature.search.data.semantic.SemanticSearchRepository
+import com.example.looma.feature.search.data.weave.WeaveFeedbackStore
+import com.example.looma.feature.search.ui.home.HomeSearchViewModel
+import com.example.looma.feature.search.ui.settings.SemanticSearchSettingsViewModel
+import kotlinx.coroutines.CoroutineScope
+
+class SearchModule(
+    context: Context,
+    private val vaults: VaultRepository,
+    private val noteIndex: NoteIndex,
+    private val noteFiles: NoteFiles,
+    private val localModels: LocalModelSession,
+    private val appScope: CoroutineScope,
+) {
+    private val appContext = context.applicationContext
+    private val database by lazy { SearchDatabase.build(appContext) }
+
+    private val preferences by lazy { SearchPreferences(appContext) }
+    private val history by lazy { SearchHistoryRepository(vaults, database.history()) }
+    private val keywordSearcher by lazy { KeywordSearcher(vaults, noteFiles) }
+    val semantic by lazy {
+        SemanticSearchRepository(
+            context = appContext,
+            vaults = vaults,
+            noteIndex = noteIndex,
+            files = noteFiles,
+            preferences = preferences,
+            session = localModels,
+            scope = appScope,
+        )
+    }
+    internal val weaveFeedback by lazy { WeaveFeedbackStore(database.weaveFeedback()) }
+
+    fun homeSearchViewModelFactory(): ViewModelProvider.Factory =
+        HomeSearchViewModel.factory(
+            vaults = vaults,
+            noteIndex = noteIndex,
+            keywordSearcher = keywordSearcher,
+            semantic = semantic,
+            history = history,
+        )
+
+    fun semanticSettingsViewModelFactory(): ViewModelProvider.Factory =
+        SemanticSearchSettingsViewModel.factory(semantic)
+}

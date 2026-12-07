@@ -486,13 +486,6 @@
     <string name="editor_export">导出副本</string>
     <string name="editor_exported">已导出副本</string>
     <string name="editor_export_failed">未能导出副本</string>
-    <string name="ask_history">对话历史</string>
-    <string name="ask_history_empty">暂无历史对话</string>
-    <string name="ask_history_delete">删除对话</string>
-    <string name="ask_skills">技能</string>
-    <string name="ask_skills_empty">暂无可用技能</string>
-    <string name="ask_skill_built_in">内置</string>
-    <string name="ask_skill_custom">自定义</string>
     <string name="about_tagline">本地优先的 Markdown 笔记应用</string>
     <string name="about_section_project">项目</string>
     <string name="about_version">版本</string>

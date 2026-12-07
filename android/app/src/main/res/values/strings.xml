@@ -492,13 +492,6 @@
     <string name="editor_export">Export a copy</string>
     <string name="editor_exported">Copy exported</string>
     <string name="editor_export_failed">Could not export the copy</string>
-    <string name="ask_history">Chat history</string>
-    <string name="ask_history_empty">No saved conversations yet</string>
-    <string name="ask_history_delete">Delete conversation</string>
-    <string name="ask_skills">Skills</string>
-    <string name="ask_skills_empty">No skills available</string>
-    <string name="ask_skill_built_in">Built-in</string>
-    <string name="ask_skill_custom">Custom</string>
     <string name="about_tagline">A local-first Markdown notes app</string>
     <string name="about_section_project">Project</string>
     <string name="about_version">Version</string>
