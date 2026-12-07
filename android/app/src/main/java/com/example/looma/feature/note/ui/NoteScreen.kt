@@ -351,7 +351,8 @@ private fun NoteWorkspace(
         }
     }
 
-    var preview by remember(buffer) { mutableStateOf<PreparedMarkdown?>(null) }
+    var previewState by remember(buffer) { mutableStateOf<VersionedPreview?>(null) }
+    val preview = previewState?.prepared
     LaunchedEffect(buffer, editorActive, mode) {
         if (!editorActive) return@LaunchedEffect
         snapshotFlow {
@@ -359,13 +360,25 @@ private fun NoteWorkspace(
             else buffer.version
         }.collectLatest { version ->
             if (version == null) return@collectLatest
-            val source = buffer.snapshot()
-            if (preview?.source == source && preview !is PreparedMarkdown.Opening) return@collectLatest
-            if (mode == NoteMode.Edit) delay(READ_PREVIEW_IDLE_MILLIS)
-            if (source.length >= LARGE_NOTE_READ_THRESHOLD && (preview == null || preview is PreparedMarkdown.Failed)) {
-                prepareMarkdownOpening(source)?.let { preview = it }
+            val current = previewState
+            if (current != null && current.version == version && current.prepared !is PreparedMarkdown.Opening) {
+                return@collectLatest
             }
-            preview = prepareMarkdown(source)
+            val sourceVersion = buffer.version
+            val source = buffer.snapshot()
+            if (current != null && current.prepared.source == source && current.prepared !is PreparedMarkdown.Opening) {
+                previewState = VersionedPreview(sourceVersion, current.prepared)
+                return@collectLatest
+            }
+            if (mode == NoteMode.Edit) delay(READ_PREVIEW_IDLE_MILLIS)
+            val currentAfterDelay = previewState
+            if (
+                source.length >= LARGE_NOTE_READ_THRESHOLD &&
+                (currentAfterDelay == null || currentAfterDelay.prepared is PreparedMarkdown.Failed)
+            ) {
+                prepareMarkdownOpening(source)?.let { previewState = VersionedPreview(sourceVersion, it) }
+            }
+            previewState = VersionedPreview(sourceVersion, prepareMarkdown(source))
         }
     }
 
@@ -377,10 +390,10 @@ private fun NoteWorkspace(
         }
     }
 
-    LaunchedEffect(state.passageStart, passageOpened, preview, mode, state.showInlineTitle, editorActive) {
+    LaunchedEffect(state.passageStart, passageOpened, previewState, mode, state.showInlineTitle, editorActive) {
         val offset = state.passageStart ?: return@LaunchedEffect
         if (passageOpened || !editorActive) return@LaunchedEffect
-        val reading = (preview as? PreparedMarkdown.Ready)?.takeIf { it.source == buffer.snapshot() }
+        val reading = (previewState?.takeIf { it.version == buffer.version }?.prepared as? PreparedMarkdown.Ready)
             ?: return@LaunchedEffect
         if (mode == NoteMode.Read) {
             modeScroll.openPassage(offset, reading, state.showInlineTitle)
@@ -445,7 +458,7 @@ private fun NoteWorkspace(
                     val next = modeScroll.prepareModeToggle(mode, preview, state.showInlineTitle)
                     if (next == NoteMode.Read) {
                         clearEditorFocus(true, true)
-                        if (preview?.source != buffer.snapshot()) preview = null
+                        if (previewState?.version != buffer.version) previewState = null
                     }
                     mode = next
                 },
@@ -510,8 +523,9 @@ private fun NoteWorkspace(
             ) { shownMode ->
                 when (shownMode) {
                     NoteMode.Read -> {
-                        val renderedPreview = preview
-                        val previewIsCurrent = renderedPreview != null && renderedPreview.source == buffer.snapshot()
+                        val currentPreview = previewState
+                        val renderedPreview = currentPreview?.prepared
+                        val previewIsCurrent = currentPreview != null && currentPreview.version == buffer.version
                         val canShowPreview = when (renderedPreview) {
                             is PreparedMarkdown.Opening ->
                                 modeScroll.canShowOpeningPreview(
@@ -668,6 +682,11 @@ private fun imageErrorText(
     )
     ImageInsertFailure.Unknown -> resources.getString(R.string.note_image_error_unknown)
 }
+
+private data class VersionedPreview(
+    val version: Long,
+    val prepared: PreparedMarkdown,
+)
 
 private const val LARGE_NOTE_READ_THRESHOLD = 256 * 1024
 private const val READ_PREVIEW_IDLE_MILLIS = 1_500L

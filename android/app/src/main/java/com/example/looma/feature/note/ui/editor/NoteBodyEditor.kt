@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -28,9 +27,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.FirstBaseline
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.looma.R
@@ -79,11 +80,7 @@ internal fun NoteBodyEditor(
     val latestOnScroll by rememberUpdatedState(onScrollChanged)
     var firstRowBaselinePx by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(header == null) {
-        if (header == null) {
-            controller.headerHeightPx = 0f
-        }
-    }
+    val layoutState = remember(controller) { EditorLayoutState() }
 
     Box(
         modifier = modifier
@@ -92,112 +89,161 @@ internal fun NoteBodyEditor(
             .clipToBounds(),
         contentAlignment = Alignment.TopCenter,
     ) {
-        Box(
+        Layout(
             modifier = Modifier
                 .widthIn(max = PageMaxWidth)
                 .fillMaxSize()
                 .padding(horizontal = pageMargin()),
-        ) {
-            val headerHeightPx = controller.headerHeightPx
-            val bodyTopPx = (headerHeightPx - controller.headerOffsetPx).coerceAtLeast(0f).roundToInt()
-            val bodyTopDp = with(density) { bodyTopPx.toDp() }
-            AndroidView(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(top = bodyTopDp),
-                factory = { ctx ->
-                    LoomaCodeEditor(ctx).apply {
-                        layoutParams = ViewGroup.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                        )
-                        isWordwrap = true
-                        isVerticalScrollBarEnabled = false
-                        isLineNumberEnabled = false
-                        isScalable = false
-                        isHighlightCurrentLine = false
-                        isHighlightCurrentBlock = false
-                        isHighlightBracketPair = false
-                        nonPrintablePaintingFlags = 0
-                        props.symbolPairAutoCompletion = false
-                        props.autoIndent = false
-                        props.stickyScroll = false
-                        props.highlightMatchingDelimiters = false
-                        props.textBackgroundWrapTextOnly = true
-                        getComponent(EditorAutoCompletion::class.java).isEnabled = false
-                        alpha = 0f
-                    }
-                },
-                update = { ed ->
-                    ed.bodyTopPx = bodyTopPx
-                    ed.headerHeightPx = headerHeightPx
-                    ed.headerOffsetPx = controller.headerOffsetPx
-                    ed.onHeaderOffsetChange = controller::updateHeaderOffset
-                    val applied = ed.appliedStyle
-                    if (applied?.typeface !== typeface) {
-                        ed.typefaceText = typeface
-                    }
-                    if (applied?.textSizePx != textSizePx) {
-                        ed.setTextSizePx(textSizePx)
-                    }
-                    if (applied?.lineSpacingMultiplier != lineSpacingMultiplier) {
-                        ed.setLineSpacing(0f, lineSpacingMultiplier)
-                    }
-                    if (applied?.cursorWidthPx != cursorWidthPx) {
-                        ed.setCursorWidth(cursorWidthPx)
-                    }
-                    if (applied?.colors != colors) {
-                        ed.colorScheme = LoomaEditorColorScheme(colors.isDark, colors)
-                    }
-                    ed.appliedStyle = AppliedSoraStyle(typeface, textSizePx, lineSpacingMultiplier, cursorWidthPx, colors)
-                    val baselinePx = ed.getRowBaseline(0)
-                    if (firstRowBaselinePx != baselinePx) {
-                        firstRowBaselinePx = baselinePx
-                    }
-                    if (ed.editable != active) {
-                        ed.editable = active
-                    }
-                    val targetAlpha = if (controller.isLayoutReady && !hideUntilScrolled) 1f else 0f
-                    if (ed.alpha != targetAlpha) {
-                        ed.alpha = targetAlpha
-                    }
-                    controller.attach(ed) { y -> latestOnScroll(y) }
-                },
-                onRelease = { ed ->
-                    controller.detach(ed)
-                    ed.release()
-                },
-            )
-            if (controller.buffer.isEmpty) {
-                val baselineDp = if (firstRowBaselinePx > 0) {
-                    with(density) { firstRowBaselinePx.toDp() }
-                } else {
-                    Dp.Unspecified
-                }
-                Text(
-                    text = stringResource(R.string.editor_placeholder),
-                    style = LoomaTokens.type.noteBody,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .padding(top = bodyTopDp, start = CursorWidth)
-                        .paddingFrom(FirstBaseline, before = baselineDp),
-                )
-            }
-            if (header != null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .onSizeChanged {
-                            controller.headerHeightPx = it.height.toFloat()
+            content = {
+                AndroidView(
+                    modifier = Modifier.layoutId(EditorSlotId),
+                    factory = { ctx ->
+                        LoomaCodeEditor(ctx).apply {
+                            layoutParams = ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                            )
+                            isWordwrap = true
+                            isVerticalScrollBarEnabled = false
+                            isLineNumberEnabled = false
+                            isScalable = false
+                            isHighlightCurrentLine = false
+                            isHighlightCurrentBlock = false
+                            isHighlightBracketPair = false
+                            nonPrintablePaintingFlags = 0
+                            props.symbolPairAutoCompletion = false
+                            props.autoIndent = false
+                            props.stickyScroll = false
+                            props.highlightMatchingDelimiters = false
+                            props.textBackgroundWrapTextOnly = true
+                            getComponent(EditorAutoCompletion::class.java).isEnabled = false
+                            alpha = 0f
+                            onHeaderOffsetChange = controller::updateHeaderOffset
+                        }.also { layoutState.editor = it }
+                    },
+                    update = { ed ->
+                        layoutState.editor = ed
+                        ed.onHeaderOffsetChange = controller::updateHeaderOffset
+                        val applied = ed.appliedStyle
+                        var styleChanged = applied == null
+                        if (applied?.typeface !== typeface) {
+                            ed.typefaceText = typeface
+                            styleChanged = true
                         }
-                        .graphicsLayer { translationY = -controller.headerOffsetPx }
-                        .draggable(
-                            orientation = Orientation.Vertical,
-                            state = rememberDraggableState { delta -> controller.dragHeaderBy(-delta) },
-                        ),
-                ) {
-                    header()
+                        if (applied?.textSizePx != textSizePx) {
+                            ed.setTextSizePx(textSizePx)
+                            styleChanged = true
+                        }
+                        if (applied?.lineSpacingMultiplier != lineSpacingMultiplier) {
+                            ed.setLineSpacing(0f, lineSpacingMultiplier)
+                            styleChanged = true
+                        }
+                        if (applied?.cursorWidthPx != cursorWidthPx) {
+                            ed.setCursorWidth(cursorWidthPx)
+                            styleChanged = true
+                        }
+                        if (applied?.colors != colors) {
+                            ed.colorScheme = LoomaEditorColorScheme(colors.isDark, colors)
+                            styleChanged = true
+                        }
+                        if (styleChanged) {
+                            ed.appliedStyle = AppliedSoraStyle(
+                                typeface,
+                                textSizePx,
+                                lineSpacingMultiplier,
+                                cursorWidthPx,
+                                colors,
+                            )
+                        }
+                        val baselinePx = ed.getRowBaseline(0)
+                        if (firstRowBaselinePx != baselinePx) {
+                            firstRowBaselinePx = baselinePx
+                        }
+                        if (ed.editable != active) {
+                            ed.editable = active
+                        }
+                        val targetAlpha = if (controller.isLayoutReady && !hideUntilScrolled) 1f else 0f
+                        if (ed.alpha != targetAlpha) {
+                            ed.alpha = targetAlpha
+                        }
+                        controller.attach(ed) { y -> latestOnScroll(y) }
+                    },
+                    onRelease = { ed ->
+                        if (layoutState.editor === ed) {
+                            layoutState.editor = null
+                        }
+                        controller.detach(ed)
+                        ed.release()
+                    },
+                )
+                if (controller.buffer.isEmpty) {
+                    val baselineDp = if (firstRowBaselinePx > 0) {
+                        with(density) { firstRowBaselinePx.toDp() }
+                    } else {
+                        Dp.Unspecified
+                    }
+                    Text(
+                        text = stringResource(R.string.editor_placeholder),
+                        style = LoomaTokens.type.noteBody,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .layoutId(PlaceholderSlotId)
+                            .padding(start = CursorWidth)
+                            .paddingFrom(FirstBaseline, before = baselineDp),
+                    )
                 }
+                if (header != null) {
+                    Box(
+                        modifier = Modifier
+                            .layoutId(HeaderSlotId)
+                            .fillMaxWidth()
+                            .graphicsLayer { translationY = -controller.headerOffsetPx }
+                            .draggable(
+                                orientation = Orientation.Vertical,
+                                state = rememberDraggableState { delta -> controller.dragHeaderBy(-delta) },
+                            ),
+                    ) {
+                        header()
+                    }
+                }
+            },
+        ) { measurables, constraints ->
+            val looseConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+            val headerPlaceable = measurables
+                .firstOrNull { it.layoutId == HeaderSlotId }
+                ?.measure(looseConstraints)
+            val headerHeightPx = headerPlaceable?.height?.toFloat() ?: 0f
+            if (layoutState.lastReportedHeaderHeightPx != headerHeightPx) {
+                layoutState.lastReportedHeaderHeightPx = headerHeightPx
+                controller.headerHeightPx = headerHeightPx
+            }
+            val headerOffsetPx = controller.headerOffsetPx
+            val bodyTopPx = (headerHeightPx - headerOffsetPx).coerceAtLeast(0f).roundToInt()
+            layoutState.editor?.let { ed ->
+                ed.bodyTopPx = bodyTopPx
+                ed.headerHeightPx = headerHeightPx
+                ed.headerOffsetPx = headerOffsetPx
+            }
+            val width = constraints.maxWidth
+            val height = constraints.maxHeight
+            val editorHeight = (height - bodyTopPx).coerceAtLeast(0)
+            val editorPlaceable = measurables
+                .first { it.layoutId == EditorSlotId }
+                .measure(Constraints.fixed(width = width, height = editorHeight))
+            val placeholderPlaceable = measurables
+                .firstOrNull { it.layoutId == PlaceholderSlotId }
+                ?.measure(
+                    Constraints(
+                        minWidth = 0,
+                        maxWidth = width,
+                        minHeight = 0,
+                        maxHeight = editorHeight,
+                    ),
+                )
+            layout(width, height) {
+                editorPlaceable.placeRelative(0, bodyTopPx)
+                placeholderPlaceable?.placeRelative(0, bodyTopPx)
+                headerPlaceable?.placeRelative(0, 0)
             }
         }
         NoteEditorScrollbar(
@@ -209,3 +255,12 @@ internal fun NoteBodyEditor(
         )
     }
 }
+
+private class EditorLayoutState {
+    var editor: LoomaCodeEditor? = null
+    var lastReportedHeaderHeightPx: Float = Float.NaN
+}
+
+private const val EditorSlotId = "editor"
+private const val PlaceholderSlotId = "placeholder"
+private const val HeaderSlotId = "header"

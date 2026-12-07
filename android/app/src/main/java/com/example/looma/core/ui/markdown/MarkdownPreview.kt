@@ -38,21 +38,20 @@ fun MarkdownPreview(
 ) {
     if (markdown.isBlank()) return
     val inspection = LocalInspectionMode.current
-    var parsed by remember(inspection) {
-        mutableStateOf(
-            if (inspection) parsePreview(markdown) else markdownPreviewCache.get(markdown),
-        )
+    val cached = if (inspection) {
+        remember(markdown) { parsePreview(markdown) }
+    } else {
+        markdownPreviewCache.get(markdown)
     }
-    val cached = if (inspection) parsePreview(markdown) else markdownPreviewCache.get(markdown)
-    val state = cached ?: parsed
-    LaunchedEffect(markdown, inspection) {
-        if (inspection) {
-            parsed = parsePreview(markdown)
-        } else {
+    var parsed by remember(markdown, inspection) {
+        mutableStateOf(cached)
+    }
+    if (!inspection && cached == null && parsed == null) {
+        LaunchedEffect(markdown) {
             parsed = markdownPreviewCache.get(markdown) ?: markdownPreviewCache.load(markdown)
         }
     }
-    if (state == null) return
+    val state = cached ?: parsed ?: return
 
     val layout = MarkdownLayoutPresets.forDensity(density)
     val baseStyle = when {

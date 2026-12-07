@@ -5,11 +5,13 @@ package com.example.looma.core.ui.theme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.Color
 
 @Composable
-fun searchBarColors(progress: Float = 0f) = SearchBarDefaults.colors(
-    containerColor = lerp(LoomaTokens.colors.searchField, LoomaTokens.colors.page, progress.coerceIn(0f, 1f)),
+fun searchBarColors(
+    containerColor: Color = LoomaTokens.colors.searchField,
+) = SearchBarDefaults.colors(
+    containerColor = containerColor,
     dividerColor = MaterialTheme.colorScheme.outlineVariant,
     inputFieldColors = searchInputFieldColors(),
 )

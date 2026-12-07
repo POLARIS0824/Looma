@@ -2,7 +2,6 @@ package com.example.looma.core.ui.notecard
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,11 +17,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -79,6 +83,8 @@ fun noteCardColors(isSelected: Boolean): NoteCardColors {
     )
 }
 
+private val LocalAnimatedCardContainerColor = staticCompositionLocalOf<State<Color>?> { null }
+
 @Composable
 fun NoteCard(
     title: AnnotatedString,
@@ -94,18 +100,35 @@ fun NoteCard(
     body: @Composable ColumnScope.(NoteCardColors) -> Unit,
 ) {
     val selectLabel = stringResource(R.string.home_select_note_label)
-    val colors = noteCardColors(isSelected)
+    val scheme = MaterialTheme.colorScheme
+    val tokenColors = LoomaTokens.colors
+    val targetContainer = if (isSelected) scheme.secondaryContainer else tokenColors.card
+    val targetTitle = if (isSelected) scheme.onSecondaryContainer else scheme.onSurface
+    val targetBody = if (isSelected) scheme.onSecondaryContainer else scheme.onSurfaceVariant
+    val containerColorState = animateColorAsState(
+        targetValue = targetContainer,
+        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+        label = "cardContainer",
+    )
+    val targetColors = remember(targetContainer, targetTitle, targetBody) {
+        NoteCardColors(
+            container = targetContainer,
+            title = targetTitle,
+            body = targetBody,
+        )
+    }
     Card(
         modifier = modifier
             .fillMaxWidth()
             .semantics { selected = isSelected },
         shape = MaterialTheme.shapes.largeIncreased,
-        colors = CardDefaults.cardColors(containerColor = colors.container, contentColor = colors.title),
-        border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+        colors = CardDefaults.cardColors(containerColor = Color.Transparent, contentColor = targetTitle),
+        border = if (isSelected) BorderStroke(2.dp, scheme.primary) else null,
     ) {
         Column(
             Modifier
                 .fillMaxWidth()
+                .drawBehind { drawRect(containerColorState.value) }
                 .combinedClickable(
                     onClickLabel = onClickLabel,
                     onLongClickLabel = if (onLongClick != null) selectLabel else null,
@@ -128,11 +151,13 @@ fun NoteCard(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMediumEmphasized,
-                    color = colors.title,
+                    color = targetTitle,
                     maxLines = titleMaxLines,
                     overflow = TextOverflow.Ellipsis,
                 )
-                body(colors)
+                CompositionLocalProvider(LocalAnimatedCardContainerColor provides containerColorState) {
+                    body(targetColors)
+                }
                 if (tags.isNotEmpty()) {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -159,30 +184,35 @@ fun FadedMarkdownPreview(
     onSelectedContainer: Boolean = false,
 ) {
     if (markdown.isBlank()) {
-        Box(modifier) {
-            Text(
-                text = stringResource(R.string.home_empty_note),
-                style = emptyTextStyle,
-                color = bodyColor,
-            )
-        }
+        Text(
+            text = stringResource(R.string.home_empty_note),
+            style = emptyTextStyle,
+            color = bodyColor,
+            modifier = modifier,
+        )
     } else {
-        Box(modifier.clipToBounds()) {
+        val animatedContainer = LocalAnimatedCardContainerColor.current
+        Box(
+            modifier
+                .clipToBounds()
+                .drawWithCache {
+                    val fadeColor = animatedContainer?.value ?: containerColor
+                    val fadeBrush = Brush.verticalGradient(
+                        0.72f to Color.Transparent,
+                        1f to fadeColor,
+                    )
+                    onDrawWithContent {
+                        drawContent()
+                        drawRect(fadeBrush)
+                    }
+                },
+        ) {
             MarkdownPreview(
                 markdown = markdown,
                 density = MarkdownDensity.Compact,
                 typography = previewTypography,
                 textColor = bodyColor,
                 onSelectedContainer = onSelectedContainer,
-            )
-            val fadeBrush = remember(containerColor) {
-                Brush.verticalGradient(
-                    0.72f to Color.Transparent,
-                    1f to containerColor,
-                )
-            }
-            Box(
-                Modifier.matchParentSize().background(fadeBrush),
             )
         }
     }

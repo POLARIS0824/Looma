@@ -55,6 +55,7 @@ import androidx.compose.material3.rememberSearchBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -701,7 +702,7 @@ private fun HomeActionMenu(
                         color = LocalContentColor.current,
                     )
                 } else {
-                    val open = checkedProgress > 0.5f
+                    val open by remember { derivedStateOf { checkedProgress > 0.5f } }
                     Icon(
                         painter = painterResource(if (open) R.drawable.ic_close else R.drawable.ic_add),
                         contentDescription = stringResource(

@@ -16,8 +16,8 @@ fun rememberDelayedVisibility(
     delayMillis: Long = DelayedFeedbackMillis,
 ): Boolean {
     var elapsed by remember(active) { mutableStateOf(false) }
-    LaunchedEffect(active, delayMillis) {
-        if (active) {
+    if (active) {
+        LaunchedEffect(delayMillis) {
             delay(delayMillis)
             elapsed = true
         }

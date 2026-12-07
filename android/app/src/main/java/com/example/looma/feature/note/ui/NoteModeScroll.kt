@@ -4,6 +4,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -143,6 +144,9 @@ internal class NoteModeScrollState(
     private val controller: NoteEditorController,
 ) {
     private val modeScroll = NoteModeScroll(readScroll, controller)
+    private val isReadAtFirstItem by derivedStateOf {
+        readScroll.firstVisibleItemIndex == 0
+    }
     var pendingModeScroll by mutableStateOf<ModeScrollRequest?>(null)
         private set
 
@@ -195,7 +199,7 @@ internal class NoteModeScrollState(
     fun canShowOpeningPreview(previewIsCurrent: Boolean, passageReady: Boolean): Boolean =
         previewIsCurrent && passageReady && when (val request = pendingModeScroll) {
             is ModeScrollRequest.Read -> request.atTop
-            else -> readScroll.firstVisibleItemIndex == 0
+            else -> isReadAtFirstItem
         }
 
     suspend fun openPassage(

@@ -20,10 +20,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -34,6 +36,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.looma.core.index.NoteSort
 import com.example.looma.core.model.NoteId
 import com.example.looma.core.model.PassageAnchor
+import com.example.looma.core.ui.theme.LoomaTokens
 import com.example.looma.core.ui.theme.searchBarColors
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.drop
@@ -99,6 +102,8 @@ fun HomeSearchOverlay(
     }
 
     if (visible) {
+        val collapsedColor = LoomaTokens.colors.searchField
+        val expandedColor = LoomaTokens.colors.page
         ExpandedFullScreenSearchBar(
             state = bar,
             inputField = {
@@ -134,11 +139,14 @@ fun HomeSearchOverlay(
                 }
             },
             collapsedShape = CircleShape,
-            colors = searchBarColors(bar.progress),
+            colors = searchBarColors(containerColor = expandedColor),
         ) {
             Box(
                 Modifier
                     .fillMaxSize()
+                    .drawBehind {
+                        drawRect(lerp(collapsedColor, expandedColor, bar.progress.coerceIn(0f, 1f)))
+                    }
                     .focusRequester(resultsFocusRequester)
                     .focusable()
                     .graphicsLayer {
