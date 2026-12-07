@@ -72,12 +72,10 @@ import com.example.looma.core.ui.markdown.ImageSourceResolver
 import com.example.looma.core.ui.markdown.LocalImageSourceResolver
 import com.example.looma.core.ui.notecard.sharedCardBounds
 import com.example.looma.core.ui.theme.LoomaTokens
-import com.example.looma.domain.markdown.CHECKED
-import com.example.looma.domain.markdown.MARKER_LENGTH
-import com.example.looma.domain.markdown.PreparedMarkdown
-import com.example.looma.domain.markdown.UNCHECKED
-import com.example.looma.domain.markdown.prepareMarkdown
-import com.example.looma.domain.markdown.prepareMarkdownOpening
+import com.example.looma.core.markdown.MarkdownCheckbox
+import com.example.looma.core.ui.markdown.PreparedMarkdown
+import com.example.looma.core.ui.markdown.prepareMarkdown
+import com.example.looma.core.ui.markdown.prepareMarkdownOpening
 import com.example.looma.feature.imagebed.api.ImageInsertFailure
 import com.example.looma.feature.note.api.NoteInsertion
 import com.example.looma.feature.note.api.NoteSnapshot
@@ -551,8 +549,8 @@ private fun NoteWorkspace(
                                 ) {
                                     buffer.replaceRange(
                                         start = position,
-                                        end = position + MARKER_LENGTH,
-                                        replacement = if (checked) CHECKED else UNCHECKED,
+                                        end = position + MarkdownCheckbox.MARKER_LENGTH,
+                                        replacement = if (checked) MarkdownCheckbox.CHECKED else MarkdownCheckbox.UNCHECKED,
                                         newSelection = buffer.selection,
                                     )
                                 }

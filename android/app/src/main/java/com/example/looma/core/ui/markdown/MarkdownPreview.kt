@@ -14,7 +14,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalInspectionMode
 import com.example.looma.core.ui.theme.LoomaPreviewTypography
 import com.example.looma.core.ui.theme.LoomaTokens
-import com.example.looma.domain.markdown.WikiImageFlavour
+import com.example.looma.core.markdown.LoomaMarkdownFlavour
 import com.mikepenz.markdown.compose.Markdown
 import com.mikepenz.markdown.model.State
 import com.mikepenz.markdown.model.markdownAnnotator
@@ -140,7 +140,7 @@ internal class MarkdownPreviewCache(private val capacity: Int) {
 }
 
 private fun parsePreview(markdown: String): State =
-    parseMarkdown(content = markdown, flavour = WikiImageFlavour())
+    parseMarkdown(content = markdown, flavour = LoomaMarkdownFlavour)
 
 internal val previewMarkdownAnnotator =
     markdownAnnotator(config = defaultAnnotatorConfig) { _, node ->

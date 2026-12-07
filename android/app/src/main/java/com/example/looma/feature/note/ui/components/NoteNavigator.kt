@@ -30,8 +30,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import com.example.looma.R
 import com.example.looma.core.ui.components.DelayedLoadingIndicator
-import com.example.looma.domain.markdown.MarkdownNavigation
-import com.example.looma.domain.markdown.PreparedMarkdown
+import com.example.looma.core.markdown.MarkdownOutline
+import com.example.looma.core.markdown.OutlineHeading
+import com.example.looma.core.ui.markdown.PreparedMarkdown
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -59,10 +60,13 @@ internal fun NoteNavigator(
     var start by remember(query, source) { mutableIntStateOf(if (query.isEmpty()) 0 else lastOffset) }
     var backwards by remember(query) { mutableStateOf(false) }
     var match by remember(query, source, start, backwards) { mutableStateOf<Int?>(null) }
-    var outline by remember(source) { mutableStateOf<MarkdownNavigation?>(null) }
+    var outline by remember(source) { mutableStateOf<List<OutlineHeading>?>(null) }
     LaunchedEffect(source, query, start, backwards) {
         if (query.isEmpty()) {
-            if (outline == null) outline = withContext(Dispatchers.Default) { MarkdownNavigation.scan(source, prepared) }
+            if (outline == null) outline = withContext(Dispatchers.Default) {
+                val ready = prepared?.takeIf { it.source == source }
+                MarkdownOutline.headings(source, ready?.index?.bodyStart, ready?.state?.node)
+            }
         } else {
             match = withContext(Dispatchers.Default) {
                 if (backwards) {
@@ -92,7 +96,7 @@ internal fun NoteNavigator(
                     lineLimits = TextFieldLineLimits.SingleLine,
                 )
                 if (query.isEmpty()) {
-                    val headings = outline?.headings
+                    val headings = outline
                     when {
                         headings == null -> DelayedLoadingIndicator(true)
                         headings.isEmpty() -> Text(stringResource(R.string.note_no_headings))

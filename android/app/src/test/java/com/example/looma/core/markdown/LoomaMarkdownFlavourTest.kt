@@ -1,4 +1,4 @@
-package com.example.looma.domain.markdown
+package com.example.looma.core.markdown
 
 import org.intellij.markdown.MarkdownElementTypes
 import org.intellij.markdown.ast.ASTNode
@@ -9,10 +9,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class WikiImageFlavourTest {
+class LoomaMarkdownFlavourTest {
     @Suppress("DEPRECATION")
     private fun parse(source: String): ASTNode =
-        MarkdownParser(WikiImageFlavour(), cancellationToken = CancellationToken.NonCancellable)
+        MarkdownParser(LoomaMarkdownFlavour, cancellationToken = CancellationToken.NonCancellable)
             .buildMarkdownTreeFromString(source)
 
     private fun ASTNode.descendants(): List<ASTNode> = listOf(this) + children.flatMap { it.descendants() }

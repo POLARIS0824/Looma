@@ -9,9 +9,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.TextRange
-import com.example.looma.domain.markdown.PreparedMarkdown
-import com.example.looma.domain.markdown.ReadingBlock
-import com.example.looma.domain.markdown.ReadingBlocks
+import com.example.looma.core.ui.markdown.PreparedMarkdown
+import com.example.looma.core.ui.markdown.ReadingBlock
+import com.example.looma.core.ui.markdown.indexAt
 import com.example.looma.feature.note.ui.editor.EditScrollPosition
 import com.example.looma.feature.note.ui.editor.NoteEditorController
 import kotlin.math.roundToInt
@@ -93,7 +93,7 @@ internal class NoteModeScroll(
         hasHeader: Boolean,
     ) {
         val header = if (hasHeader) 1 else 0
-        val index = ReadingBlocks.indexAt(blocks, position.sourceOffset, bodyStart)
+        val index = blocks.indexAt(position.sourceOffset, bodyStart)
         if (position.atTop || position.sourceOffset < bodyStart || index == null) {
             read.scrollToItem(0)
             return

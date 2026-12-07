@@ -10,8 +10,8 @@ import com.example.looma.core.model.removeMarkdownSuffix
 import com.example.looma.core.model.wiki.LocalNoteLink
 import com.example.looma.core.model.wiki.WikiGraph
 import com.example.looma.core.model.wiki.WikiNote
-import com.example.looma.domain.markdown.MarkdownIndex
-import com.example.looma.domain.markdown.WikiLinks
+import com.example.looma.core.markdown.MarkdownIndex
+import com.example.looma.core.markdown.WikiLinks
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -424,11 +424,12 @@ internal class VaultRelocation(
     ): Relinked {
         val bom = if (content.startsWith('\uFEFF')) "\uFEFF" else ""
         val body = content.removePrefix(bom)
-        val wikiLinks = MarkdownIndex.index(body, oldPath).links
         val checkImages = movedNote || folderMove != null
-        val images = if (checkImages && "![[" in body) MarkdownIndex.wikiImageLinks(body) else emptyList()
-        val standardImages = if (checkImages && "![" in body) MarkdownIndex.markdownImageLinks(body) else emptyList()
-        val noteLinks = if ("](" in body) MarkdownIndex.markdownNoteLinks(body) else emptyList()
+        val extracted = MarkdownIndex.extractLinks(body, includeImages = checkImages)
+        val wikiLinks = extracted.wikiLinks
+        val images = extracted.wikiImages
+        val standardImages = extracted.markdownImages
+        val noteLinks = extracted.markdownLinks
         val localDestinations = noteLinks.associateBy { it.range.first }
         val standardOffsets = standardImages.mapTo(hashSetOf()) { it.range.first }
         val imageOffsets = images.mapTo(hashSetOf()) { it.range.first }
@@ -439,18 +440,18 @@ internal class VaultRelocation(
         } + images + standardImages + noteLinks
         var updated = 0
         var failed = 0
-        val rewritten = WikiLinks.retargetSpans(body, spans) { span ->
+        val rewritten = WikiLinks.retarget(body, spans) { span ->
             val target = span.target
             if (localDestinations[span.range.first] === span) {
                 val original = LocalNoteLink.resolve(NotePath(oldPath), target)
-                    ?: return@retargetSpans null
-                val destination = paths[original.relativePath] ?: return@retargetSpans null
+                    ?: return@retarget null
+                val destination = paths[original.relativePath] ?: return@retarget null
                 if (LocalNoteLink.resolve(NotePath(newPath), target)?.relativePath == destination) {
-                    return@retargetSpans null
+                    return@retarget null
                 }
                 updated++
                 val fragment = target.indexOf('#').let { if (it < 0) "" else target.substring(it) }
-                return@retargetSpans LocalNoteLink.relativeLink(NotePath(newPath), NotePath(destination)) + fragment
+                return@retarget LocalNoteLink.relativeLink(NotePath(newPath), NotePath(destination)) + fragment
             }
             val standard = span.range.first in standardOffsets
             if (standard || span.range.first in imageOffsets) {
@@ -467,16 +468,16 @@ internal class VaultRelocation(
                     } else {
                         oldImage
                     }
-                    if (newPath == oldPath && newImage == oldImage) return@retargetSpans null
+                    if (newPath == oldPath && newImage == oldImage) return@retarget null
                     val newNote = File(root, newPath)
                     val parent = newNote.parentFile ?: root
                     if (folderMove == null && !standard) {
                         val current = resolveImageSource(root.path, newNote.path, imageTarget) as? ImageSource.Local
-                        if (current?.path == newImage.path) return@retargetSpans null
+                        if (current?.path == newImage.path) return@retarget null
                     } else {
                         val raw = imageTarget.substringBefore('#').replace("+", "%2B")
                         val direct = runCatching { File(parent, URLDecoder.decode(raw, "UTF-8")).canonicalFile }.getOrNull()
-                        if (direct == newImage) return@retargetSpans null
+                        if (direct == newImage) return@retarget null
                     }
                     val path = relativePathBetween(relative(parent), relative(newImage))
                     val replacement = if (standard) {
@@ -485,19 +486,19 @@ internal class VaultRelocation(
                     } else {
                         encodeWikiImagePath(if (path.startsWith("../")) path else "./$path")
                     }
-                    if (replacement == span.target) return@retargetSpans null
+                    if (replacement == span.target) return@retarget null
                     updated++
-                    return@retargetSpans replacement
+                    return@retarget replacement
                 }
-                if (standard) return@retargetSpans null
+                if (standard) return@retarget null
             }
-            val original = before.resolve(target, NotePath(oldPath)) ?: return@retargetSpans null
+            val original = before.resolve(target, NotePath(oldPath)) ?: return@retarget null
             val intended = NoteId(vault.id, NotePath(paths.getValue(original.path.relativePath)))
-            if (after.resolve(target, NotePath(newPath)) == intended) return@retargetSpans null
+            if (after.resolve(target, NotePath(newPath)) == intended) return@retarget null
             val full = intended.path.relativePath.removeMarkdownSuffix()
             if (WikiLinks.occurrences("[[$full]]").singleOrNull()?.target != full || after.resolve(full, NotePath(newPath)) != intended) {
                 failed++
-                return@retargetSpans null
+                return@retarget null
             }
             updated++
             full

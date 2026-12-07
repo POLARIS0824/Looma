@@ -1,15 +1,15 @@
 package com.example.looma.core.note
 
-import com.example.looma.domain.markdown.MarkdownAstMetadata
-import com.example.looma.domain.markdown.MarkdownIndex
-import com.example.looma.domain.markdown.forEachLineRange
+import com.example.looma.core.markdown.MarkdownIndex
+import com.example.looma.core.markdown.MarkdownMetadata
+import com.example.looma.core.markdown.forEachLineRange
 
 internal data class CheckboxCounts(val done: Int, val total: Int)
 
 internal fun extractNoteTitle(
     text: String,
     fallback: String,
-    ast: MarkdownAstMetadata = MarkdownIndex.extractMetadata(text),
+    ast: MarkdownMetadata = MarkdownIndex.extractMetadata(text),
 ): String {
     val body = text.substring(ast.bodyStart)
     var rangeIndex = 0
@@ -39,7 +39,7 @@ internal fun extractNoteTitle(
 }
 
 internal fun countCheckboxes(text: String): CheckboxCounts {
-    val checkboxes = MarkdownIndex.index(text, "").checkboxes
+    val checkboxes = MarkdownIndex.checkboxes(text)
     var done = 0
     var total = 0
     for (box in checkboxes) {

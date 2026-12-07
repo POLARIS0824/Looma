@@ -1,14 +1,11 @@
-package com.example.looma.domain.markdown
+package com.example.looma.core.markdown
+
+// 定位笔记开头的 YAML Frontmatter 边界，并从中解析出 tags / tag 字段
 
 internal data class FrontmatterSpan(
     val bomLength: Int,
     val contentRange: IntRange?,
     val bodyStart: Int,
-)
-
-data class InlineTagSpan(
-    val range: IntRange,
-    val tag: String,
 )
 
 internal fun frontmatterSpan(source: String): FrontmatterSpan {
@@ -51,25 +48,6 @@ fun isFrontmatterClosing(line: CharSequence): Boolean =
     (line.startsWith(FRONTMATTER_FENCE) || line.startsWith(YAML_DOCUMENT_END)) &&
         isHorizontalSpaces(line, FRONTMATTER_FENCE.length)
 
-internal fun isValidObsidianTag(raw: String): Boolean {
-    if (raw.isEmpty() || raw.startsWith('/') || raw.endsWith('/') || "//" in raw) return false
-    var hasNonDigit = false
-    for (ch in raw) {
-        val type = Character.getType(ch)
-        val valid = Character.isLetter(ch) ||
-            Character.isDigit(ch) ||
-            ch == '_' ||
-            ch == '-' ||
-            ch == '/' ||
-            type == Character.NON_SPACING_MARK.toInt() ||
-            type == Character.COMBINING_SPACING_MARK.toInt() ||
-            type == Character.ENCLOSING_MARK.toInt()
-        if (!valid) return false
-        if (!Character.isDigit(ch)) hasNonDigit = true
-    }
-    return hasNonDigit
-}
-
 internal fun parseFrontmatterTags(frontmatter: CharSequence): Set<String> {
     if (frontmatter.isEmpty()) return emptySet()
     val lines = frontmatter.toString().split('\n').map { it.removeSuffix("\r") }
@@ -84,9 +62,13 @@ internal fun parseFrontmatterTags(frontmatter: CharSequence): Set<String> {
                 when {
                     cleanInline.startsWith("[") -> {
                         val buffer = StringBuilder(cleanInline)
-                        while (!hasClosingBracket(buffer) && index + 1 < lines.size) {
+                        val scanner = FlowBracketScanner()
+                        var closed = scanner.scan(buffer, 1)
+                        while (!closed && index + 1 < lines.size) {
                             index++
+                            val scanFrom = buffer.length
                             buffer.append(' ').append(stripYamlComment(lines[index]).trim())
+                            closed = scanner.scan(buffer, scanFrom)
                         }
                         parseFlowArray(buffer.toString(), tags)
                     }
@@ -119,21 +101,33 @@ internal fun parseFrontmatterTags(frontmatter: CharSequence): Set<String> {
     return tags
 }
 
-fun findInlineTags(body: String, sortedExcludedRanges: List<IntRange>): List<InlineTagSpan> = buildList {
-    val exclusions = sortedExcludedRanges.iterator()
-    var excluded = if (exclusions.hasNext()) exclusions.next() else null
-    for (match in INLINE_TAG_REGEX.findAll(body)) {
-        val range = match.range
-        val start = range.first
-        if (start > 0 && !body[start - 1].isWhitespace()) continue
+private class FlowBracketScanner {
+    private var quote: Char? = null
+    private var pendingEscape = false
 
-        while (excluded != null && excluded.last < start) {
-            excluded = if (exclusions.hasNext()) exclusions.next() else null
+    fun scan(text: CharSequence, fromIndex: Int): Boolean {
+        var i = fromIndex
+        while (i < text.length) {
+            val ch = text[i]
+            if (pendingEscape) {
+                pendingEscape = false
+                i++
+                continue
+            }
+            when {
+                quote == '\'' -> if (ch == '\'') {
+                    if (i + 1 < text.length && text[i + 1] == '\'') i++ else quote = null
+                }
+                quote == '"' -> when (ch) {
+                    '\\' -> pendingEscape = true
+                    '"' -> quote = null
+                }
+                ch == '\'' || ch == '"' -> quote = ch
+                ch == ']' -> return true
+            }
+            i++
         }
-        if (excluded != null && excluded.first <= range.last) continue
-
-        val tag = match.groupValues[1]
-        if (isValidObsidianTag(tag)) add(InlineTagSpan(range, tag))
+        return false
     }
 }
 
@@ -153,7 +147,7 @@ private fun parseInlineScalarTags(raw: String, out: MutableSet<String>) {
     if (unquoted != null) {
         for (part in unquoted.split(SCALAR_TAG_SPLIT_REGEX)) {
             val cleaned = part.trim().removePrefix("#")
-            if (isValidObsidianTag(cleaned)) out += cleaned
+            if (isValidTag(cleaned)) out += cleaned
         }
         return
     }
@@ -168,7 +162,7 @@ private fun addParsedTag(rawItem: String, out: MutableSet<String>) {
     if (trimmed.isEmpty() || isUnquotedYamlNull(trimmed)) return
     val unquoted = tryUnquoteSingleYamlScalar(trimmed) ?: trimmed
     val cleaned = unquoted.trim().removePrefix("#")
-    if (isValidObsidianTag(cleaned)) out += cleaned
+    if (isValidTag(cleaned)) out += cleaned
 }
 
 private fun parseTopLevelYamlKeyValue(line: String): Pair<String, String>? {
@@ -327,8 +321,6 @@ private fun findMatchingBracket(text: String, openIndex: Int): Int {
     return -1
 }
 
-private fun hasClosingBracket(text: CharSequence): Boolean = findMatchingBracket(text.toString(), 0) >= 0
-
 private fun stripYamlComment(line: String): String {
     var quote: Char? = null
     var i = 0
@@ -364,23 +356,3 @@ private const val FRONTMATTER_FENCE = "---"
 private const val YAML_DOCUMENT_END = "..."
 private val WHITESPACE_REGEX = Regex("""\s+""")
 private val SCALAR_TAG_SPLIT_REGEX = Regex("""[\s,]+""")
-private val INLINE_TAG_REGEX = Regex("""#([\p{L}\p{M}\p{N}_/-]+)""")
-
-inline fun forEachLineRange(
-    text: String,
-    startOffset: Int,
-    visit: (start: Int, end: Int, next: Int) -> Boolean,
-) {
-    var start = startOffset
-    while (start < text.length) {
-        var end = start
-        while (end < text.length && text[end] != '\n' && text[end] != '\r') end++
-        val next = when {
-            end == text.length -> end
-            text[end] == '\r' && end + 1 < text.length && text[end + 1] == '\n' -> end + 2
-            else -> end + 1
-        }
-        if (!visit(start, end, next)) return
-        start = next
-    }
-}

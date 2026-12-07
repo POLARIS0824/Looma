@@ -14,7 +14,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextGeometricTransform
 import androidx.compose.ui.unit.dp
-import com.example.looma.domain.markdown.WikiLinks
+import com.example.looma.core.markdown.WikiLinks
 import com.mikepenz.markdown.compose.extendedspans.ExtendedSpanPainter
 import com.mikepenz.markdown.compose.extendedspans.SpanDrawInstructions
 

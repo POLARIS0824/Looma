@@ -27,7 +27,7 @@ import com.example.looma.core.ui.components.PageMaxWidth
 import com.example.looma.core.ui.components.pageMargin
 import com.example.looma.core.ui.markdown.MarkdownBody
 import com.example.looma.core.ui.markdown.WikiTargets
-import com.example.looma.domain.markdown.PreparedMarkdown
+import com.example.looma.core.ui.markdown.PreparedMarkdown
 import com.example.looma.feature.note.ui.components.NoteReadScrollbar
 import com.example.looma.feature.note.ui.editor.NoteFormatBarHeight
 

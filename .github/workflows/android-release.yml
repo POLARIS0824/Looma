@@ -69,7 +69,7 @@ jobs:
           echo "LOOMA_STORE_FILE=$RUNNER_TEMP/looma-release.jks" >> "$GITHUB_ENV"
 
       - name: Run unit tests
-        run: ./gradlew :markdown-core:test :app:testDebugUnitTest --stacktrace
+        run: ./gradlew :app:testDebugUnitTest --stacktrace
 
       - name: Build signed release APK
         env:

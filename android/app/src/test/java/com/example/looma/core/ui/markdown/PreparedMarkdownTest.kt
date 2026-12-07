@@ -1,5 +1,6 @@
-package com.example.looma.domain.markdown
+package com.example.looma.core.ui.markdown
 
+import com.example.looma.core.markdown.frontmatterEnd
 import org.intellij.markdown.parser.CancellationToken
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -51,13 +52,13 @@ class PreparedMarkdownTest {
 
             [ref]: https://example.com/docs
         """.trimIndent()
-        val raw = MarkdownIndex.index(source, "Fallback")
+        val bodyStart = frontmatterEnd(source)
         val preview = prepareMarkdownOnCurrentThread(source, CancellationToken.NonCancellable) as PreparedMarkdown.Ready
 
         assertEquals("Source heading", preview.index.heading)
-        assertEquals(raw.bodyStart, preview.index.bodyStart)
+        assertEquals(bodyStart, preview.index.bodyStart)
         assertEquals(listOf("[ ]", "[x]"), preview.index.checkboxes.map { source.substring(it.range) })
-        assertEquals(raw.body.length, preview.state.content.length)
+        assertEquals(source.length - bodyStart, preview.state.content.length)
         assertTrue('\u200B' in preview.state.content)
         assertEquals("https://example.com/docs", preview.state.referenceLinkHandler.find("[ref]"))
     }

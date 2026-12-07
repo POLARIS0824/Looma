@@ -6,7 +6,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import com.example.looma.domain.markdown.WikiImageFlavour
+import com.example.looma.core.markdown.LoomaMarkdownFlavour
 import org.intellij.markdown.parser.MarkdownParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -17,7 +17,7 @@ class MarkdownUiLogicTest {
     @Test
     fun planDocumentBlocksHidesStandaloneImagesInPreviewAndComputesSpacing() {
         val source = "# Title\n\n![](assets/pic.png)\n\nBody paragraph"
-        val tree = MarkdownParser(WikiImageFlavour()).buildMarkdownTreeFromString(source)
+        val tree = MarkdownParser(LoomaMarkdownFlavour).buildMarkdownTreeFromString(source)
 
         val previewBlocks = planDocumentBlocks(
             children = tree.children,

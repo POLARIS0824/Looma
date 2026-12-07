@@ -1,7 +1,7 @@
 package com.example.looma.feature.note.ui
 
-import com.example.looma.domain.markdown.ReadingBlock
-import com.example.looma.domain.markdown.ReadingBlocks
+import com.example.looma.core.ui.markdown.ReadingBlock
+import com.example.looma.core.ui.markdown.indexAt
 import com.example.looma.feature.note.ui.editor.EditScrollPosition
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceTimeBy
@@ -148,10 +148,9 @@ class SaveSchedulerAndAnchorTest {
 
     @Test
     fun readingBlocksIndexAtAndEditScrollPositionHandleBoundariesAndOutOfBounds() {
-        assertNull(ReadingBlocks.indexAt(emptyList(), sourceOffset = 0, bodyStart = 0))
+        assertNull(emptyList<ReadingBlock>().indexAt(sourceOffset = 0, bodyStart = 0))
         assertNull(
-            ReadingBlocks.indexAt(
-                listOf(ReadingBlock(0, 5, hasContent = false)),
+            listOf(ReadingBlock(0, 5, hasContent = false)).indexAt(
                 sourceOffset = 2,
                 bodyStart = 0,
             ),
@@ -164,13 +163,13 @@ class SaveSchedulerAndAnchorTest {
         val bodyStart = 5
 
         // Negative / pre-body offset degrades to first content block.
-        assertEquals(0, ReadingBlocks.indexAt(blocks, sourceOffset = -10, bodyStart = bodyStart))
-        assertEquals(0, ReadingBlocks.indexAt(blocks, sourceOffset = 0, bodyStart = bodyStart))
+        assertEquals(0, blocks.indexAt(sourceOffset = -10, bodyStart = bodyStart))
+        assertEquals(0, blocks.indexAt(sourceOffset = 0, bodyStart = bodyStart))
         // Boundary between block 0 [5, 15) and block 1 [15, 30).
-        assertEquals(0, ReadingBlocks.indexAt(blocks, sourceOffset = 14, bodyStart = bodyStart))
-        assertEquals(1, ReadingBlocks.indexAt(blocks, sourceOffset = 15, bodyStart = bodyStart))
+        assertEquals(0, blocks.indexAt(sourceOffset = 14, bodyStart = bodyStart))
+        assertEquals(1, blocks.indexAt(sourceOffset = 15, bodyStart = bodyStart))
         // Past document end degrades to last content block.
-        assertEquals(1, ReadingBlocks.indexAt(blocks, sourceOffset = 500, bodyStart = bodyStart))
+        assertEquals(1, blocks.indexAt(sourceOffset = 500, bodyStart = bodyStart))
 
         val shiftedBlock = blocks[0].shift(bodyStart) // [5, 15)
         assertEquals(0f, EditScrollPosition(sourceOffset = 0, atTop = false).fractionIn(shiftedBlock), 0.0001f)

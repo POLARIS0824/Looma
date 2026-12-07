@@ -1,4 +1,4 @@
-package com.example.looma.domain.markdown
+package com.example.looma.core.ui.markdown
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -14,12 +14,12 @@ class ReadingBlocksTest {
 
     @Test
     fun `an offset inside a block resolves to that block`() {
-        assertEquals(1, ReadingBlocks.indexAt(blocks, sourceOffset = 25, bodyStart = 0))
+        assertEquals(1, blocks.indexAt(sourceOffset = 25, bodyStart = 0))
     }
 
     @Test
     fun `an offset in a gap resolves to the next block`() {
-        assertEquals(1, ReadingBlocks.indexAt(blocks, sourceOffset = 15, bodyStart = 0))
+        assertEquals(1, blocks.indexAt(sourceOffset = 15, bodyStart = 0))
     }
 
     @Test
@@ -31,28 +31,28 @@ class ReadingBlocksTest {
             ReadingBlock(12, 20),
             ReadingBlock(20, 21, hasContent = false),
         )
-        assertEquals(0, ReadingBlocks.indexAt(withSpacer, sourceOffset = 14, bodyStart = 5))
-        assertEquals(3, ReadingBlocks.indexAt(withSpacer, sourceOffset = 15, bodyStart = 5))
-        assertEquals(3, ReadingBlocks.indexAt(withSpacer, sourceOffset = 16, bodyStart = 5))
-        assertEquals(3, ReadingBlocks.indexAt(withSpacer, sourceOffset = 17, bodyStart = 5))
-        assertEquals(3, ReadingBlocks.indexAt(withSpacer, sourceOffset = 25, bodyStart = 5))
+        assertEquals(0, withSpacer.indexAt(sourceOffset = 14, bodyStart = 5))
+        assertEquals(3, withSpacer.indexAt(sourceOffset = 15, bodyStart = 5))
+        assertEquals(3, withSpacer.indexAt(sourceOffset = 16, bodyStart = 5))
+        assertEquals(3, withSpacer.indexAt(sourceOffset = 17, bodyStart = 5))
+        assertEquals(3, withSpacer.indexAt(sourceOffset = 25, bodyStart = 5))
     }
 
     @Test
     fun `an offset before the body resolves to the first block`() {
-        assertEquals(0, ReadingBlocks.indexAt(blocks, sourceOffset = 0, bodyStart = 8))
-        assertEquals(0, ReadingBlocks.indexAt(blocks, sourceOffset = 3, bodyStart = 8))
+        assertEquals(0, blocks.indexAt(sourceOffset = 0, bodyStart = 8))
+        assertEquals(0, blocks.indexAt(sourceOffset = 3, bodyStart = 8))
     }
 
     @Test
     fun `an offset at the end of the body resolves to the last block`() {
-        assertEquals(2, ReadingBlocks.indexAt(blocks, sourceOffset = 60, bodyStart = 10))
+        assertEquals(2, blocks.indexAt(sourceOffset = 60, bodyStart = 10))
     }
 
     @Test
     fun `an empty block list has no index`() {
-        assertNull(ReadingBlocks.indexAt(emptyList(), sourceOffset = 0, bodyStart = 0))
-        assertNull(ReadingBlocks.indexAt(listOf(ReadingBlock(0, 1, hasContent = false)), 0, 0))
+        assertNull(emptyList<ReadingBlock>().indexAt(sourceOffset = 0, bodyStart = 0))
+        assertNull(listOf(ReadingBlock(0, 1, hasContent = false)).indexAt(0, 0))
     }
 
     @Test

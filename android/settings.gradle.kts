@@ -24,8 +24,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "Looma"
 include(":app")
-include(":markdown-core")
-include(":markdown-benchmark")
-include(":embedding-benchmark")
-include(":embedding")
  

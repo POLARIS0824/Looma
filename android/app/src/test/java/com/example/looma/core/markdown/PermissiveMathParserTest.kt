@@ -1,4 +1,4 @@
-package com.example.looma.domain.markdown
+package com.example.looma.core.markdown
 
 import org.intellij.markdown.IElementType
 import org.intellij.markdown.MarkdownElementTypes
@@ -14,7 +14,7 @@ import org.junit.Test
 class PermissiveMathParserTest {
     @Suppress("DEPRECATION")
     private fun parse(source: String): ASTNode =
-        MarkdownParser(WikiImageFlavour(), cancellationToken = CancellationToken.NonCancellable)
+        MarkdownParser(LoomaMarkdownFlavour, cancellationToken = CancellationToken.NonCancellable)
             .buildMarkdownTreeFromString(source)
 
     private fun ASTNode.descendants(): List<ASTNode> = listOf(this) + children.flatMap { it.descendants() }

@@ -6,7 +6,7 @@
 
 ## How I tested it
 
-- [ ] `./gradlew :markdown-core:test :app:testDebugUnitTest`
+- [ ] `./gradlew :app:testDebugUnitTest`
 - [ ] `./gradlew :app:lintDebug`
 - [ ] Checked the change on a device or emulator
 

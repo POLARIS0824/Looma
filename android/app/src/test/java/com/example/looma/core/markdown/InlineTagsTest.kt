@@ -1,4 +1,4 @@
-package com.example.looma.domain.markdown
+package com.example.looma.core.markdown
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

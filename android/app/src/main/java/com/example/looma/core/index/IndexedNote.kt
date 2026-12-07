@@ -8,10 +8,9 @@ import com.example.looma.core.model.wiki.LocalNoteLink
 import com.example.looma.core.note.FileFingerprint
 import com.example.looma.core.note.extractNoteTitle
 import com.example.looma.core.note.resolveCover
-import com.example.looma.domain.markdown.InlineTagSpan
-import com.example.looma.domain.markdown.MarkdownIndex
-import com.example.looma.domain.markdown.findInlineTags
-import com.example.looma.domain.markdown.forEachLineRange
+import com.example.looma.core.markdown.InlineTagSpan
+import com.example.looma.core.markdown.MarkdownIndex
+import com.example.looma.core.markdown.forEachLineRange
 import java.io.File
 import java.time.Instant
 
@@ -33,22 +32,22 @@ internal fun buildIndexedNote(
     fingerprint: FileFingerprint,
 ): IndexedNote {
     val fallbackTitle = path.relativePath.substringAfterLast('/').removeMarkdownSuffix()
-    val ast = MarkdownIndex.extractMetadata(text, forIndex = true)
-    val title = extractNoteTitle(text, fallbackTitle, ast)
+    val metadata = MarkdownIndex.extractMetadata(text, includeLinks = true)
+    val title = extractNoteTitle(text, fallbackTitle, metadata)
     val root = File(vault.rootPath)
     val noteFile = File(root, path.relativePath)
-    val links = ast.indexedLinks.map { it.target } +
-        ast.inlineDestinations.mapNotNull { link ->
+    val links = metadata.wikiLinks.map { it.target } +
+        metadata.markdownLinks.mapNotNull { link ->
             LocalNoteLink.resolve(path, link.target)?.relativePath
         }
     return IndexedNote(
         id = NoteId(vault.id, path),
         title = title,
-        snippet = markdownSnippetOf(text, title, ast.bodyStart),
-        coverPath = resolveCover(root, noteFile, ast.imageReferences),
+        snippet = markdownSnippetOf(text, title, metadata.bodyStart, metadata.inlineTagSpans),
+        coverPath = resolveCover(root, noteFile, metadata.imageReferences),
         modifiedAt = Instant.ofEpochMilli(fingerprint.modifiedAtMillis),
         fingerprint = fingerprint,
-        tags = ast.tags.toList(),
+        tags = metadata.tags.toList(),
         links = links,
     )
 }
@@ -60,6 +59,7 @@ private fun markdownSnippetOf(
     source: String,
     title: String,
     bodyStart: Int,
+    inlineTagSpans: List<InlineTagSpan>,
     maxChars: Int = CARD_MARKDOWN_CHARS,
 ): String {
     val contentStart = findSnippetStart(source, bodyStart, title)
@@ -73,8 +73,21 @@ private fun markdownSnippetOf(
         windowLimit
     }
 
+    val snippetOffset = contentStart - bodyStart
+    val snippetEndOffset = windowEnd - bodyStart
+    val snippetSpans = inlineTagSpans.mapNotNull { span ->
+        if (span.range.first >= snippetOffset && span.range.last < snippetEndOffset) {
+            InlineTagSpan(
+                range = (span.range.first - snippetOffset)..(span.range.last - snippetOffset),
+                tag = span.tag,
+            )
+        } else {
+            null
+        }
+    }
+
     val cleaned = source.substring(contentStart, windowEnd)
-        .withoutInlineTags()
+        .withoutInlineTags(snippetSpans)
         .trimBlankLines()
 
     if (cleaned.length <= maxChars) return cleaned
@@ -119,10 +132,7 @@ private fun String.trimBlankLines(): String =
         .joinToString("\n")
         .trimEnd()
 
-private fun String.withoutInlineTags(): String {
-    if ('#' !in this) return this
-    val excluded = MarkdownIndex.excludedTagRanges(this)
-    val spans = findInlineTags(this, excluded)
+private fun String.withoutInlineTags(spans: List<InlineTagSpan>): String {
     if (spans.isEmpty()) return this
 
     val spansByLine = ArrayList<MutableList<InlineTagSpan>>()

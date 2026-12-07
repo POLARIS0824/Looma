@@ -16,7 +16,6 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.example.looma.core.ui.components.pageMargin
 import com.example.looma.core.ui.theme.LoomaTokens
-import com.example.looma.domain.markdown.PreparedMarkdown
 import com.mikepenz.markdown.compose.Markdown
 
 /**

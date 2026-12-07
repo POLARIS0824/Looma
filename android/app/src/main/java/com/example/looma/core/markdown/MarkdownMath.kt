@@ -1,12 +1,11 @@
-package com.example.looma.domain.markdown
+package com.example.looma.core.markdown
 
 import org.intellij.markdown.MarkdownElementTypes
 import org.intellij.markdown.MarkdownTokenTypes
 import org.intellij.markdown.ast.ASTNode
-import org.intellij.markdown.flavours.MarkdownFlavourDescriptor
 import org.intellij.markdown.flavours.gfm.GFMElementTypes
-import org.intellij.markdown.parser.CancellationToken
-import org.intellij.markdown.parser.MarkdownParser
+
+// 提取数学公式区间用于索引排除/渲染，并处理块级公式 $$...$$ 内部空行被 Markdown 切分成多段的问题
 
 data class MathSpan(
     val range: IntRange,
@@ -14,18 +13,6 @@ data class MathSpan(
     val display: Boolean,
     val block: Boolean,
 )
-
-fun collectMathSpans(
-    body: String,
-    flavour: MarkdownFlavourDescriptor = WikiImageFlavour(),
-): List<MathSpan> {
-    if ('$' !in body) return emptyList()
-    val tree = MarkdownParser(
-        flavour = flavour,
-        cancellationToken = CancellationToken.NonCancellable,
-    ).buildMarkdownTreeFromString(body as CharSequence)
-    return collectMathSpans(body, tree)
-}
 
 fun collectMathSpans(body: String, tree: ASTNode): List<MathSpan> {
     if ('$' !in body) return emptyList()
@@ -68,23 +55,11 @@ private fun isStandalone(node: ASTNode): Boolean {
     }
 }
 
-fun preserveDisplayMathParagraphs(
-    body: String,
-    flavour: MarkdownFlavourDescriptor = WikiImageFlavour(),
-): String {
+fun preserveDisplayMathParagraphs(body: String, tree: ASTNode): String {
     if ("$$" !in body) return body
-    val tree = runCatching {
-        MarkdownParser(flavour, cancellationToken = CancellationToken.NonCancellable)
-            .buildMarkdownTreeFromString(body as CharSequence)
-    }.getOrElse { return body }
-    return preserveDisplayMathParagraphs(body, tree)
-}
-
-internal fun preserveDisplayMathParagraphs(body: String, tree: ASTNode): String {
-    if ("$$" !in body) return body
-    val inCode = BooleanArray(body.length)
-    markCode(tree, inCode)
-    val ranges = displayMathRanges(body, inCode)
+    val codeRanges = mutableListOf<IntRange>()
+    collectCodeRanges(tree, codeRanges)
+    val ranges = displayMathRanges(body, codeRanges)
     if (ranges.isEmpty()) return body
     val chars = body.toCharArray()
     var changed = false
@@ -107,48 +82,59 @@ internal fun preserveDisplayMathParagraphs(body: String, tree: ASTNode): String 
     return if (changed) String(chars) else body
 }
 
-private fun markCode(node: ASTNode, inCode: BooleanArray) {
+private fun collectCodeRanges(node: ASTNode, out: MutableList<IntRange>) {
     when (node.type) {
         MarkdownElementTypes.CODE_SPAN,
         MarkdownElementTypes.CODE_FENCE,
         MarkdownElementTypes.CODE_BLOCK,
-        -> {
-            inCode.fill(true, node.startOffset, node.endOffset)
-        }
+        -> out += node.startOffset until node.endOffset
 
-        else -> node.children.forEach { markCode(it, inCode) }
+        else -> node.children.forEach { collectCodeRanges(it, out) }
     }
 }
 
-private fun displayMathRanges(body: String, inCode: BooleanArray): List<IntRange> {
+private fun displayMathRanges(body: String, codeRanges: List<IntRange>): List<IntRange> {
     val ranges = mutableListOf<IntRange>()
+    var codeIndex = 0
+    fun advancePastCode(pos: Int): Int {
+        var cursor = pos
+        while (codeIndex < codeRanges.size && codeRanges[codeIndex].last < cursor) codeIndex++
+        if (codeIndex < codeRanges.size && cursor in codeRanges[codeIndex]) {
+            cursor = codeRanges[codeIndex].last + 1
+        }
+        return cursor
+    }
+
     var index = 0
     while (index < body.length - 1) {
-        if (inCode[index]) {
-            index++
+        val next = advancePastCode(index)
+        if (next != index) {
+            index = next
             continue
         }
         if (body[index] == '$' && body[index + 1] == '$' && !isEscaped(body, index)) {
-            val close = findDisplayMathClose(body, inCode, index + 2)
-            if (close < 0) break
-            ranges += index until close + 2
-            index = close + 2
+            var close = index + 2
+            var found = -1
+            while (close < body.length - 1) {
+                val afterCode = advancePastCode(close)
+                if (afterCode != close) {
+                    close = afterCode
+                    continue
+                }
+                if (body[close] == '$' && body[close + 1] == '$' && !isEscaped(body, close)) {
+                    found = close
+                    break
+                }
+                close++
+            }
+            if (found < 0) break
+            ranges += index until found + 2
+            index = found + 2
             continue
         }
         index++
     }
     return ranges
-}
-
-private fun findDisplayMathClose(body: String, inCode: BooleanArray, from: Int): Int {
-    var index = from
-    while (index < body.length - 1) {
-        if (!inCode[index] && body[index] == '$' && body[index + 1] == '$' && !isEscaped(body, index)) {
-            return index
-        }
-        index++
-    }
-    return -1
 }
 
 private fun isEscaped(text: String, index: Int): Boolean {
