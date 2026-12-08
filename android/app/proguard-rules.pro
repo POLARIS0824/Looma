@@ -11,10 +11,5 @@
     @androidx.annotation.Keep *;
 }
 
-# Native JNI callbacks for LiteRT-LM (AAR does not ship consumer rules)
--keep class com.google.ai.edge.litertlm.LiteRtLmJni { *; }
--keep class com.google.ai.edge.litertlm.LiteRtLmJni$* { *; }
--keep class com.google.ai.edge.litertlm.LiteRtLmJniException { *; }
--keep class * implements com.google.ai.edge.litertlm.LiteRtLmJni$JniMessageCallback { *; }
--keep class * implements com.google.ai.edge.litertlm.LiteRtLmJni$JniInferenceCallback { *; }
--keep class com.google.ai.edge.litertlm.EmbeddingCallback { *; }
+# Native JNI classes and callbacks for LiteRT-LM (AAR does not ship consumer rules)
+-keep class com.google.ai.edge.litertlm.** { *; }
