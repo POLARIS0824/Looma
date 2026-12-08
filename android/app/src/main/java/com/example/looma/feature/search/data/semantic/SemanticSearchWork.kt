@@ -10,7 +10,6 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.await
 import androidx.work.workDataOf
-import com.example.looma.core.localmodel.EmbeddingBackend
 import com.example.looma.core.localmodel.ModelFileDownloader
 import com.example.looma.core.localmodel.selectWorkInfo
 import com.example.looma.core.model.Vault
@@ -37,7 +36,6 @@ internal class SemanticSearchWork(
     private val vaults: VaultRepository,
     private val modelFiles: ModelFileDownloader,
     private val store: PassageVectorStore,
-    private val embeddingBackend: Flow<EmbeddingBackend>,
 ) {
     private val scheduling = Mutex()
     private val manager by lazy { WorkManager.getInstance(context) }
@@ -47,8 +45,8 @@ internal class SemanticSearchWork(
 
     val modelState: Flow<SemanticWorkState>
         get() = if (supported) {
-            combine(observe(MODEL_WORK_NAME), modelVersion, embeddingBackend) { info, _, backend ->
-                val ready = (info == null || info.state.isFinished) && modelIsReady(backend)
+            combine(observe(MODEL_WORK_NAME), modelVersion) { info, _ ->
+                val ready = (info == null || info.state.isFinished) && modelIsReady()
                 if (ready) SemanticWorkState.Ready else info.state(false)
             }.distinctUntilChanged()
         } else {
@@ -71,9 +69,9 @@ internal class SemanticSearchWork(
         store.hasDocuments(vault.id)
     }
 
-    suspend fun enqueueDownload(backend: EmbeddingBackend) {
+    suspend fun enqueueDownload() {
         check(supported)
-        if (modelIsReady(backend)) return
+        if (modelIsReady()) return
         val request = OneTimeWorkRequestBuilder<SemanticModelDownloadWorker>()
             .setConstraints(Constraints(requiredNetworkType = NetworkType.CONNECTED))
             .build()
@@ -89,10 +87,10 @@ internal class SemanticSearchWork(
         modelVersion.update { it + 1 }
     }
 
-    suspend fun enqueueIndex(backend: EmbeddingBackend) = scheduling.withLock {
+    suspend fun enqueueIndex() = scheduling.withLock {
         check(supported)
         val vault = vaults.requireCurrentVault()
-        if (!modelIsReady(backend)) throw SemanticModelMissingException()
+        if (!modelIsReady()) throw SemanticModelMissingException()
         withContext(Dispatchers.IO) { store.enable(vault.id) }
         val request = OneTimeWorkRequestBuilder<SemanticVaultIndexWorker>()
             .setInputData(workDataOf(VAULT_ID to vault.id.value, VAULT_PATH to vault.rootPath))
@@ -118,8 +116,8 @@ internal class SemanticSearchWork(
         Unit
     }
 
-    private suspend fun modelIsReady(backend: EmbeddingBackend): Boolean = withContext(Dispatchers.IO) {
-        val spec = EmbeddingModelCatalog.resolve(backend)
+    private suspend fun modelIsReady(): Boolean = withContext(Dispatchers.IO) {
+        val spec = EmbeddingModelCatalog.MODEL
         try {
             modelFiles.exists(spec) && modelFiles.open(spec) != null
         } catch (_: IOException) {

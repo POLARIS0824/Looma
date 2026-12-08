@@ -6,25 +6,18 @@ import android.os.Build
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.annotation.DrawableRes
-import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -39,9 +32,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -53,9 +43,7 @@ import com.example.looma.core.ui.components.FeatureProgress
 import com.example.looma.core.ui.components.FeatureStatus
 import com.example.looma.core.ui.components.FeatureStatusCard
 import com.example.looma.core.ui.components.FeatureStatusTone
-import com.example.looma.core.ui.components.SectionHeader
 import com.example.looma.core.ui.theme.LoomaTheme
-import com.example.looma.core.localmodel.EmbeddingBackend
 import com.example.looma.feature.search.data.semantic.EmbeddingModelCatalog
 import com.example.looma.feature.search.data.semantic.SemanticWorkState
 
@@ -68,10 +56,7 @@ internal data class SemanticOperationUiState(
 @Immutable
 internal data class SemanticSearchSettingsUiState(
     val supported: Boolean,
-    val npuSupported: Boolean,
     val vaultName: String,
-    val backend: EmbeddingBackend,
-    val modelSizeBytes: Long,
     val model: SemanticOperationUiState,
     val index: SemanticOperationUiState,
 )
@@ -89,8 +74,6 @@ fun SemanticSearchSettingsRoute(
     onNavigateUp: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val backend by viewModel.backend.collectAsStateWithLifecycle()
-    val modelSizeBytes by viewModel.modelSizeBytes.collectAsStateWithLifecycle()
     val modelStatus by viewModel.model.status.collectAsStateWithLifecycle()
     val modelAction by viewModel.model.action.collectAsStateWithLifecycle()
     val indexStatus by viewModel.index.status.collectAsStateWithLifecycle()
@@ -111,14 +94,10 @@ fun SemanticSearchSettingsRoute(
     SemanticSearchSettingsScreen(
         state = SemanticSearchSettingsUiState(
             supported = viewModel.supported,
-            npuSupported = viewModel.npuSupported,
             vaultName = vaultName,
-            backend = backend,
-            modelSizeBytes = modelSizeBytes,
             model = SemanticOperationUiState(status = modelStatus, action = modelAction),
             index = SemanticOperationUiState(status = indexStatus, action = indexAction),
         ),
-        onSelectBackend = viewModel::setBackend,
         onStartModel = {
             viewModel.model.enqueue()
             requestNotifications()
@@ -138,7 +117,6 @@ fun SemanticSearchSettingsRoute(
 @Composable
 internal fun SemanticSearchSettingsScreen(
     state: SemanticSearchSettingsUiState,
-    onSelectBackend: (EmbeddingBackend) -> Unit,
     onStartModel: () -> Unit,
     onCancelModel: () -> Unit,
     onDeleteModel: () -> Unit,
@@ -148,8 +126,8 @@ internal fun SemanticSearchSettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val formattedModelSize = remember(context, state.modelSizeBytes) {
-        Formatter.formatFileSize(context, state.modelSizeBytes)
+    val formattedModelSize = remember(context) {
+        Formatter.formatFileSize(context, EmbeddingModelCatalog.MODEL.bytes)
     }
     var showDeleteConfirm by rememberSaveable { mutableStateOf(false) }
     if (showDeleteConfirm) {
@@ -212,17 +190,6 @@ internal fun SemanticSearchSettingsScreen(
             )
         }
         if (available) {
-            if (state.npuSupported) {
-                Spacer(Modifier.height(32.dp))
-                BackendGroup(
-                    backend = state.backend,
-                    enabled = !state.model.status.active &&
-                        !state.index.status.active &&
-                        state.model.action != SemanticSettingsAction.Submitting &&
-                        state.index.action != SemanticSettingsAction.Submitting,
-                    onSelectBackend = onSelectBackend,
-                )
-            }
             Spacer(Modifier.height(24.dp))
             Column(
                 modifier = Modifier.padding(horizontal = 4.dp),
@@ -438,55 +405,6 @@ private fun FlowRowScope.SemanticActions(
     }
 }
 
-private data class BackendOption(
-    val backend: EmbeddingBackend,
-    @DrawableRes val iconRes: Int,
-    @StringRes val label: Int,
-    @StringRes val hint: Int,
-)
-
-private val BackendOptions = listOf(
-    BackendOption(EmbeddingBackend.CPU, R.drawable.ic_memory, R.string.settings_semantic_backend_cpu, R.string.settings_semantic_backend_cpu_hint),
-    BackendOption(EmbeddingBackend.NPU, R.drawable.ic_bolt, R.string.settings_semantic_backend_npu, R.string.settings_semantic_backend_npu_hint),
-)
-
-@Composable
-private fun BackendGroup(
-    backend: EmbeddingBackend,
-    enabled: Boolean,
-    onSelectBackend: (EmbeddingBackend) -> Unit,
-) {
-    Column(Modifier.fillMaxWidth()) {
-        SectionHeader(title = stringResource(R.string.settings_semantic_backend_label))
-        Column(
-            modifier = Modifier.selectableGroup(),
-            verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
-        ) {
-            BackendOptions.forEachIndexed { index, option ->
-                val selected = backend == option.backend
-                SegmentedListItem(
-                    selected = selected,
-                    onClick = { onSelectBackend(option.backend) },
-                    shapes = ListItemDefaults.segmentedShapes(index, BackendOptions.size),
-                    enabled = enabled,
-                    colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                    modifier = Modifier.fillMaxWidth().semantics { role = Role.RadioButton },
-                    leadingContent = {
-                        Icon(
-                            painter = painterResource(option.iconRes),
-                            contentDescription = null,
-                        )
-                    },
-                    supportingContent = { Text(stringResource(option.hint)) },
-                    trailingContent = { RadioButton(selected = selected, onClick = null, enabled = enabled) },
-                ) {
-                    Text(stringResource(option.label))
-                }
-            }
-        }
-    }
-}
-
 @Composable
 private fun ConfirmDeleteModelDialog(
     modelSize: String,
@@ -515,7 +433,6 @@ private fun ConfirmDeleteModelDialog(
 
 @Composable
 private fun PreviewScreen(
-    backend: EmbeddingBackend,
     model: SemanticWorkState,
     index: SemanticWorkState,
 ) {
@@ -523,14 +440,10 @@ private fun PreviewScreen(
         SemanticSearchSettingsScreen(
             state = SemanticSearchSettingsUiState(
                 supported = true,
-                npuSupported = true,
                 vaultName = "My Notes",
-                backend = backend,
-                modelSizeBytes = EmbeddingModelCatalog.CPU_MODEL.bytes,
                 model = SemanticOperationUiState(model, SemanticSettingsAction.Idle),
                 index = SemanticOperationUiState(index, SemanticSettingsAction.Idle),
             ),
-            onSelectBackend = {},
             onStartModel = {},
             onCancelModel = {},
             onDeleteModel = {},
@@ -543,17 +456,17 @@ private fun PreviewScreen(
 
 @Preview(name = "未下载", showBackground = true)
 @Composable
-private fun IdlePreview() = PreviewScreen(EmbeddingBackend.CPU, SemanticWorkState.Idle, SemanticWorkState.Idle)
+private fun IdlePreview() = PreviewScreen(SemanticWorkState.Idle, SemanticWorkState.Idle)
 
 @Preview(name = "下载中", showBackground = true)
 @Composable
 private fun DownloadingPreview() =
-    PreviewScreen(EmbeddingBackend.NPU, SemanticWorkState.Running(completed = 42, total = 100), SemanticWorkState.Idle)
+    PreviewScreen(SemanticWorkState.Running(completed = 42, total = 100), SemanticWorkState.Idle)
 
 @Preview(name = "待索引", showBackground = true)
 @Composable
-private fun ModelReadyPreview() = PreviewScreen(EmbeddingBackend.CPU, SemanticWorkState.Ready, SemanticWorkState.Idle)
+private fun ModelReadyPreview() = PreviewScreen(SemanticWorkState.Ready, SemanticWorkState.Idle)
 
-@Preview(name = "已就绪 NPU", showBackground = true)
+@Preview(name = "已就绪", showBackground = true)
 @Composable
-private fun ReadyNpuPreview() = PreviewScreen(EmbeddingBackend.NPU, SemanticWorkState.Ready, SemanticWorkState.Ready)
+private fun ReadyPreview() = PreviewScreen(SemanticWorkState.Ready, SemanticWorkState.Ready)

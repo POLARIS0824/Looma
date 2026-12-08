@@ -9,22 +9,11 @@ import com.google.ai.edge.litertlm.InputData
 import java.io.Closeable
 import java.io.File
 
-enum class EmbeddingBackend {
-    CPU,
-    GPU,
-    NPU,
-}
-
 class EmbeddingGemma(
     context: Context,
     modelFile: File,
-    backend: EmbeddingBackend = EmbeddingBackend.CPU,
 ) : Closeable {
-    private val engineBackend = when (backend) {
-        EmbeddingBackend.CPU -> Backend.CPU()
-        EmbeddingBackend.GPU -> Backend.GPU()
-        EmbeddingBackend.NPU -> Backend.NPU(nativeLibraryDir = context.applicationInfo.nativeLibraryDir)
-    }
+    private val engineBackend = Backend.CPU()
     val backend = "LiteRT-LM ${engineBackend.name}"
     private val engine = EmbeddingEngine(
         EmbeddingEngineConfig(

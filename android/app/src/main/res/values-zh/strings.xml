@@ -170,11 +170,6 @@
     <string name="settings_semantic_update_index">更新索引</string>
     <string name="settings_semantic_retry">重试</string>
     <string name="settings_semantic_action_failed">未能更新此任务，请重试。</string>
-    <string name="settings_semantic_backend_label">计算后端</string>
-    <string name="settings_semantic_backend_cpu">CPU</string>
-    <string name="settings_semantic_backend_npu">NPU</string>
-    <string name="settings_semantic_backend_cpu_hint">所有设备可用</string>
-    <string name="settings_semantic_backend_npu_hint">支持的芯片上更快</string>
     <string name="settings_semantic_delete_model">删除模型</string>
     <string name="settings_semantic_delete_confirm_title">删除 Embedding 模型？</string>
     <string name="settings_semantic_delete_confirm_message">将从设备中移除已下载的 EmbeddingGemma 2 模型（%1$s），之后可随时重新下载。</string>

@@ -1,15 +1,12 @@
 package com.example.looma.feature.search.data.semantic
 
 import android.content.Context
-import android.util.Log
 import com.example.looma.core.index.IndexChange
 import com.example.looma.core.index.NoteEntry
 import com.example.looma.core.index.NoteIndex
-import com.example.looma.core.localmodel.EmbeddingBackend
 import com.example.looma.core.localmodel.EmbeddingGemma
 import com.example.looma.core.localmodel.LocalModelSession
 import com.example.looma.core.localmodel.ModelFileDownloader
-import com.example.looma.core.localmodel.ModelFileSpec
 import com.example.looma.core.model.NoteId
 import com.example.looma.core.model.NoteRevision
 import com.example.looma.core.model.Vault
@@ -20,7 +17,6 @@ import com.example.looma.core.note.StableRead
 import com.example.looma.core.note.fingerprint
 import com.example.looma.core.note.isInside
 import com.example.looma.core.vault.VaultRepository
-import com.example.looma.feature.search.data.SearchPreferences
 import com.example.looma.feature.search.domain.SemanticChunk
 import com.example.looma.feature.search.domain.SemanticResult
 import com.example.looma.feature.search.domain.cappedForModel
@@ -28,16 +24,13 @@ import com.example.looma.feature.search.domain.semanticChunks
 import java.io.File
 import java.security.MessageDigest
 import kotlin.coroutines.coroutineContext
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -48,33 +41,24 @@ class SemanticSearchRepository(
     private val vaults: VaultRepository,
     private val noteIndex: NoteIndex,
     private val files: NoteFiles,
-    private val preferences: SearchPreferences,
     private val session: LocalModelSession,
     scope: CoroutineScope,
 ) : SemanticSearchPort {
     private val directory = context.noBackupFilesDir.resolve("semantic-search")
     private val modelFiles = ModelFileDownloader(directory)
 
-    val embeddingBackend: Flow<EmbeddingBackend> = preferences.embeddingBackend
-        .map { EmbeddingModelCatalog.effectiveBackend(it) }
-        .distinctUntilChanged()
-
     private val store = PassageVectorStore(
         context,
         directory.resolve("passages-" + EmbeddingModelCatalog.VECTOR_SPACE_ID + ".db"),
     )
-    private val work = SemanticSearchWork(context, vaults, modelFiles, store, embeddingBackend)
+    private val work = SemanticSearchWork(context, vaults, modelFiles, store)
     private val indexMutex = Mutex()
     private var model: EmbeddingGemma? = null
 
     override val supported: Boolean get() = work.supported
-    val npuSupported: Boolean get() = EmbeddingModelCatalog.supportsNpu()
     override val modelState: Flow<SemanticWorkState> by lazy { work.modelState }
     override val indexState: Flow<SemanticWorkState> = work.indexState
     override val hasIndex: Flow<Boolean> = work.hasIndex
-    val modelSizeBytes: Flow<Long> = embeddingBackend
-        .map { EmbeddingModelCatalog.resolve(it).bytes }
-        .distinctUntilChanged()
 
     init {
         scope.launch {
@@ -84,37 +68,26 @@ class SemanticSearchRepository(
         }
     }
 
-    suspend fun setEmbeddingBackend(backend: EmbeddingBackend) {
-        val target = EmbeddingModelCatalog.effectiveBackend(backend)
-        if (currentBackend() != target) {
-            work.cancelDownload()
-            releaseModel()
-            preferences.setEmbeddingBackend(target)
-            work.notifyModelChanged()
-        }
-    }
-
-    suspend fun enqueueModelDownload() = work.enqueueDownload(currentBackend())
+    suspend fun enqueueModelDownload() = work.enqueueDownload()
 
     suspend fun cancelModelDownload() = work.cancelDownload()
 
     suspend fun deleteModel() {
-        val spec = currentModelSpec()
         work.cancelDownload()
         work.cancelIndex()
         releaseModel()
         withContext(Dispatchers.IO) {
-            modelFiles.delete(spec)
+            modelFiles.delete(EmbeddingModelCatalog.MODEL)
         }
         work.notifyModelChanged()
     }
 
-    suspend fun enqueueIndex() = work.enqueueIndex(currentBackend())
+    suspend fun enqueueIndex() = work.enqueueIndex()
 
     suspend fun cancelIndex() = work.cancelIndex()
 
     suspend fun downloadModel(onProgress: suspend (Int) -> Unit) = withContext(Dispatchers.IO) {
-        modelFiles.download(currentModelSpec(), onProgress)
+        modelFiles.download(EmbeddingModelCatalog.MODEL, onProgress)
     }
 
     override suspend fun releaseModel() = withContext(Dispatchers.IO) {
@@ -137,7 +110,7 @@ class SemanticSearchRepository(
             store.hasPending(change.vault.id)
         }
         if (!shouldEnqueue) return
-        if (!modelFiles.exists(currentModelSpec())) return
+        if (!modelFiles.exists(EmbeddingModelCatalog.MODEL)) return
         work.enqueueUpdates(change.vault)
     }
 
@@ -173,7 +146,7 @@ class SemanticSearchRepository(
     }
 
     private suspend fun rebuildIndex(vault: Vault, rootDir: File, onProgress: suspend (Int, Int) -> Unit) {
-        if (!modelFiles.exists(currentModelSpec())) throw SemanticModelMissingException()
+        if (!modelFiles.exists(EmbeddingModelCatalog.MODEL)) throw SemanticModelMissingException()
         val tree = files.scan(vault)
         val candidates = tree.notes.entries.map { (path, fingerprint) -> NoteId(vault.id, path) to fingerprint }
         val existingFingerprints = store.fingerprints(vault.id)
@@ -360,28 +333,9 @@ class SemanticSearchRepository(
         }
     }
 
-    private suspend fun currentBackend(): EmbeddingBackend =
-        EmbeddingModelCatalog.effectiveBackend(preferences.embeddingBackend.first())
-
-    private suspend fun currentModelSpec(): ModelFileSpec =
-        EmbeddingModelCatalog.resolve(currentBackend())
-
     private suspend fun openEmbeddingModel(): EmbeddingGemma {
-        if (currentBackend() == EmbeddingBackend.NPU) {
-            val npuFile = modelFiles.open(EmbeddingModelCatalog.resolve(EmbeddingBackend.NPU))
-            if (npuFile != null) {
-                try {
-                    return EmbeddingGemma(context, npuFile, EmbeddingBackend.NPU)
-                } catch (error: Throwable) {
-                    if (error is CancellationException || error is VirtualMachineError) throw error
-                    Log.w("SemanticSearch", "NPU embedding initialization failed", error)
-                    val cpuFile = modelFiles.open(EmbeddingModelCatalog.CPU_MODEL) ?: throw error
-                    return EmbeddingGemma(context, cpuFile, EmbeddingBackend.CPU)
-                }
-            }
-        }
-        val cpuFile = modelFiles.open(EmbeddingModelCatalog.CPU_MODEL) ?: throw SemanticModelMissingException()
-        return EmbeddingGemma(context, cpuFile, EmbeddingBackend.CPU)
+        val modelFile = modelFiles.open(EmbeddingModelCatalog.MODEL) ?: throw SemanticModelMissingException()
+        return EmbeddingGemma(context, modelFile)
     }
 
     private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it.toInt() and 0xff) }

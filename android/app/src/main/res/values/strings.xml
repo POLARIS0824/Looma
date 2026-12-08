@@ -173,11 +173,6 @@
     <string name="settings_semantic_update_index">Update index</string>
     <string name="settings_semantic_retry">Retry</string>
     <string name="settings_semantic_action_failed">Couldn’t update this task. Try again.</string>
-    <string name="settings_semantic_backend_label">Compute backend</string>
-    <string name="settings_semantic_backend_cpu">CPU</string>
-    <string name="settings_semantic_backend_npu">NPU</string>
-    <string name="settings_semantic_backend_cpu_hint">Works on all devices</string>
-    <string name="settings_semantic_backend_npu_hint">Faster on supported chips</string>
     <string name="settings_semantic_delete_model">Delete model</string>
     <string name="settings_semantic_delete_confirm_title">Delete embedding model?</string>
     <string name="settings_semantic_delete_confirm_message">This removes the downloaded EmbeddingGemma 2 model (%1$s) from your device. You can download it again anytime.</string>

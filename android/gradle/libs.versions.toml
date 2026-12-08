@@ -22,7 +22,6 @@ material3 = "1.5.0"
 serialization = "1.10.0"
 markdownRenderer = "0.46.0"
 liteRtLm = "0.19.1"
-liteRtNpu = "2.4.0"
 ratex = "0.1.14"
 coil = "3.6.3"
 ktor = "3.6.0"
@@ -73,9 +72,6 @@ androidx-work-runtime = { group = "androidx.work", name = "work-runtime", versio
 markdown-renderer-m3 = { group = "com.mikepenz", name = "multiplatform-markdown-renderer-m3", version.ref = "markdownRenderer" }
 markdown-renderer-core = { group = "com.mikepenz", name = "multiplatform-markdown-renderer", version.ref = "markdownRenderer" }
 litertlm-android = { group = "com.google.ai.edge.litertlm", name = "litertlm-android", version.ref = "liteRtLm" }
-litert-npu-runtime-qualcomm = { group = "com.google.ai.edge.litert", name = "litert-npu-runtime-qualcomm", version.ref = "liteRtNpu" }
-litert-npu-runtime-mediatek = { group = "com.google.ai.edge.litert", name = "litert-npu-runtime-mediatek", version.ref = "liteRtNpu" }
-litert-npu-runtime-google-tensor = { group = "com.google.ai.edge.litert", name = "litert-npu-runtime-google-tensor", version.ref = "liteRtNpu" }
 kotlinx-coroutines-core = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-core", version.ref = "coroutines" }
 ratex-compose = { group = "io.github.darriousliu", name = "ratex", version.ref = "ratex" }
 coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }

@@ -5,8 +5,6 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.example.looma.core.localmodel.EmbeddingBackend
-import com.example.looma.feature.search.data.semantic.EmbeddingModelCatalog
 import com.example.looma.feature.search.data.semantic.SemanticSearchRepository
 import com.example.looma.feature.search.data.semantic.SemanticWorkState
 import kotlinx.coroutines.CancellationException
@@ -19,20 +17,9 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 class SemanticSearchSettingsViewModel(
-    private val repository: SemanticSearchRepository,
+    repository: SemanticSearchRepository,
 ) : ViewModel() {
     val supported: Boolean = repository.supported
-    val npuSupported: Boolean = repository.npuSupported
-    val backend = repository.embeddingBackend.stateIn(
-        viewModelScope,
-        SharingStarted.WhileSubscribed(5_000),
-        EmbeddingBackend.CPU,
-    )
-    val modelSizeBytes = repository.modelSizeBytes.stateIn(
-        viewModelScope,
-        SharingStarted.WhileSubscribed(5_000),
-        EmbeddingModelCatalog.CPU_MODEL.bytes,
-    )
     val model = SemanticSettingsOperation(
         viewModelScope,
         repository.modelState,
@@ -46,12 +33,6 @@ class SemanticSearchSettingsViewModel(
         enqueue = repository::enqueueIndex,
         cancel = repository::cancelIndex,
     )
-
-    fun setBackend(backend: EmbeddingBackend) {
-        viewModelScope.launch {
-            repository.setEmbeddingBackend(backend)
-        }
-    }
 
     companion object {
         fun factory(repository: SemanticSearchRepository): ViewModelProvider.Factory = viewModelFactory {
