@@ -130,4 +130,9 @@
     <string name="weave_hide">Hide</string>
     <string name="weave_expand_preview">Expand preview</string>
     <string name="weave_collapse_preview">Collapse preview</string>
+    <string name="weave_reason_section">Related section: %1$s</string>
+    <string name="weave_reason_content">Related content</string>
+    <string name="weave_reason_mentioned">Mentioned in this note</string>
+    <string name="weave_open">Open</string>
+    <string name="weave_link_action">Insert link</string>
 </resources>

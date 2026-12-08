@@ -130,4 +130,9 @@
     <string name="weave_hide">隐藏</string>
     <string name="weave_expand_preview">展开预览</string>
     <string name="weave_collapse_preview">折叠预览</string>
+    <string name="weave_reason_section">相关小节：%1$s</string>
+    <string name="weave_reason_content">内容相关</string>
+    <string name="weave_reason_mentioned">正文中提到过</string>
+    <string name="weave_open">打开</string>
+    <string name="weave_link_action">插入链接</string>
 </resources>
