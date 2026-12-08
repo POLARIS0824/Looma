@@ -24,7 +24,6 @@ import kotlin.time.Duration.Companion.milliseconds
 class MainActivity : AppCompatActivity() {
     private val app get() = application as LoomaApp
 
-    @OptIn(ExperimentalComposeUiApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         val launchGate = LaunchGate()
         installSplashScreen().setKeepOnScreenCondition {

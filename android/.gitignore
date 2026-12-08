@@ -18,3 +18,9 @@ __pycache__/
 !.audit/justmd-editor-comparison.tsv
 !.audit/justmd-editor-comparison.todo.md
 google-services.json
+
+MIGRATE.md
+PROGRESS.md
+MARKDOWN.md
+LEARNING.md
+/docs/
