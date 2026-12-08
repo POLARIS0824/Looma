@@ -34,6 +34,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.looma.R
@@ -50,13 +51,14 @@ import com.example.looma.core.ui.components.SettingsRow
 import com.example.looma.core.ui.components.SettingsSwitchRow
 import com.example.looma.core.ui.s3.S3ConnectionTestState
 import com.example.looma.core.ui.s3.S3TestFeedback
-import com.example.looma.core.ui.theme.LoomaTokens
+import com.example.looma.core.ui.theme.LoomaTheme
 import com.example.looma.feature.imagebed.domain.ImageBedSettings
 import com.example.looma.feature.imagebed.domain.ImageLinkFormat
 import com.example.looma.feature.imagebed.domain.ImageLinkFormatter
 import com.example.looma.feature.imagebed.domain.ImageNaming
 import com.example.looma.feature.imagebed.domain.ImageUploadTarget
 import com.example.looma.feature.imagebed.domain.S3ConnectionConfig
+import com.example.looma.feature.imagebed.domain.S3ImageBedConfig
 import com.example.looma.feature.imagebed.domain.S3UploadOptions
 
 @Composable
@@ -362,7 +364,7 @@ private fun UploadDestinationSection(
                     shapes = ListItemDefaults.segmentedShapes(index, UploadTargetOptions.size),
                     enabled = enabled,
                     colors = ListItemDefaults.segmentedColors(
-                        containerColor = LoomaTokens.colors.card,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
                     ),
                     modifier = Modifier.fillMaxWidth().semantics { role = Role.RadioButton },
                     leadingContent = {
@@ -404,7 +406,7 @@ private fun ImageBedStorageSection(
             onClick = onOpenConfig,
             shapes = ListItemDefaults.segmentedShapes(0, 1),
             colors = ListItemDefaults.segmentedColors(
-                containerColor = LoomaTokens.colors.card,
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
             ),
             modifier = Modifier.fillMaxWidth(),
             leadingContent = {
@@ -435,6 +437,9 @@ private fun UploadOptionsSection(
 ) {
     val showQuality = options.compressEnabled || options.convertToWebp
     val totalItems = if (showQuality) 8 else 7
+    val listColors = ListItemDefaults.segmentedColors(
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+    )
     var itemIndex = 0
 
     SettingsGroup(title = stringResource(R.string.settings_image_bed_options_section)) {
@@ -447,6 +452,7 @@ private fun UploadOptionsSection(
             title = stringResource(R.string.settings_image_naming_rule),
             description = options.namingTemplate,
             hint = stringResource(R.string.settings_image_naming_preview, namingPreview),
+            colors = listColors,
             onClick = onOpenNaming,
         )
 
@@ -464,6 +470,7 @@ private fun UploadOptionsSection(
             title = stringResource(R.string.settings_image_link_format),
             description = linkFormatLabel(options.linkFormat),
             hint = linkPreview,
+            colors = listColors,
             onClick = onOpenLinkFormat,
         )
 
@@ -474,6 +481,7 @@ private fun UploadOptionsSection(
             description = options.urlSuffix.ifBlank {
                 stringResource(R.string.settings_image_url_suffix_none)
             },
+            colors = listColors,
             onClick = onOpenUrlSuffix,
         )
 
@@ -485,6 +493,7 @@ private fun UploadOptionsSection(
             checked = options.compressEnabled,
             enabled = true,
             onCheckedChange = onCompressEnabledChange,
+            colors = listColors,
         )
 
         if (showQuality) {
@@ -504,6 +513,7 @@ private fun UploadOptionsSection(
             checked = options.convertToWebp,
             enabled = true,
             onCheckedChange = onConvertToWebpChange,
+            colors = listColors,
         )
 
         SettingsSwitchRow(
@@ -514,6 +524,7 @@ private fun UploadOptionsSection(
             checked = options.overwriteExisting,
             enabled = true,
             onCheckedChange = onOverwriteExistingChange,
+            colors = listColors,
         )
 
         SettingsSwitchRow(
@@ -524,6 +535,7 @@ private fun UploadOptionsSection(
             checked = options.encodeUrl,
             enabled = true,
             onCheckedChange = onEncodeUrlChange,
+            colors = listColors,
         )
     }
 }
@@ -540,7 +552,7 @@ private fun QualityPresetRow(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = ListItemDefaults.segmentedShapes(index, count).shape,
-        color = LoomaTokens.colors.card,
+        color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
@@ -564,5 +576,48 @@ private fun QualityPresetRow(
                 }
             }
         }
+    }
+}
+
+@Preview(showBackground = true, widthDp = 412, heightDp = 1760)
+@Composable
+private fun ImageBedSettingsScreenPreview() {
+    LoomaTheme(dynamicColor = false) {
+        ImageBedSettingsScreen(
+            uiState = ImageBedSettingsUiState(
+                settings = ImageBedSettings(
+                    target = ImageUploadTarget.ImageBed,
+                    s3 = S3ImageBedConfig(
+                        connection = S3ConnectionConfig(
+                            endpoint = "https://s3.example.com",
+                            region = "auto",
+                            bucket = "looma-images",
+                            accessKey = "preview-access-key",
+                            secretKey = "preview-secret-key",
+                            pathPrefix = "notes/",
+                            publicBaseUrl = "https://cdn.example.com",
+                        ),
+                        options = S3UploadOptions(
+                            compressEnabled = true,
+                            compressQuality = 85,
+                        ),
+                    ),
+                ),
+                isLoaded = true,
+            ),
+            testState = S3ConnectionTestState.Idle,
+            onSelectTarget = {},
+            onOpenConfig = {},
+            onTestConnection = {},
+            onOpenNaming = {},
+            onOpenLinkFormat = {},
+            onOpenUrlSuffix = {},
+            onCompressEnabledChange = {},
+            onCompressQualityChange = {},
+            onConvertToWebpChange = {},
+            onOverwriteExistingChange = {},
+            onEncodeUrlChange = {},
+            onNavigateUp = {},
+        )
     }
 }

@@ -42,6 +42,7 @@ fun SettingsSwitchRow(
     checked: Boolean,
     enabled: Boolean,
     onCheckedChange: (Boolean) -> Unit,
+    colors: ListItemColors = settingsListColors(),
 ) {
     SegmentedListItem(
         onClick = { onCheckedChange(!checked) },
@@ -57,7 +58,7 @@ fun SettingsSwitchRow(
         trailingContent = {
             Switch(checked = checked, onCheckedChange = null, enabled = enabled)
         },
-        colors = settingsListColors(),
+        colors = colors,
     ) {
         Text(title)
     }
@@ -71,6 +72,7 @@ fun SettingsRow(
     description: String? = null,
     hint: String? = null,
     trailing: (@Composable () -> Unit)? = null,
+    colors: ListItemColors = settingsListColors(),
     onClick: (() -> Unit)? = null,
 ) {
     val supporting: (@Composable () -> Unit)? = description?.let { text ->
@@ -89,7 +91,7 @@ fun SettingsRow(
             modifier = Modifier.fillMaxWidth(),
             supportingContent = supporting,
             trailingContent = trailing,
-            colors = settingsListColors(),
+            colors = colors,
         ) {
             Text(title)
         }
@@ -99,7 +101,7 @@ fun SettingsRow(
             modifier = Modifier.fillMaxWidth(),
             supportingContent = supporting,
             trailingContent = trailing,
-            colors = settingsListColors(),
+            colors = colors,
         ) {
             Text(title)
         }

@@ -38,11 +38,14 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.looma.R
+import com.example.looma.core.model.Vault
+import com.example.looma.core.model.VaultId
 import com.example.looma.core.ui.components.ErrorBanner
 import com.example.looma.core.ui.components.PageMaxWidth
 import com.example.looma.core.ui.components.SettingsGroup
@@ -50,6 +53,7 @@ import com.example.looma.core.ui.components.SettingsGroupGap
 import com.example.looma.core.ui.components.SettingsRow
 import com.example.looma.core.ui.components.SettingsSwitchRow
 import com.example.looma.core.ui.components.pageMargin
+import com.example.looma.core.ui.theme.LoomaTheme
 import com.example.looma.core.ui.theme.LoomaTokens
 import com.example.looma.core.ui.theme.ThemePreset
 import com.example.looma.core.vault.VaultProblem
@@ -399,3 +403,75 @@ private fun vaultProblemText(problem: VaultProblem): String = stringResource(
         -> R.string.settings_vault_unavailable
     },
 )
+
+@Preview(showBackground = true)
+@Composable
+private fun SettingsScreenPreview() {
+    LoomaTheme(dynamicColor = false) {
+        SettingsScreen(
+            vaultStatus = VaultStatus.Ready(
+                Vault(
+                    id = VaultId("preview"),
+                    rootPath = "/storage/emulated/0/Documents/My Markdown Vault",
+                ),
+            ),
+            hasStorageAccess = true,
+            storageSettingsError = false,
+            versionName = "0.2.0",
+            appearance = AppearanceSettings(
+                dynamicColor = false,
+                themePreset = ThemePreset.Default,
+                isLoaded = true,
+            ),
+            language = AppLanguage.System,
+            onChangeVaultClick = {},
+            onStorageAccessClick = {},
+            onDynamicColorChange = {},
+            onThemePresetSelect = {},
+            onLanguageSelect = {},
+            onSemanticSearchClick = {},
+            onImageBedClick = {},
+            onAboutClick = {},
+            onNavigateUp = {},
+            onSyncClick = {},
+            editorSection = {
+                SettingsGroup(
+                    title = stringResource(R.string.settings_section_notes),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    SettingsSwitchRow(
+                        index = 0,
+                        count = 3,
+                        title = stringResource(R.string.settings_show_inline_title),
+                        description = stringResource(R.string.settings_show_inline_title_desc),
+                        checked = true,
+                        enabled = true,
+                        onCheckedChange = {},
+                    )
+                    SettingsSwitchRow(
+                        index = 1,
+                        count = 3,
+                        title = stringResource(R.string.settings_keep_empty_notes),
+                        description = stringResource(R.string.settings_keep_empty_notes_desc),
+                        checked = false,
+                        enabled = true,
+                        onCheckedChange = {},
+                    )
+                    SettingsRow(
+                        index = 2,
+                        count = 3,
+                        title = stringResource(R.string.settings_toolbar_order),
+                        description = stringResource(R.string.settings_toolbar_order_desc),
+                        trailing = {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_chevron_right),
+                                contentDescription = null,
+                            )
+                        },
+                        onClick = {},
+                    )
+                }
+            },
+        )
+    }
+}

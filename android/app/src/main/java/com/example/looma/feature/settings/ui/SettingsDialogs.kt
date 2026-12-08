@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -25,8 +26,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.example.looma.R
+import com.example.looma.core.ui.theme.LoomaTheme
 import com.example.looma.core.ui.theme.ThemePreset
 import com.example.looma.core.ui.theme.presetScheme
 import com.example.looma.feature.settings.data.AppLanguage
@@ -158,4 +161,32 @@ internal fun languageName(language: AppLanguage): String = when (language) {
     AppLanguage.System -> stringResource(R.string.settings_language_system)
     AppLanguage.English -> "English"
     AppLanguage.Chinese -> "简体中文"
+}
+
+@Preview(showBackground = true, widthDp = 412, heightDp = 600)
+@Composable
+private fun SettingsRadioDialogPreview() {
+    LoomaTheme(dynamicColor = false) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            SettingsRadioDialog(
+                title = stringResource(R.string.settings_theme_dialog_title),
+                options = ThemePreset.entries,
+                selected = ThemePreset.Default,
+                onSelect = {},
+                onDismiss = {},
+            ) { preset, enabled ->
+                Text(
+                    text = themeName(preset),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = if (enabled) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+                ThemeSwatch(preset = preset, useWallpaper = false)
+            }
+        }
+    }
 }

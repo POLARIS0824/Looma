@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.example.looma.R
 import com.example.looma.core.ui.components.FeatureAction
@@ -27,6 +28,7 @@ import com.example.looma.core.ui.components.FeaturePage
 import com.example.looma.core.ui.components.FeatureStatus
 import com.example.looma.core.ui.components.FeatureStatusCard
 import com.example.looma.core.ui.components.SectionHeader
+import com.example.looma.core.ui.theme.LoomaTheme
 
 internal const val ProjectUrl = "https://github.com/POLARIS0824/HUST-Software-Engineering-Project"
 private const val IssuesUrl = "$ProjectUrl/issues"
@@ -137,5 +139,16 @@ private fun AboutLink(
         supportingContent = { Text(description) },
     ) {
         Text(title)
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun AboutScreenPreview() {
+    LoomaTheme(dynamicColor = false) {
+        AboutScreen(
+            versionName = "0.2.0",
+            onNavigateUp = {},
+        )
     }
 }
