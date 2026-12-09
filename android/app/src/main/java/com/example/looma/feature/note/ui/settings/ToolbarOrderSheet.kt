@@ -388,7 +388,7 @@ private fun ToolbarItem.iconRes(): Int = when (this) {
     ToolbarItem.Table -> R.drawable.ic_editor_table
     ToolbarItem.Divider -> R.drawable.ic_editor_divider
     ToolbarItem.InsertImage -> R.drawable.ic_editor_image
-    ToolbarItem.InsertFile -> R.drawable.folder_open_24px
+    ToolbarItem.InsertFile -> R.drawable.ic_editor_file
 }
 
 private fun ToolbarItem.labelRes(): Int = when (this) {
