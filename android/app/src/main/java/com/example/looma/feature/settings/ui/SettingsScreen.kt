@@ -404,7 +404,7 @@ private fun vaultProblemText(problem: VaultProblem): String = stringResource(
     },
 )
 
-@Preview(showBackground = true)
+@Preview(showBackground = true, widthDp = 412, heightDp = 1760)
 @Composable
 private fun SettingsScreenPreview() {
     LoomaTheme(dynamicColor = false) {
