@@ -28,13 +28,18 @@ android {
         applicationId = "io.github.polaris0824.looma"
         minSdk = 28
         targetSdk = 37
-        versionCode = 1
+        versionCode = 3
         versionName = "0.4.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     androidResources {
         localeFilters += listOf("en", "zh", "zh-rCN")
+    }
+
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
     }
 
     signingConfigs {
@@ -48,6 +53,7 @@ android {
                 storePassword = storePw
                 keyAlias = alias
                 keyPassword = keyPw
+                enableV3Signing = true
             }
         } else if (signingProp("LOOMA_REQUIRE_SIGNING").equals("true", ignoreCase = true)) {
             throw GradleException(
