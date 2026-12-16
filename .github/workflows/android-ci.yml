@@ -59,8 +59,8 @@ jobs:
       - name: Run unit tests
         run: ./gradlew :app:testDebugUnitTest --stacktrace
 
-      - name: Run lint
-        run: ./gradlew :app:lintDebug --stacktrace
+      - name: Run lint and custom checks
+        run: ./gradlew :app:lintDebug :app:verifyTypography :app:verifyFeatureBoundaries --stacktrace
 
       - name: Upload test and lint reports
         if: always()
