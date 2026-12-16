@@ -40,7 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
@@ -209,7 +209,7 @@ internal fun WeaveSuggestionCard(
         }
 
         val expanded by remember(isExpandedProvider) { derivedStateOf(isExpandedProvider) }
-        val arrowRotation by animateFloatAsState(
+        val arrowRotation = animateFloatAsState(
             targetValue = if (expanded) 180f else 0f,
             animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
             label = "weaveExpandRotation",
@@ -267,7 +267,7 @@ internal fun WeaveSuggestionCard(
                             contentDescription = stringResource(
                                 if (expanded) R.string.weave_collapse_preview else R.string.weave_expand_preview,
                             ),
-                            modifier = Modifier.rotate(arrowRotation),
+                            modifier = Modifier.graphicsLayer { rotationZ = arrowRotation.value },
                         )
                     }
                 }

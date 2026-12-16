@@ -90,7 +90,7 @@ internal fun MarkdownTable(
     val minimumWidth = with(density) {
         maxOf(spec.minColumnWidth, bodyStyle.fontSize.toDp() * 4).roundToPx()
     }
-    val preferredWidths = remember(rows, headerStyle, bodyStyle, textMeasurer, minimumWidth, horizontalPadding, spec.maxColumnWidth) {
+    val preferredWidths = remember(rows, headerStyle, bodyStyle, density, textMeasurer, minimumWidth, horizontalPadding, spec.maxColumnWidth) {
         with(density) {
             val maxWidth = maxOf(minimumWidth, spec.maxColumnWidth.roundToPx())
             val padding = horizontalPadding.roundToPx() * 2
