@@ -4,6 +4,25 @@ This file lists the notable changes in each release. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-09
+
+### Changed
+
+- Reorganized the Android codebase into a feature-first layout (`core/*` and `feature/*`) with automated module boundary checks.
+- Added Baseline Profiles and startup profiles, and resolved Compose recomposition, animation, and lazy-layout bottlenecks.
+- Raised the minimum supported Android version to Android 9.0 (API 28).
+- Simplified on-device semantic search embeddings to CPU-only LiteRT-LM inference and removed Firebase dependencies.
+- Switched release builds to a new release signing key. Reinstall cleanly if you upgrade from an earlier signed build.
+
+### Removed
+
+- Omitted the Ask agent and S3/R2 two-way vault sync features from this release. Their guides remain in `docs/guides/` as legacy references, and the S3 image host remains active.
+
+### Fixed
+
+- Waited for pending title commits and draft saves before opening a linked note or Weave target, preventing stale reads and conflict copies.
+- Removed `StateFlow.value` reads inside navigation composition and retained all LiteRT-LM JNI classes in R8 ProGuard rules.
+
 ## [0.3.0] - 2026-11-30
 
 ### Changed
@@ -59,7 +78,8 @@ This file lists the notable changes in each release. The format follows [Keep a 
 - Material 3 Expressive theme with dynamic color and preset palettes.
 - English and Simplified Chinese.
 
-[Unreleased]: https://github.com/POLARIS0824/HUST-Software-Engineering-Project/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/POLARIS0824/HUST-Software-Engineering-Project/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/POLARIS0824/HUST-Software-Engineering-Project/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/POLARIS0824/HUST-Software-Engineering-Project/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/POLARIS0824/HUST-Software-Engineering-Project/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/POLARIS0824/HUST-Software-Engineering-Project/releases/tag/v0.1.0

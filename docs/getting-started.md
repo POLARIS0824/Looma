@@ -1,10 +1,10 @@
 # Getting started with Looma
 
-In this tutorial, you connect a vault, write a linked note, and find it again by meaning. It takes about ten minutes. You need an Android 8.0 or later phone and about 200 MB of free space.
+In this tutorial, you connect a vault, write a linked note, and find it by meaning. The walkthrough takes about ten minutes. You need an Android 9.0 or later phone and about 200 MB of free space.
 
 ## Install Looma
 
-1. Download `app-debug.apk` from the [latest release](https://github.com/POLARIS0824/HUST-Software-Engineering-Project/releases), or [build it from source](../README.md#build-from-source).
+1. Download the APK from the [latest release](https://github.com/POLARIS0824/HUST-Software-Engineering-Project/releases), or [build it from source](../README.md#build-from-source).
 2. Open the APK on your phone and allow the install.
 
 Looma opens on the **Choose a Looma vault** screen.
@@ -18,9 +18,9 @@ A vault is a folder of Markdown files. You can start with an empty folder, an Ob
 1. Tap **Choose folder**.
 2. On the system screen, turn on **Allow access to manage all files**, then go back.
 3. Open `Documents`, select your folder, and tap **Use this folder**. Then tap **Allow**.
-4. Check that the card shows **Pending**, then tap **Connect**.
+4. Confirm that the card shows **Pending**, then tap **Connect**.
 
-Home opens and shows the notes and folders in your vault. Looma reads files in place. It does not copy or import them.
+Home opens and lists the notes and folders in your vault. Looma reads files in place. It does not copy or import them.
 
 <img src="assets/screenshots/home.png" width="240" alt="Home with recent notes, folders, and note cards">
 
@@ -39,7 +39,7 @@ Home opens and shows the notes and folders in your vault. Looma reads files in p
 
 4. Tap the eye icon to switch to Read mode.
 
-The `[[Cold brew]]` text becomes a link, and the task becomes a checkbox. Looma saves the file 2 seconds after you stop typing. You can find the file at `Coffee ideas.md` in your vault folder.
+The `[[Cold brew]]` text becomes a link, and the task becomes a checkbox. Looma saves the file 2 seconds after you stop typing. You can find `Coffee ideas.md` inside your vault folder.
 
 ## Follow a link and see the backlink
 
@@ -53,11 +53,11 @@ The **Backlinks** panel lists `Coffee ideas`. If you rename `Cold brew` later, L
 1. Go back to Home and tap the search bar.
 2. Type `coffee`.
 
-Every note that contains "coffee" appears, and the match is highlighted.
+Every note that contains "coffee" appears with the match highlighted.
 
 ## Search by meaning
 
-Semantic search finds notes that share an idea but not the words. It needs a 165 MB model that runs on your phone.
+Semantic search finds notes that share an idea even when the words differ. It uses the EmbeddingGemma 2 model (about 165 MB), which runs on your phone's CPU.
 
 1. Open **Settings** > **Semantic search**.
 2. Tap **Download model**, then tap **Build index**.
@@ -75,6 +75,6 @@ Keyword search finds nothing for that query. Semantic search puts **Cold brew** 
 
 ## Next steps
 
-- [Ask questions about your notes](guides/ask.md).
 - [Share the vault with Obsidian](guides/obsidian.md).
-- [Sync the vault with R2 or S3](guides/sync.md).
+- [Configure the S3 image bed](guides/sync.md#upload-images-to-s3) to host inserted images in an S3-compatible bucket.
+- Read the [FAQ](faq.md) for permissions, privacy, and file limits.

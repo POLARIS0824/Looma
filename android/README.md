@@ -1,25 +1,27 @@
 # Looma Android
 
-Looma 是本地优先（Local-first）的 Android Markdown 笔记应用。应用直接读写本地文件系统中的 Markdown 文件，与 Obsidian 知识库格式兼容。
+Looma 是本地优先的 Android Markdown 笔记应用。应用直接读写本地文件系统中的 `.md` 文件，与 Obsidian 笔记库格式兼容。
 
 ## 核心特性
 
-- **本地存储优先**：正文以 UTF-8 编码存储为 `.md` 文件，不入数据库。
-- **索引缓存**：Room 3 仅缓存文件元数据、标签与双向链接关系。磁盘文件变更时，通过文件修改时间和大小自动增量重建。
-- **文件与目录管理**：支持多级文件夹、路径导航、新建、重命名、移动和批量操作。
-- **双向链接与反向引用**：支持 `[[笔记名称]]` 与 `[[笔记名称|别名]]` 语法。重命名笔记时自动更新引用链接。详情页包含反向链接面板。
-- **标签与全文检索**：从正文提取 `#标签`。检索支持按标题、正文和标签匹配，包含关键词高亮与上下文摘要。
-- **双模式编辑**：提供源码编辑与富文本阅读视图。编辑模式配备格式化工具栏与自动防抖落盘。
-- **回收站**：删除的笔记移入 `.trash/` 目录，支持单篇还原、彻底删除与清空。
-- **Material 3 UI**：遵循 Material 3 Expressive 设计规范。支持动态取色（Dynamic Color）、多套色彩预设以及应用内语言切换（中文、英文）。
+- **本地存储优先。** 正文以 UTF-8 编码保存为 `.md` 文件，不存入数据库。
+- **索引缓存。** Room（`looma_index.db`）仅缓存文件元数据、标签和双向链接关系。磁盘文件变更时，按文件大小和修改时间增量重建。
+- **文件与目录管理。** 支持多级文件夹、路径导航、新建、重命名、移动和批量操作。
+- **双向链接与反向引用。** 支持 `[[笔记名称]]`、`[[笔记名称|别名]]` 与 `![[图片.png|300]]` 语法。重命名笔记时自动更新引用链接。阅读视图底部提供反向链接面板。
+- **关键词与端侧语义检索。** 关键词检索匹配标题、正文和标签，并高亮上下文。语义检索通过 LiteRT-LM 在手机 CPU 上运行 EmbeddingGemma 2，同时驱动 **Weave connections** 相关笔记推荐。
+- **双模式编辑与公式渲染。** 源码编辑基于 `sora-editor`，配备可自定义格式工具栏与防抖自动保存。阅读模式使用 `multiplatform-markdown-renderer` 和 RaTeX 渲染 Markdown 与 LaTeX 公式。
+- **图片与 S3 图床。** 插入的图片默认保存为本地附件。也可以配置 S3 兼容图床，密钥由 Android Keystore 以 AES-256-GCM 加密。
+- **回收站。** 删除的笔记移入笔记库内的 `.looma/trash/`，支持单篇还原、彻底删除和清空。
+- **Material 3 Expressive 界面。** 支持动态取色、多套预设配色、预测性返回、共享元素过渡，以及应用内切换英文与简体中文。
 
-## 架构与技术栈
+## 技术栈
 
-- **平台与语言**：Android Native，Kotlin 2.4，minSdk 26，targetSdk 37，compileSdk 37。
-- **界面**：Jetpack Compose，Material 3，Navigation 3。
-- **架构模式**：MVVM 搭配 Repository，通过 ViewModel 与 StateFlow 维护单向数据流（UDF）。
-- **文件访问**：使用 `MANAGE_EXTERNAL_STORAGE` 权限通过 `java.io.File` 读写任意本地知识库目录。
-- **本地持久化**：Preferences DataStore 存储知识库路径与应用设置，Room 3 维护元数据索引。
+- **平台与语言。** Android Native，Kotlin 2.4，minSdk 28，targetSdk 37，compileSdk 37。
+- **界面与导航。** Jetpack Compose，Material 3 Expressive，Navigation 3，`androidx.navigationevent`。
+- **架构与注入。** MVVM 搭配单向数据流（ViewModel 与 StateFlow），在 `LoomaApp` 中手动依赖注入。
+- **文件访问。** 使用 `MANAGE_EXTERNAL_STORAGE` 权限，通过 `java.io.File` 直接读写本地笔记库目录。
+- **数据存储。** Preferences DataStore 保存笔记库配置与应用设置，Room（`looma_index.db` 与 `looma_search.db`）保存索引、搜索历史和 Weave 反馈，独立 SQLite 存储语义检索分段向量。
+- **端侧 AI 与网络。** `litertlm-android` 在 CPU 上运行 EmbeddingGemma 2；WorkManager 调度模型下载和语义索引；Ktor 配合 AWS SigV4 签名实现 S3 图床上传。
 
 ## 目录结构
 
@@ -27,54 +29,54 @@ Looma 是本地优先（Local-first）的 Android Markdown 笔记应用。应用
 android/
 ├── app/src/main/
 │   ├── java/com/example/looma/
-│   │   ├── data/          # 知识库、笔记存储、Room 索引与设置仓库
-│   │   ├── domain/        # Markdown 解析、WikiLinks 双链图与数据模型
-│   │   ├── feature/       # Home、Note、Trash、Settings 与 Vault 页面
-│   │   ├── navigation/    # Navigation 3 路由定义与抽屉导航
-│   │   └── ui/            # Compose 主题、图标与 Markdown 渲染组件
-│   └── res/               # 矢量图标、多语言字符串与主题配置
-└── gradle/                # Gradle 包装器与依赖版本目录（libs.versions.toml）
+│   │   ├── core/          # 共享层：model、markdown、note、index、vault、localmodel、s3、security、http、ui
+│   │   ├── feature/       # 功能模块：home（含 trash）、note、search（含 weave）、imagebed、settings、vault
+│   │   ├── navigation/    # Navigation 3 路由定义与导航栏
+│   │   ├── LoomaApp.kt    # 手动依赖注入容器与 Coil ImageLoader 配置
+│   │   └── MainActivity.kt
+│   └── res/               # 矢量图标、中英文字符串与主题配置
+├── baselineprofile/       # 启动与渲染基线配置文件模块
+├── gradle/                # Gradle Wrapper、JDK 配置与依赖版本目录（libs.versions.toml）
+└── tools/                 # 图标抓取与主题配色生成脚本
 ```
 
 ## 构建与运行
 
 ### 环境要求
 
-- JDK 25（`gradle/gradle-daemon-jvm.properties` 的 `toolchainVersion` 就是 25，CI 也装 25）
-- Android SDK（Platform 37，Build Tools 35 或更新版本）
+- JDK 25（`gradle/gradle-daemon-jvm.properties` 中的 `toolchainVersion` 为 25，CI 同样使用 JDK 25）
+- Android SDK Platform 37
 
 ### 常用命令
 
-所有 Gradle 命令均在 `android` 目录下执行。
+所有 Gradle 命令均在 `android/` 目录下执行。Windows PowerShell 中将 `./gradlew` 替换为 `.\gradlew.bat`。
 
-若要运行全部单元测试，执行：
-
-```bash
-./gradlew test
-```
-
-若要在 Windows PowerShell 中运行单元测试，执行：
-
-```powershell
-.\gradlew.bat test
-```
-
-若要编译 Debug 版本的 APK 安装包，执行：
+构建 Debug APK，产物位于 `app/build/outputs/apk/debug/app-debug.apk`。
 
 ```bash
 ./gradlew assembleDebug
 ```
 
-编译生成的 APK 位于 `app/build/outputs/apk/debug/app-debug.apk`。
-
-若要将应用安装到已连接的设备或模拟器，执行：
+安装到已连接的设备或模拟器。
 
 ```bash
 ./gradlew installDebug
 ```
 
-若要执行代码检查与校验，执行：
+运行全部 JVM 单元测试。
+
+```bash
+./gradlew :app:testDebugUnitTest
+```
+
+运行 Lint、字体令牌检查（`verifyTypography`）和模块边界检查（`verifyFeatureBoundaries`）。
 
 ```bash
 ./gradlew check
+```
+
+在已连接的设备或模拟器上运行仪器测试。
+
+```bash
+./gradlew connectedDebugAndroidTest
 ```

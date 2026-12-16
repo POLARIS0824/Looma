@@ -3,29 +3,27 @@
 <p><b>Notes that stay yours</b></p>
 <ul>
 <li>Every note is a UTF-8 Markdown file. The app stores only an index that it rebuilds from the files.</li>
-<li>Obsidian syntax: wiki links, aliases, image embeds, tags, frontmatter, and LaTeX math.</li>
+<li>Obsidian syntax works, including wiki links, aliases, image embeds, tags, YAML frontmatter, and LaTeX math.</li>
 <li>Renaming a note rewrites every link to it. Backlinks list every note that links in.</li>
-<li>Atomic writes, conflict copies, and a trash folder inside the vault.</li>
+<li>Atomic writes, conflict copies, and a trash folder inside the vault protect your data.</li>
 </ul>
 
 <p><b>Search by words or by meaning</b></p>
 <ul>
-<li>Keyword search over titles, bodies, and tags, with highlighted context.</li>
-<li>Semantic search with EmbeddingGemma running on the device.</li>
-<li>Weave connections suggests related notes and inserts links.</li>
+<li>Keyword search matches titles, bodies, and tags with highlighted context.</li>
+<li>Semantic search runs EmbeddingGemma 2 offline on your device CPU through LiteRT-LM.</li>
+<li>Weave connections suggests related notes and previews a link before inserting it.</li>
 </ul>
 
-<p><b>Ask your notes</b></p>
+<p><b>Editing and media</b></p>
 <ul>
-<li>An agent answers from your vault with search, read, and create tools, and cites the notes it used.</li>
-<li>Answer offline with Gemma 4 through LiteRT-LM, or use your own OpenAI-compatible, Anthropic, or Gemini API key.</li>
-<li>Add your own skills as files in the vault.</li>
+<li>Source editing uses sora-editor with a customizable formatting toolbar and automatic saves.</li>
+<li>Inserted images save locally next to your notes, or upload to an optional S3 image bed with keys encrypted by the Android Keystore.</li>
 </ul>
 
-<p><b>Sync without an account</b></p>
+<p><b>Material 3 Expressive</b></p>
 <ul>
-<li>Two-way sync with Cloudflare R2 or any S3-compatible bucket.</li>
-<li>Optional S3 image host. Keys are encrypted with the Android Keystore.</li>
+<li>Dynamic color, preset palettes, predictive back, and in-app switching between English and Simplified Chinese.</li>
 </ul>
 
-<p>Looma needs all-files access so that other apps see the same files. It touches only the folder you connect. Nothing leaves the phone unless you turn on sync, a cloud model, or an API connection.</p>
+<p>Looma needs all-files access so other apps see the same files. It touches only the folder you connect. Nothing leaves your phone unless you download the semantic search model or turn on the optional S3 image bed.</p>

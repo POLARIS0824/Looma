@@ -4,19 +4,20 @@
 
 # Looma
 
-**本地优先的 Android Markdown 笔记，自带能读懂你笔记库的端侧 AI。**
+**本地优先的 Android Markdown 笔记，内置端侧语义搜索。**
 
 笔记就是你选定文件夹里的 `.md` 文件。用 Obsidian 打开同一个文件夹，内容完全一致。
 
 [![Android CI](https://github.com/POLARIS0824/HUST-Software-Engineering-Project/actions/workflows/android-ci.yml/badge.svg)](https://github.com/POLARIS0824/HUST-Software-Engineering-Project/actions/workflows/android-ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/POLARIS0824/HUST-Software-Engineering-Project?label=release)](https://github.com/POLARIS0824/HUST-Software-Engineering-Project/releases/latest)
 [![License: GPL v3](https://img.shields.io/badge/license-GPLv3-blue.svg)](LICENSE)
-![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)
+![Android 9.0+](https://img.shields.io/badge/Android-9.0%2B-3DDC84?logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7F52FF?logo=kotlin&logoColor=white)
+![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203%20Expressive-4285F4?logo=jetpackcompose&logoColor=white)
 
 [English](README.md) · 简体中文
 
-<img src="docs/assets/demo.gif" width="300" alt="Looma 演示：浏览笔记库、打开笔记、切换阅读模式、语义搜索">
+<img src="docs/assets/demo.gif" width="300" alt="Looma 演示，展示浏览笔记库、阅读模式和语义搜索">
 
 [观看完整演示视频（4 分半）](docs/assets/demo.mp4)
 
@@ -29,19 +30,15 @@
 | 首页 | 阅读模式 | 语义搜索 | Weave 关联 |
 |:---:|:---:|:---:|:---:|
 | <img src="docs/assets/screenshots/home.png" width="200" alt="首页"> | <img src="docs/assets/screenshots/note-read.png" width="200" alt="公式、代码块与反向链接"> | <img src="docs/assets/screenshots/semantic-search.png" width="200" alt="语义搜索结果"> | <img src="docs/assets/screenshots/weave.png" width="200" alt="Weave 推荐相关笔记"> |
-| **任务与表格** | **源码编辑** | **问笔记库** | **端侧模型** |
-| <img src="docs/assets/screenshots/note-tasks.png" width="200" alt="任务列表与表格"> | <img src="docs/assets/screenshots/note-edit.png" width="200" alt="编辑模式与格式工具栏"> | <img src="docs/assets/screenshots/ask.png" width="200" alt="Ask 根据笔记回答问题"> | <img src="docs/assets/screenshots/local-models.png" width="200" alt="下载 Gemma 4 模型"> |
-| **深色主题** | **深色阅读模式** | **Agent skill** | **模型设置** |
-| <img src="docs/assets/screenshots/dark-home.png" width="200" alt="深色首页"> | <img src="docs/assets/screenshots/dark-read.png" width="200" alt="深色阅读模式"> | <img src="docs/assets/screenshots/skills.png" width="200" alt="三个内置 skill"> | <img src="docs/assets/screenshots/models.png" width="200" alt="默认模型设为 Gemma 4 E2B"> |
-
-Ask 截图中的回答来自离线运行的 Gemma 4 E2B。它读取了 `Journal/Weekly review.md`，列出两项未完成任务。
+| **任务与表格** | **源码编辑** | **深色主题** | **深色阅读模式** |
+| <img src="docs/assets/screenshots/note-tasks.png" width="200" alt="任务列表与表格"> | <img src="docs/assets/screenshots/note-edit.png" width="200" alt="编辑模式与格式工具栏"> | <img src="docs/assets/screenshots/dark-home.png" width="200" alt="深色首页"> | <img src="docs/assets/screenshots/dark-read.png" width="200" alt="深色阅读模式"> |
 
 ## 功能
 
 **笔记始终属于你**
 
 - 每篇笔记都是 UTF-8 编码的 `.md` 文件。Room 只存索引，索引随时可以从文件重建。
-- 兼容 Obsidian 语法：`[[双链]]`、`[[笔记|别名]]`、`![[图片.png|300]]`、`#标签`、frontmatter，以及 `$` 和 `$$` 公式。
+- 兼容 Obsidian 语法，支持 `[[双链]]`、`[[笔记|别名]]`、`![[图片.png|300]]`、`#标签`、YAML frontmatter，以及 `$` 和 `$$` LaTeX 公式。
 - 重命名笔记时，所有指向它的链接一起更新。**Backlinks** 面板列出所有链入的笔记。
 - 原子写入。其他应用同时改了同一个文件时，Looma 另存一份冲突副本，两边内容都保留。
 - 删除的笔记移入笔记库内的 `.looma/trash/`，可以还原。
@@ -49,29 +46,23 @@ Ask 截图中的回答来自离线运行的 Gemma 4 E2B。它读取了 `Journal/
 **按关键词或按意思搜索**
 
 - 关键词搜索匹配标题、正文和标签，并高亮上下文。
-- 语义搜索在手机上用 EmbeddingGemma 生成向量。搜 "drink to make at home" 能找到冷萃咖啡的配方。
+- 语义搜索通过 LiteRT-LM 在手机 CPU 上运行 EmbeddingGemma 2 生成向量。搜 "drink to make at home" 能找到冷萃咖啡的配方。
 - **Weave connections** 推荐相关笔记，预览后插入 `[[链接]]`。
 
-**向笔记提问**
+**编辑与图片**
 
-- Agent 用 `search_vault`、`read_note`、`create_note` 等 7 个工具查笔记库，回答时注明引用的笔记路径。
-- 回答用的模型可以自己选。
-  - Gemma 4 E2B 或 E4B，通过 LiteRT-LM 离线运行，优先 GPU，失败时回退 CPU。
-  - Firebase AI Logic 的 Gemini，自动在 Gemini Nano 和云端之间路由。
-  - 自带 API key，支持 OpenAI 兼容接口、Anthropic 和 Gemini。
-- 在笔记库里放 `.looma/skills/<名字>/SKILL.md` 就能添加自定义 skill。
-
-**无需账号的同步**
-
-- 与 Cloudflare R2 或任意 S3 兼容存储双向同步，文件布局与 Obsidian Remotely Save 一致。
-- 首次同步先预览，不删除任何文件。
-- 可选 S3 图床，插入的图片自动上传并以 URL 链接。
-- S3 密钥和 API key 由 Android Keystore 以 AES-256-GCM 加密。
+- 源码编辑基于 `sora-editor`，配备可自定义顺序的格式工具栏和自动防抖保存。
+- 插入的图片默认保存在笔记库本地。也可以配置 S3 图床，把插入的图片上传到 S3 兼容存储桶并以 URL 链接。
+- S3 密钥由 Android Keystore 以 AES-256-GCM 加密。
 
 **Material 3 Expressive 界面**
 
 - 动态取色、预设配色、形状变形、预测性返回和共享元素过渡。
 - 支持英文和简体中文，可在应用内切换。
+
+## 历史功能说明
+
+**Ask** 笔记库问答 Agent 与 S3/R2 双向云同步曾发布于早期版本（v0.2.0 至 v0.3.0）。当前精简版不包含这两项功能。相关文档仍保留供查阅，见 [Set up Ask（历史文档）](docs/guides/ask.md) 与 [Sync with R2 or S3（历史文档）](docs/guides/sync.md)。其中 S3 文档里的 **S3 图床**功能在当前版本中仍然可用。
 
 ## 开始使用
 
@@ -102,10 +93,10 @@ APK 位于 `android/app/build/outputs/apk/debug/app-debug.apk`。Windows 上用 
 |---|---|
 | [Getting started](docs/getting-started.md) | 连接笔记库、写第一篇笔记、第一次搜索 |
 | [Use Looma with Obsidian](docs/guides/obsidian.md) | 电脑和手机共用一个笔记库 |
-| [Sync with R2 or S3](docs/guides/sync.md) | 配置双向同步和图床 |
-| [Set up Ask](docs/guides/ask.md) | 选择模型、编写自定义 skill |
-| [Architecture](docs/architecture.md) | 了解模块划分和数据流 |
+| [Architecture](docs/architecture.md) | 了解包结构和数据流 |
 | [FAQ](docs/faq.md) | 权限、隐私和限制 |
+| [Sync with R2 or S3（历史文档）](docs/guides/sync.md) | 配置当前可用的 S3 图床，以及 v0.2.0 至 v0.3.0 双向同步说明 |
+| [Set up Ask（历史文档）](docs/guides/ask.md) | v0.2.0 至 v0.3.0 笔记库问答 Agent 说明 |
 
 ## 参与贡献
 

@@ -1,0 +1,4 @@
+- Reorganized Android architecture and added Baseline Profiles for smoother scrolling and startup.
+- Raised minimum Android requirement to Android 9.0 (API 28) and streamlined on-device embeddings to CPU-only LiteRT-LM.
+- Omitted Ask and two-way vault sync in this release; S3 image upload remains supported.
+- Switched to a new release signing key.

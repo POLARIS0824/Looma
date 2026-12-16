@@ -1,80 +1,76 @@
 # Architecture
 
-This page explains how Looma is built and why. It is for contributors who want a map before they read the code. For build commands, see the [Android README](../android/README.md).
+This page explains how Looma is built and why. It is for contributors who want a map before they read the code. For build and test commands, see the [Android README](../android/README.md).
 
-## The one rule: files are the truth
+## Files are the source of truth
 
-Looma stores note content only in Markdown files. Room, the vector store, and DataStore hold data that Looma can rebuild from those files, plus settings.
+Looma stores note content only in Markdown files. Room, the vector store, and DataStore hold derived indexes and settings that Looma can rebuild from those files.
 
-This rule keeps a vault portable. You can edit it in Obsidian, sync it with Git, or delete the app, and nothing is lost. The cost is that Looma must handle files that change outside the app. Much of the data layer exists to handle that case safely.
+This design keeps a vault portable. You can edit it in Obsidian, sync it with Syncthing or Git, or uninstall the app, and nothing is lost. The tradeoff is that Looma must handle files that change outside the app. Most of the storage layer exists to make external edits safe.
 
-## Modules
+## Gradle modules
 
-The Android project has five Gradle modules.
+The Android project has two Gradle modules in `android/settings.gradle.kts`.
 
 | Module | Contents |
 |---|---|
-| `:app` | UI, data layer, AI runtime, and sync. |
-| `:markdown-core` | Pure Kotlin Markdown parsing: frontmatter, headings, tasks, wiki links, and math. No Android dependency. |
-| `:embedding` | EmbeddingGemma loading and inference on the CPU or NPU. |
-| `:markdown-benchmark` | JMH benchmarks for the parser. |
-| `:embedding-benchmark` | Benchmarks and retrieval evaluation for embeddings. |
+| `:app` | Application code, UI, Markdown parser, storage layer, semantic search, and S3 image bed. |
+| `:baselineprofile` | Macrobenchmark profile generator that writes startup and rendering profiles into `app/src/release/generated/baselineProfiles/`. |
 
-`markdown-core` has no Android dependency so that the parser runs in fast JVM tests and in benchmarks.
+## Package layout and boundaries
 
-## Layers
+Source code under `android/app/src/main/java/com/example/looma/` splits into `core/`, `feature/`, and `navigation/`. The `verifyFeatureBoundaries` Gradle task enforces dependency rules on every `check` run.
 
 ```mermaid
 flowchart TD
-	UI["feature/* screens<br/>Compose + ViewModel"] --> Repo["Repositories<br/>NoteRepository, SemanticSearchRepository, SyncRepository"]
-	Repo --> Files["Vault folder<br/>*.md files and .looma/"]
-	Repo --> Index["Room: looma_index.db<br/>notes, tags, links, history, sync state"]
-	Repo --> Vectors["SQLite vector store<br/>passage embeddings"]
-	Ask["Ask agent loop"] --> Tools["Vault tools"]
-	Tools --> Repo
-	Ask --> Backends["Model backends<br/>LiteRT-LM, Firebase, API providers"]
+	Nav["navigation/<br/>LoomaRoute, LoomaNavGraph, LoomaNavigationRail"] --> Feature["feature/*<br/>home, note, search, imagebed, settings, vault"]
+	Feature --> Core["core/*<br/>note, index, vault, markdown, model, localmodel, s3, security, ui"]
+	Core --> Files["Vault folder<br/>*.md files and .looma/"]
+	Core --> IndexDb["Room: looma_index.db<br/>notes, tags, links"]
+	Feature --> SearchDb["Room: looma_search.db<br/>search history, weave feedback"]
+	Feature --> Vectors["SQLite: PassageVectorStore<br/>768-dim passage embeddings"]
 ```
 
-- **UI.** Each screen in `feature/` has a ViewModel that exposes one `StateFlow` of UI state. Events go up, and state comes down.
-- **Repositories.** `NoteRepository` is the only entry point for note, folder, and trash changes. Nothing else writes to the vault.
-- **Dependency injection.** `LoomaApp` creates every repository with `by lazy`. The project has no DI framework, because one container is easy to read and has no code generation.
+- **Boundary rules.** `core/*` cannot import `feature/*`. Features can import another feature only through its `api/` package (for example, `feature/imagebed/api/ImageInserter.kt` and `feature/note/api/NoteWeaveHost.kt`). `core/markdown/` cannot import `android.*` or `androidx.*`, so the parser runs in fast JVM tests. `core/note/` and `core/model/` cannot import `core/index/`.
+- **UI.** Each screen in `feature/` has a ViewModel that exposes a single `StateFlow` of UI state. Events go up, and state flows down.
+- **Navigation.** `LoomaRoute` defines `@Serializable` Navigation 3 routes: `VaultSetup`, `Home`, `Trash`, `Settings`, `About`, `ImageBedSettings`, `SemanticSearchSettings`, and `Note`. `LoomaNavigationRail` exposes three top-level destinations: **Notes**, **Trash**, and **Settings**.
+- **Dependency injection.** `LoomaApp` wires every core service and feature module with `by lazy`. The project uses manual DI instead of a code-generating framework so the dependency graph stays readable in one file.
 
 ## Safe writes
 
 Three mechanisms protect the vault from data loss.
 
-1. **One writer per vault.** `VaultWriteCoordinator` gives each vault path a `Mutex`. Writes run in `NonCancellable`, so leaving a screen does not stop a write halfway.
-2. **Optimistic concurrency.** `NoteRevision` is the SHA-256 of the file bytes that Looma read. Before a save, Looma checks that the file still has that hash. If another app changed the file, Looma writes a conflict copy and keeps both versions.
-3. **A rename journal.** A rename that updates links touches many files. `VaultRelocation` writes a plan to `.looma/operations/` before it starts. After a crash, `recoverPending()` finishes the plan. If a plan cannot finish, Home asks the user to retry or abandon it.
+1. **One writer per vault.** `VaultWriteCoordinator` assigns a `Mutex` to each canonical vault path. Writes run in `Dispatchers.IO + NonCancellable`, so leaving a screen does not stop a write halfway.
+2. **Optimistic concurrency.** `NoteRevision` is the SHA-256 hash of the file bytes that Looma read. Before saving, `NoteFileStore` verifies that the file on disk still matches that hash. If another app changed the file, Looma writes a conflict copy and keeps both versions.
+3. **A rename journal.** A rename or move that rewrites links touches many files. `VaultRelocation` writes a plan to `.looma/operations/` before it starts. After a crash, `recoverPending()` finishes the plan. If a plan cannot finish, Home lets the user retry or abandon it, moving abandoned plans to `.looma/abandoned-operations/`.
 
-## The index
+`NoteStore` in `core/note/` is the single write entry point for notes, folders, and trash.
 
-`VaultIndexer` scans the vault breadth-first and compares each file's size and modification time with the index. It re-parses only the changed files. The index stores titles, tags, links, and task positions, so Home and the backlinks panel do not read every file.
+## Index and search
 
-## Semantic search
+`VaultScanner` and `NoteIndex` scan the vault breadth-first and compare each file's size and modification time with `looma_index.db` (`IndexDatabase`). Only changed files are re-parsed. The index stores titles, tags, links, and task positions so Home and the **Backlinks** panel do not read every file from disk.
 
-Looma splits each note into passages and embeds each passage with EmbeddingGemma. The vectors live in a separate SQLite file, so a model change can drop and rebuild them without a Room migration. A WorkManager job updates the vectors after notes change.
+`SearchDatabase` (`looma_search.db`) stores per-vault search history and **Weave connections** feedback (pinned and dismissed suggestions).
 
-When **Semantic search** is on, Home ranks notes by vector similarity. **Weave connections** combines keyword and vector matches through `VaultEvidence` and labels each suggestion with the path that found it.
+## On-device semantic search
 
-## Ask
+Looma splits each note into passages and embeds them with `EmbeddingGemma` (`embeddinggemma-2-text-270m.litertlm`, 768 dimensions) through `litertlm-android` on the CPU (`Backend.CPU()`). The model is downloaded once from Hugging Face and verified with SHA-256.
 
-`DefaultAgentRuntimeExecutor` is the only agent loop. It streams events from a model backend: text, thinking, tool calls, and errors.
+Vectors live in `PassageVectorStore`, a separate SQLite database, so a model change can drop and rebuild vectors without a Room migration. WorkManager jobs (`SemanticSearchWorkers`) update vectors after notes change. `LocalModelSession` manages model lifetime and releases the engine when the app goes to the background or memory is tight (`LoomaApp.onTrimMemory`).
 
-- Read-only tools run in parallel in one step. `create_note` runs alone.
-- When the loop reaches its step limit, the model writes a final answer without tools.
-- At 75% of the context window, `SummarizationContextCompactor` summarizes older turns.
+When **Semantic search** is on, Home ranks notes by passage similarity. **Weave connections** combines keyword and vector signals to suggest related notes and previews a `[[link]]` before inserting it.
 
-Every backend implements one interface, `LlmRuntimeBackend.stream()`. The local LiteRT-LM backend, Firebase, and the three API protocols share the same loop and tools.
+## Images and S3 image bed
 
-### Memory on phones
-
-A phone cannot always hold the embedding model and a 2 GB language model at the same time. `LocalModelSession` gives each model its own lock. On a low-memory device, the two models take turns. A semantic search during generation fails with `LocalModelBusyException`. The agent sees the error and can use `keyword_search` instead. `LoomaApp.onTrimMemory` releases idle models.
-
-## Sync
-
-`SyncPlanner` compares the local files, the remote objects, and the state saved after the last sync. It decides each upload, download, delete, and conflict before it changes anything. The planner is a pure function, so unit tests cover the hard cases without a network. `S3RequestSigner` signs requests with AWS Signature Version 4 on top of Ktor.
+`DefaultImageInserter` in `feature/imagebed/` reads inserted images up to 12 MiB, names each file by the first 16 hex characters of its SHA-256 hash, and saves it as a local attachment by default. When **S3 image bed** is configured, `S3ImageBedUploader` compresses the image, signs the upload request with AWS Signature Version 4 (`core/s3/S3RequestSigner.kt`) over Ktor, and inserts a Markdown link to the public URL. `CredentialCipher` in `core/security/` encrypts S3 keys with AES-256-GCM backed by the Android Keystore.
 
 ## Design system
 
-The UI follows Material 3 Expressive with one main task per screen. [`android/DESIGN.md`](../android/DESIGN.md) lists the rules and the values that M3 does not define. The `verifyTypography` Gradle task fails the build when code outside the theme sets a font style directly.
+The UI follows Material 3 Expressive with one primary task per screen. [`android/DESIGN.md`](../android/DESIGN.md) documents the rules and custom tokens. Two Gradle tasks run as part of `./gradlew check`:
+
+- `verifyTypography` fails the build if Kotlin code outside `core/ui/theme/` and `core/ui/markdown/` hardcodes a font style.
+- `verifyFeatureBoundaries` fails the build if any file violates the `core/` and `feature/` import rules.
+
+## Legacy features
+
+Earlier releases (v0.2.0 to v0.3.0) included an **Ask** vault agent (with Gemma 4, Firebase AI Logic, and external LLM APIs) and two-way S3/R2 vault sync, alongside separate `:markdown-core` and `:embedding` Gradle modules. Those features and extra modules were removed in the current streamlined architecture, and the Markdown parser was folded into `core/markdown/`.

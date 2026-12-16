@@ -4,11 +4,12 @@ Looma and Obsidian read the same folder of Markdown files. This guide shows how 
 
 ## Pick a way to move files
 
-Looma edits files on the phone. Something else must copy those files to your computer. Use one of these options.
+Looma edits files on your phone. Use another tool to copy those files to your computer.
 
-- **R2 or S3 with Remotely Save.** Looma syncs with a bucket, and the Obsidian Remotely Save plugin syncs the same bucket. See [Sync with R2 or S3](sync.md).
-- **A file sync app.** Syncthing or a similar app keeps a phone folder and a computer folder the same.
-- **Git.** Termux or a Git client commits the folder on the phone.
+- **A file sync app.** Syncthing or a similar app keeps a phone folder and a computer folder in sync.
+- **Git.** Termux or a Git client commits and pulls the folder on the phone.
+
+If you are running an older release (v0.2.0 to v0.3.0) with built-in R2 or S3 two-way sync, see [Sync with R2 or S3 (Legacy)](sync.md).
 
 ## Connect the vault on the phone
 
@@ -16,13 +17,13 @@ Looma edits files on the phone. Something else must copy those files to your com
 2. In Looma, open **Settings** > **Change vault**, tap **Change**, and select the folder.
 3. Tap **Connect**.
 
-Looma indexes the folder. Your files do not change.
+Looma indexes the folder without modifying your files.
 
 ## What works the same
 
 | Feature | Syntax | In Looma |
 |---|---|---|
-| Wiki link | `[[Note]]`, `[[Note\|alias]]`, `[[Note#Heading]]` | Tap to open the note. Rename updates links. |
+| Wiki link | `[[Note]]`, `[[Note\|alias]]`, `[[Note#Heading]]` | Tap to open the note. Renaming updates links. |
 | Embedded image | `![[photo.png]]`, `![[photo.png\|300]]` | Rendered at the given width. |
 | Markdown link | `[text](Folder/Note.md)` | Tap to open. |
 | Tag | `#project`, `#project/android` | Shown on cards and searchable. |
@@ -33,22 +34,22 @@ Looma indexes the folder. Your files do not change.
 
 ## What Looma ignores
 
-- Folders whose names start with `.`, such as `.obsidian/` and `.trash/`. Looma never reads, indexes, or syncs them.
-- Obsidian plugins, Canvas files, and Dataview queries. Looma shows Dataview blocks as code.
+- Folders whose names start with `.`, such as `.obsidian/` and `.trash/`. Looma does not read or index them.
+- Obsidian plugins, Canvas files, and Dataview queries. Looma renders Dataview blocks as plain code blocks.
 
 ## Where Looma keeps its own data
 
-Looma stores its state in `.looma/` in the vault.
+Looma stores its internal state in `.looma/` inside the vault.
 
 | Path | Contents |
 |---|---|
 | `.looma/trash/` | Deleted notes. Restore them from **Trash**. |
-| `.looma/conflicts/` | Backups made before you overwrite a changed file. |
-| `.looma/operations/` | A log that finishes an interrupted rename or move. |
-| `.looma/skills/` | Your custom Ask skills. |
+| `.looma/conflicts/` | Backups saved before you overwrite a changed file. |
+| `.looma/operations/` | A journal that finishes an interrupted rename or move. |
+| `.looma/abandoned-operations/` | Journals from interrupted moves that you chose to abandon. |
 
-Add `.looma/` to the excluded folders in Obsidian if you do not want to see it there.
+Add `.looma/` to Obsidian's excluded files list if you do not want to see it in Obsidian.
 
 ## Avoid edit conflicts
 
-If a file changes on disk while you edit it in Looma, Looma does not overwrite it. It saves your text as `<name> (conflicted copy yyyy-MM-dd HHmmss).md` next to the original. Merge the two files, then delete the copy.
+If a file changes on disk while you edit it in Looma, Looma does not overwrite the external change. It saves your version as `<name> (conflicted copy yyyy-MM-dd HHmmss).md` next to the original. Merge the two files, then delete the copy.

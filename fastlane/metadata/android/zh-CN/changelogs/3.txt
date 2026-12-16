@@ -1,0 +1,4 @@
+- 重组 Android 端架构，新增 Baseline Profile 与 Compose 性能优化，提升启动与滑动流畅度。
+- 最低系统要求调整为 Android 9.0（API 28），端侧语义检索统一为 CPU LiteRT-LM 推理。
+- 本精简版本暂未包含 Ask 问答与双向云同步，保留 S3 图床上传。
+- 启用新的正式版签名密钥。

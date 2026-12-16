@@ -4,25 +4,30 @@ Start with the tutorial, then use the guides for specific tasks.
 
 ## Tutorial
 
-- [Getting started](getting-started.md): connect a vault, write a linked note, and search by meaning.
+- [Getting started](getting-started.md) walks you through connecting a vault, writing a linked note, and searching by meaning.
 
 ## Guides
 
-- [Use Looma with Obsidian](guides/obsidian.md): share one vault between a computer and a phone.
-- [Sync with R2 or S3](guides/sync.md): set up two-way sync and the S3 image host.
-- [Set up Ask](guides/ask.md): choose a model and write custom skills.
+- [Use Looma with Obsidian](guides/obsidian.md) explains how to share one vault between a computer and a phone.
 
 ## Background
 
-- [Architecture](architecture.md): modules, data flow, and the design decisions behind them.
-- [FAQ](faq.md): permissions, privacy, limits, and supported devices.
+- [Architecture](architecture.md) explains the package layout, data flow, and design decisions.
+- [FAQ](faq.md) answers questions about permissions, privacy, limits, and supported devices.
+
+## Legacy guides (v0.2.0 to v0.3.0)
+
+The **Ask** vault agent and two-way S3/R2 vault sync shipped in earlier releases (v0.2.0 to v0.3.0) and are omitted from the current streamlined release. Their guides stay here for reference.
+
+- [Sync with R2 or S3 (Legacy)](guides/sync.md) documents legacy two-way sync and the still-active **S3 image bed**.
+- [Set up Ask (Legacy)](guides/ask.md) documents the legacy vault agent, model backends, and custom skills.
 
 ## For contributors
 
-- [Contributing guide](../CONTRIBUTING.md)
-- [Android README](../android/README.md): build, test, and lint commands.
-- [Design rules](../android/DESIGN.md), in Chinese.
+- [Contributing guide](../CONTRIBUTING.md) explains how to report bugs, run checks, and open a pull request.
+- [Android README](../android/README.md) lists build, test, and lint commands in Chinese.
+- [Design rules](../android/DESIGN.md) defines color, typography, shape, and motion rules in Chinese.
 
 ## Sample vault
 
-[`sample-vault/`](sample-vault) has eight notes that use links, tags, tasks, tables, math, and code. The screenshots in the README use it. Copy it to `Documents/` on a phone to try Looma.
+[`sample-vault/`](sample-vault) contains eight notes that use links, tags, tasks, tables, math, and code. Copy it to `Documents/` on a phone to try Looma.

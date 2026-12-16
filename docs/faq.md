@@ -2,19 +2,16 @@
 
 ## Why does Looma need all-files access?
 
-Looma reads and writes `.md` files in place with `java.io.File`, so other apps such as Obsidian and Syncthing see the same files. The scoped storage APIs would force a copy of the vault or a slow document provider. Looma touches only the folder you connect.
+Looma reads and writes `.md` files in place with `java.io.File`, so other apps such as Obsidian and Syncthing see the same files. Scoped storage APIs would force a copy of the vault or a slow document provider. Looma touches only the folder you connect.
 
-On Android 8 to 10, Looma asks for the storage permission instead.
+On Android 9 and 10, Looma asks for the storage permission instead.
 
 ## Does Looma send my notes anywhere?
 
-Not by default. These features send data off the phone only after you turn them on:
+Not by default. Looma has no account system and no analytics. Network traffic happens only when you opt in to one of these actions:
 
-- **Vault sync** uploads files to the bucket you configure.
-- **S3 image bed** uploads the images you insert.
-- **Ask** with an API model or the Firebase cloud model sends your question and the related note passages to that provider.
-
-The embedding model and the Gemma models run on the phone. Looma downloads them from Hugging Face once and checks each file with SHA-256.
+- **Semantic search model download** fetches the EmbeddingGemma 2 model file (~165 MB) once from Hugging Face and verifies its SHA-256 hash. After download, indexing and search run offline on your phone's CPU.
+- **S3 image bed** uploads images you insert to the S3-compatible bucket you configure.
 
 ## Which folders can I use as a vault?
 
@@ -26,23 +23,19 @@ Yes. See [Use Looma with Obsidian](guides/obsidian.md).
 
 ## Where are deleted notes?
 
-In `.looma/trash/` inside the vault. Open **Trash** from the navigation menu to restore a note or delete it permanently.
+Deleted notes move to `.looma/trash/` inside the vault. Open **Trash** from the navigation menu to restore a note or delete it permanently.
 
 ## Why did a "conflicted copy" file appear?
 
-Another app or a sync changed a note while you edited it. Looma kept both versions. Merge the text, then delete the copy.
+Another app or a file sync tool changed a note while you edited it. Looma kept both versions. Merge the text, then delete the copy.
 
 ## Which phones can install Looma?
 
-The APK on the Releases page runs on 64-bit ARM phones (`arm64-v8a`) with Android 8.0 or later. That covers almost every phone sold since 2017. For an x86 emulator, Chromebook, or 32-bit phone, build `devRelease` or `debug` from source.
+The release APK runs on 64-bit ARM phones (`arm64-v8a`) with Android 9.0 or later. That covers almost every phone sold since 2018. For an x86 emulator, Chromebook, or 32-bit phone, build `devRelease` or `debug` from source.
 
-## Which phones can run the Gemma models?
+## What happened to Ask and S3/R2 vault sync?
 
-Gemma 4 E2B needs about 2 GB of free memory while it answers, and Gemma 4 E4B needs about 3 GB. Looma marks a model as recommended only when the phone has enough RAM. On a phone with less memory, use an API model or the hybrid model.
-
-## Why is Gemini Nano unavailable?
-
-Gemini Nano needs AICore, which ships only on some recent phones. Emulators do not have it. Use the **Cloud** strategy or a Gemma model instead.
+The **Ask** vault agent and two-way S3/R2 vault sync shipped in earlier releases (v0.2.0 to v0.3.0). Both features are omitted from the current streamlined release to keep the app smaller, faster, and focused on local-first notes and on-device semantic search. The **S3 image bed** remains available. You can still read the legacy guides for [Ask](guides/ask.md) and [R2 or S3 sync](guides/sync.md).
 
 ## Are there limits on file size?
 
@@ -50,4 +43,4 @@ Yes. A note can be up to 2 MiB, an inserted image up to 12 MiB, and a file name 
 
 ## Is there an iOS or desktop app?
 
-No. Looma is Android only. A Windows client is in the repository, but its development is paused.
+No. Looma is Android only. A Windows client exists in the repository, but its development is paused.

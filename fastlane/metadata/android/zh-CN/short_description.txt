@@ -1,1 +1,1 @@
-本地优先的 Markdown 笔记，自带能读懂笔记库的端侧 AI
+本地优先的 Android Markdown 笔记，内置端侧语义搜索

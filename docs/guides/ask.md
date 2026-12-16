@@ -1,6 +1,9 @@
-# Set up Ask
+# Set up Ask (Legacy)
 
-**Ask this vault** answers questions from your notes. This guide shows how to choose a model, use skills, and write your own skill.
+> [!NOTE]
+> **Legacy feature (v0.2.0 to v0.3.0).** The **Ask** vault agent shipped in earlier releases and is omitted from the current streamlined release of Looma. This guide is preserved for users running v0.2.0 to v0.3.0 and for historical reference.
+
+**Ask this vault** answers questions from your notes. This guide shows how to choose a model, use skills, and write a custom skill in releases that include **Ask**.
 
 ## Choose a model
 
@@ -18,7 +21,7 @@ Open **Settings** > **Models**, then pick one option under **Default model**. **
 
 1. Open **Settings** > **Models** > **On-device models**.
 2. Tap the download icon next to the model.
-3. Wait for **Downloaded**. The download continues if you leave the screen, and resumes after a network drop.
+3. Wait for **Downloaded**. The download continues if you leave the screen and resumes after a network drop.
 4. Go back and select the model under **Default model**.
 
 To use a model that is not in the list, tap **Import model file** and pick a `.litertlm` file. Looma runs the model on the GPU and falls back to the CPU.
@@ -26,7 +29,7 @@ To use a model that is not in the list, tap **Import model file** and pick a `.l
 ### Connect an API model
 
 1. Open **Settings** > **Models** > **API models**, then tap **Add connection**.
-2. Enter a **Name**, then choose the **Provider**: OpenAI compatible, Anthropic, Gemini, or Custom.
+2. Enter a **Name**, then choose the **Provider** (OpenAI compatible, Anthropic, Gemini, or Custom).
 3. Enter the **Base URL** and the **API key**.
 4. Tap **Fetch list**, then choose the models that appear in **Ask**.
 5. Tap **Test** and wait for **Last check: connected**.
@@ -37,21 +40,21 @@ The OpenAI-compatible provider works with servers that implement the streaming `
 
 The hybrid model uses Gemini through Firebase AI Logic. It has three strategies.
 
-- **Cloud** always uses Gemini in the cloud, with vault tools and the full context window.
-- **On device** answers with Gemini Nano from retrieved note passages. It works offline and does not use tools. Nano needs a phone with AICore, such as a recent Pixel.
-- **Auto** picks Nano or the cloud from the network state, the Nano status, the language, and the length of the question. It moves to the cloud when Nano cannot answer. It falls back to Nano when the cloud is offline or out of quota.
+- **Cloud.** Always uses Gemini in the cloud, with vault tools and the full context window.
+- **On device.** Answers with Gemini Nano from retrieved note passages. It works offline and does not use tools. Nano requires a phone with AICore, such as a recent Pixel.
+- **Auto.** Picks Nano or the cloud based on network state, Nano availability, language, and question length. It switches to the cloud when Nano cannot answer, and falls back to Nano when the cloud is offline or out of quota.
 
-The reason for each route appears under the answer. **Auto** sends only English and Korean questions to Nano.
+The routing reason appears under each answer. **Auto** sends only English and Korean questions to Nano.
 
 ## How Ask answers
 
-The agent reads your vault with these tools.
+The agent reads your vault with seven tools.
 
 | Tool | What it does |
 |---|---|
 | `list_notes` | Lists folders, tags, and recent notes. |
 | `keyword_search` | Finds notes that contain a word or phrase. |
-| `search_vault` | Finds passages by meaning. Needs the semantic index. |
+| `search_vault` | Finds passages by meaning. Requires the semantic index. |
 | `read_note` | Reads one note. Long notes are read in parts. |
 | `get_note_links` | Lists the links in a note and the notes that link to it. |
 | `load_skill` | Loads the full instructions of a skill. |
@@ -61,13 +64,13 @@ The agent cannot read hidden folders such as `.looma/` and `.obsidian/`. Each an
 
 ## Use a skill
 
-A skill is a set of instructions that the agent loads when a question matches it. Looma has three built-in skills.
+A skill is a set of instructions that the agent loads when a question matches it. Three built-in skills ship with **Ask**.
 
 - `vault-briefing` summarizes recent notes, themes, and open tasks.
 - `note-organizer` reviews folders and tags and suggests a structure.
 - `wiki-linker` finds related notes and suggests `[[links]]`.
 
-Tap the sparkle icon on the **Ask** screen to see the skills and turn them on or off.
+Tap the sparkle icon on the **Ask** screen to view skills and turn them on or off.
 
 ## Write your own skill
 
@@ -85,6 +88,6 @@ Tap the sparkle icon on the **Ask** screen to see the skills and turn them on or
 	3. Ask before you save the result with `create_note`.
 	```
 
-3. Open **Ask** and tap the sparkle icon. Check that `meeting-notes` appears under **Custom**.
+3. Open **Ask** and tap the sparkle icon. Confirm that `meeting-notes` appears under **Custom**.
 
 The `name` and `description` fields are required. The agent sees only the description until it loads the skill.
