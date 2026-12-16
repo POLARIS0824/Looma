@@ -44,6 +44,8 @@ import androidx.navigationevent.compose.NavigationEventState
 import androidx.navigationevent.compose.rememberNavigationEventState
 import com.example.looma.LaunchGate
 import com.example.looma.LoomaApp
+import com.example.looma.core.model.NoteId
+import com.example.looma.core.model.PassageAnchor
 import com.example.looma.core.ui.components.LoadingPage
 import com.example.looma.core.ui.components.isCompactWindow
 import com.example.looma.core.ui.notecard.LocalSharedTransitionScope
@@ -179,7 +181,7 @@ fun LoomaNavGraph(
                 val searchViewModel: HomeSearchViewModel = viewModel(
                     factory = app.search.homeSearchViewModelFactory(),
                 )
-                val searchInput = rememberHomeSearchInputState(searchViewModel.uiState.value.query)
+                val searchInput = rememberHomeSearchInputState()
                 HomeRoute(
                     viewModel = viewModel(factory = app.home.homeViewModelFactory),
                     storage = app.home.storage,
@@ -190,7 +192,7 @@ fun LoomaNavGraph(
                     searchField = { bar, trailing ->
                         val vaultName by remember(searchViewModel) {
                             searchViewModel.uiState.map { it.vaultName }.distinctUntilChanged()
-                        }.collectAsStateWithLifecycle(initialValue = searchViewModel.uiState.value.vaultName)
+                        }.collectAsStateWithLifecycle(initialValue = readyVault?.name.orEmpty())
                         HomeSearchField(
                             vaultName = vaultName,
                             bar = bar,
@@ -276,13 +278,24 @@ fun LoomaNavGraph(
                 val isActive = {
                     (backStack.lastOrNull() as? LoomaRoute.Note)?.visitId == route.visitId
                 }
+                val active = isActive()
+                LaunchedEffect(active) {
+                    if (active) noteViewModel.onStart()
+                }
+                val openFromNote: (NoteId, PassageAnchor?) -> Unit = { noteId, passage ->
+                    noteViewModel.prepareToOpenLinkedNote {
+                        if (isActive() && noteId != noteViewModel.currentNoteId) {
+                            backStack.add(LoomaRoute.Note.from(noteId, passage = passage))
+                        }
+                    }
+                }
                 val noteNavigateUp = {
                     if (isActive() && backStack.size > 1) {
                         backStack.removeLastOrNull()
                     }
                     Unit
                 }
-                if (isActive()) {
+                if (active) {
                     NoteBackHandler(
                         viewModel = noteViewModel,
                         enabled = backStack.size > 1,
@@ -293,16 +306,14 @@ fun LoomaNavGraph(
                 NoteRoute(
                     viewModel = noteViewModel,
                     onNavigateUp = noteNavigateUp,
-                    onOpenNote = { noteId -> backStack.add(LoomaRoute.Note.from(noteId)) },
+                    onOpenNote = { noteId -> openFromNote(noteId, null) },
                     weave = { host ->
                         WeaveAction(
                             host = host,
                             semantic = app.search.semantic,
                             feedback = app.search.weaveFeedback,
                             noteIndex = app.noteIndex,
-                            onOpenNote = { noteId, passage ->
-                                backStack.add(LoomaRoute.Note.from(noteId, passage = passage))
-                            },
+                            onOpenNote = openFromNote,
                             onOpenSemanticSettings = { pushRoute(LoomaRoute.SemanticSearchSettings) },
                         )
                     },

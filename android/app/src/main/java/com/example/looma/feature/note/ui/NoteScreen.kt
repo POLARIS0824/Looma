@@ -117,7 +117,7 @@ fun NoteRoute(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val navigateUp by rememberUpdatedState(onNavigateUp)
-    var leftHandled by remember(state.noteId) { mutableStateOf(false) }
+    var leftHandled by remember { mutableStateOf(false) }
     val handleNavigateUp = {
         if (!leftHandled) {
             leftHandled = true
@@ -131,7 +131,7 @@ fun NoteRoute(
         }
     }
     val export = rememberDraftExport()
-    val titleBuffer = rememberSaveable(state.noteId, saver = TextFieldState.Saver) { TextFieldState() }
+    val titleBuffer = rememberSaveable(saver = TextFieldState.Saver) { TextFieldState() }
     val buffer = viewModel.buffer
     val controller = remember(buffer) { NoteEditorController(buffer) }
 
@@ -237,9 +237,7 @@ fun NoteRoute(
                         onRetrySave = viewModel::retrySave,
                         onOverwrite = viewModel::overwrite,
                         onReloadFromDisk = viewModel::reloadFromDisk,
-                        onOpenNote = { id ->
-                            if (viewModel.prepareToOpenLinkedNote()) onOpenNote(id)
-                        },
+                        onOpenNote = onOpenNote,
                         weave = weave,
                         onPickImage = pickImage,
                         onExport = { export(state.fileName, buffer.snapshot()) },
@@ -283,7 +281,7 @@ private fun NoteWorkspace(
 ) {
     val buffer = controller.buffer
     val formatState = remember(buffer) { mutableStateOf(MarkdownFormatState()) }
-    var mode by rememberSaveable(state.noteId) {
+    var mode by rememberSaveable {
         mutableStateOf(
             if (state.passageStart != null) NoteMode.Read else NoteMode.Edit,
         )

@@ -379,11 +379,30 @@ class NoteViewModel(
         return TitleCommitResult.Rejected
     }
 
-    fun prepareToOpenLinkedNote(): Boolean {
-        val state = _state.value
-        if (state.isRenaming || state.leave == NoteLeave.Saving) return false
-        onBackground()
-        return true
+    fun prepareToOpenLinkedNote(onReady: () -> Unit) {
+        val current = _state.value
+        if (current.isRenaming || current.leave == NoteLeave.Saving) return
+        val pendingTitle = titleCommit?.takeUnless { it.isCompleted }
+        val epoch = writeQueue.epoch
+        scheduler.cancel()
+        viewModelScope.launch {
+            var ready = false
+            val titleResult = pendingTitle?.await()
+            writeQueue.enqueue {
+                if (epoch != writeQueue.epoch) return@enqueue
+                if (titleResult == TitleCommitResult.Rejected || titleResult == TitleCommitResult.SaveBlocked) {
+                    return@enqueue
+                }
+                val state = _state.value
+                if (state.load == NoteLoad.Ready && (draft.isDirty || state.saveProblem != null)) {
+                    if (state.saveProblem != null) writeConflictCopy()
+                    if (!state.isConflict) ready = saveCurrent(epoch)
+                } else {
+                    ready = true
+                }
+            }
+            if (ready) onReady()
+        }
     }
 
     override fun snapshot(): NoteSnapshot = NoteSnapshot(

@@ -8,6 +8,7 @@ import com.example.looma.core.model.NotePath
 import com.example.looma.core.model.NoteRevision
 import com.example.looma.core.model.PassageAnchor
 import com.example.looma.core.model.VaultId
+import com.example.looma.core.note.Note
 import com.example.looma.core.note.NoteChangedExternallyException
 import com.example.looma.core.note.NoteWriteMode
 import com.example.looma.core.note.VaultFileException
@@ -16,6 +17,7 @@ import com.example.looma.feature.imagebed.api.ImageInsertResult
 import com.example.looma.feature.note.FakeImageInserter
 import com.example.looma.feature.note.FakeNoteIndex
 import com.example.looma.feature.note.FakeNoteStore
+import com.example.looma.feature.note.NoteStoragePort
 import com.example.looma.feature.note.api.NoteInsertion
 import com.example.looma.feature.note.api.NoteSnapshot
 import com.example.looma.feature.note.api.WeaveResult
@@ -78,13 +80,14 @@ class NoteViewModelTest {
 
     private fun TestScope.createViewModel(
         id: NoteId = noteA,
+        notes: NoteStoragePort = store,
         isNewNote: Boolean = false,
         passage: PassageAnchor? = null,
         savedStateHandle: SavedStateHandle = SavedStateHandle(),
         onMoved: (NoteId, NoteId) -> Unit = { _, _ -> },
     ): NoteViewModel {
         val vm = NoteViewModel(
-            notes = store,
+            notes = notes,
             index = index,
             prefs = prefsFlow,
             images = images,
@@ -749,5 +752,64 @@ class NoteViewModelTest {
 
         assertEquals("- [x] Task", store.contentOf(noteA))
         assertEquals(NotePersist.Clean, vm.uiState.value.persist)
+    }
+
+    @Test
+    fun prepareToOpenLinkedNoteWaitsForSaveBeforeOpeningNextViewModel() = runTest(testDispatcher) {
+        store.seed(noteA, "Init")
+        val saveGate = CompletableDeferred<Unit>()
+        val gatedStore = object : NoteStoragePort by store {
+            override suspend fun save(id: NoteId, content: String, mode: NoteWriteMode): Note {
+                saveGate.await()
+                return store.save(id, content, mode)
+            }
+        }
+        val vm1 = createViewModel(notes = gatedStore)
+        advanceUntilIdle()
+
+        vm1.buffer.replaceRange(4, 4, " edit", TextRange(9))
+        runCurrent()
+
+        var opened = false
+        var vm2: NoteViewModel? = null
+        vm1.prepareToOpenLinkedNote {
+            opened = true
+            vm2 = createViewModel()
+        }
+        runCurrent()
+
+        assertFalse("Should not open target before pending save completes", opened)
+        saveGate.complete(Unit)
+        advanceUntilIdle()
+
+        assertTrue(opened)
+        assertEquals("Init edit", store.contentOf(noteA))
+        val second = vm2!!
+        assertEquals("Init edit", second.buffer.snapshot())
+
+        second.buffer.replaceRange(9, 9, " next", TextRange(14))
+        advanceTimeBy(SaveScheduler.DEBOUNCE_MILLIS)
+        runCurrent()
+
+        assertEquals(NotePersist.Clean, second.uiState.value.persist)
+        assertTrue(store.conflictCopies.isEmpty())
+    }
+
+    @Test
+    fun prepareToOpenLinkedNoteBlocksNavigationWhenSaveFails() = runTest(testDispatcher) {
+        store.seed(noteA, "Init")
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        store.saveError = IOException("disk full")
+        vm.buffer.replaceRange(4, 4, " unsaved", TextRange(12))
+        runCurrent()
+
+        var opened = false
+        vm.prepareToOpenLinkedNote { opened = true }
+        advanceUntilIdle()
+
+        assertFalse("Should not open target when save fails", opened)
+        assertEquals(NotePersist.SaveFailed, vm.uiState.value.persist)
     }
 }
