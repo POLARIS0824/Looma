@@ -1,0 +1,166 @@
+/* Chapter 03: Weave & Safe Architecture (#weave — deep teal dark band). */
+
+.ch--weave {
+  --rond: 0;
+  color: #fff;
+  padding-bottom: 16vh;
+}
+
+.f-hero {
+  position: relative;
+  max-width: var(--max);
+  margin: 0 auto;
+  padding: calc(var(--nav-h) + 6vh) var(--pad) 8vh;
+  min-height: 98vh;
+  display: grid;
+  grid-template-columns: 0.9fr 1.3fr;
+  align-items: center;
+  gap: 3vw;
+}
+
+.f-hero__text {
+  order: 1;
+  position: relative;
+  z-index: 1;
+}
+
+.f-hero__viz {
+  order: 2;
+  position: relative;
+  aspect-ratio: 1.12;
+  justify-self: end;
+  width: calc(100% + var(--pad) * 0.5);
+  margin-right: calc(var(--pad) * -0.5);
+  max-width: 920px;
+}
+
+.f-hero__viz canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.f-orb {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 92px;
+  height: 92px;
+  padding: 16px;
+  border-radius: 26px;
+  background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.96), rgba(226, 247, 234, 0.9));
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 60px rgba(1, 161, 86, 0.5), 0 18px 40px rgba(0, 20, 26, 0.5);
+  animation: orb 8s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes orb {
+  50% { transform: translate(-50%, -53%) scale(1.04); }
+}
+
+.ch--weave .ch__title {
+  font-weight: 680;
+  font-size: clamp(38px, 4.8vw, 80px);
+  font-stretch: 96%;
+  letter-spacing: -0.035em;
+  max-width: 15ch;
+}
+
+.f-sub {
+  margin: 24px 0 34px;
+  font-size: 18px;
+  color: #cde3dd;
+  line-height: 1.55;
+}
+
+.f-sub span {
+  margin: 0 8px;
+  color: #81c995;
+}
+
+.f-stack {
+  position: relative;
+  margin-top: 6vh;
+}
+
+.f-desc {
+  margin-bottom: 10vh;
+}
+
+.f-card {
+  position: sticky;
+  top: calc(var(--nav-h) + 28px + var(--i) * 22px);
+  display: grid;
+  grid-template-columns: 0.95fr 1.2fr;
+  gap: clamp(24px, 4vw, 60px);
+  align-items: center;
+  padding: clamp(24px, 3.2vw, 48px);
+  margin-bottom: 8vh;
+  border-radius: 34px;
+  background: linear-gradient(160deg, #0d4a57 0%, #063a45 60%, #04313b 100%);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 -20px 60px -30px rgba(0, 0, 0, 0.55);
+  transform-origin: 50% 0;
+  will-change: transform;
+}
+
+.badge {
+  display: inline-block;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-weight: 500;
+  font-stretch: 110%;
+  padding: 7px 12px;
+  border-radius: 99px;
+  background: rgba(129, 201, 149, 0.16);
+  color: #b8f1c6;
+}
+
+.f-card h3 {
+  margin: 18px 0 14px;
+  font-size: clamp(28px, 2.8vw, 44px);
+  line-height: 1.08;
+  letter-spacing: -0.025em;
+  font-weight: 680;
+}
+
+.f-card p {
+  margin: 0 0 16px;
+  color: #d6e4e0;
+  font-size: 16.5px;
+  line-height: 1.6;
+}
+
+.f-card__list {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 8px;
+  color: #bfe0d7;
+  font-size: 14.5px;
+  line-height: 1.5;
+}
+
+.f-card__media {
+  background: var(--mbg, #e4e9f4);
+  border-radius: 24px;
+  padding: clamp(14px, 1.8vw, 24px);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  align-items: center;
+  overflow: hidden;
+  box-shadow: 0 30px 60px -30px rgba(0, 0, 0, 0.6);
+}
+
+.f-card__media img {
+  width: 100%;
+  height: auto;
+  max-height: 390px;
+  object-fit: contain;
+  border-radius: 16px;
+  box-shadow: 0 10px 24px -10px rgba(17, 24, 39, 0.25);
+}

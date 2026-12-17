@@ -1,0 +1,164 @@
+@property --desc-mask-stop {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: 100%;
+}
+
+@property --overlay-stop-start {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: 17.04%;
+}
+
+@property --overlay-alpha-start {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
+@property --overlay-stop-end {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: 100%;
+}
+
+@property --overlay-alpha-end {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0.8;
+}
+
+@property --morph-twist {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+.shape--hexagon { color: #48f08b; }
+.shape--circle { color: #5e9bff; }
+.shape--square { color: #ffbdf9; }
+.shape--clover { color: #fcc934; }
+.shape--leaf { color: #ff8c67; }
+
+@keyframes gl-float-x {
+  0%, 100% { transform: translate(0); }
+  25% { transform: translate(var(--gl-float-amp-x, 0.8rem)); }
+  75% { transform: translate(calc(var(--gl-float-amp-x, 0.8rem) * -1)); }
+}
+
+@keyframes gl-float-y {
+  0%, 100% { transform: translateY(0); }
+  25% { transform: translateY(var(--gl-float-amp-y, 1.6rem)); }
+  75% { transform: translateY(calc(var(--gl-float-amp-y, 1.6rem) * -1)); }
+}
+
+@keyframes gl-float-r {
+  0%, 100% { transform: rotate(0); }
+  25% { transform: rotate(var(--gl-float-amp-r, 3deg)); }
+  75% { transform: rotate(calc(var(--gl-float-amp-r, 3deg) * -1)); }
+}
+
+@keyframes bg-shape-enter {
+  0% {
+    scale: 0.35;
+    filter: blur(14px);
+    opacity: 0;
+  }
+  30% {
+    filter: blur(7px);
+    opacity: 1;
+  }
+  55% {
+    scale: 1.025;
+    filter: blur(3px);
+  }
+  78% {
+    scale: 1.008;
+    filter: blur(1px);
+  }
+  92% {
+    filter: blur(0.3px);
+  }
+  100% {
+    scale: 1;
+    filter: blur(0);
+    opacity: 1;
+  }
+}
+
+@keyframes shape-morph {
+  0% {
+    scale: 1;
+    opacity: 1;
+    filter: blur(0);
+    --morph-twist: 0deg;
+  }
+  45% {
+    scale: 0.85;
+    opacity: 0.35;
+    filter: blur(5px);
+    --morph-twist: 3deg;
+  }
+  100% {
+    scale: 1;
+    opacity: 1;
+    filter: blur(0);
+    --morph-twist: 0deg;
+  }
+}
+
+@keyframes svg-shape-enter {
+  0% {
+    scale: 0.5;
+    filter: blur(7px);
+    opacity: 0;
+  }
+  55% {
+    filter: blur(2px);
+    opacity: 1;
+  }
+  100% {
+    scale: 1;
+    filter: blur(0);
+    opacity: 1;
+  }
+}
+
+@keyframes hero-mask-reveal {
+  0% {
+    -webkit-mask-size: 42%;
+    mask-size: 42%;
+    opacity: 0.4;
+  }
+  100% {
+    -webkit-mask-size: 420%;
+    mask-size: 420%;
+    opacity: 1;
+  }
+}
+
+.gl-float .shape {
+  --gl-float-duration: 11s;
+  --gl-float-amp-x: 0.8rem;
+  --gl-float-amp-y: 1.6rem;
+  --gl-float-amp-r: 3deg;
+  --gl-float-delay: 0s;
+  --gl-float-phase: 0s;
+  --gl-float-state: running;
+  animation:
+    gl-float-x var(--gl-float-duration) ease-in-out calc(var(--gl-float-delay) + var(--gl-float-phase)) infinite,
+    gl-float-y calc(var(--gl-float-duration) * 1.83) ease-in-out calc(var(--gl-float-delay) + var(--gl-float-phase) * 0.6) infinite,
+    gl-float-r calc(var(--gl-float-duration) * 1.45) ease-in-out calc(var(--gl-float-delay) + var(--gl-float-phase)) infinite;
+  animation-composition: add;
+  animation-play-state: var(--gl-float-state);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gl-float .shape,
+  .svg-shape,
+  .bg-shapes__slot,
+  .bg-shapes__slot.is-morphing {
+    animation: none !important;
+    transition: none !important;
+  }
+}

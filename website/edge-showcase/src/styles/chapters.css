@@ -1,0 +1,107 @@
+/* Shared styles across all narrative chapters. */
+
+.ch {
+  position: relative;
+}
+
+.hero,
+.why,
+.index {
+  background: #0a0b0d;
+}
+
+.ch--gallery {
+  background: #eef2f8;
+}
+
+.ch--craft {
+  background: #ffffff;
+}
+
+.ch--weave {
+  background: #00303a;
+}
+
+.gemma,
+.get,
+.foot {
+  background: #06070a;
+  position: relative;
+}
+
+.faq {
+  background: #0a0b0d;
+}
+
+.ch__tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 19px;
+  font-weight: 500;
+  margin-bottom: 26px;
+}
+
+.ch__logo {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  object-fit: contain;
+}
+
+.ch__title {
+  margin: 0;
+  font-size: clamp(42px, 5.8vw, 96px);
+  line-height: 0.98;
+  letter-spacing: -0.04em;
+  font-weight: 450;
+}
+
+.ch__sub {
+  margin: 24px 0 32px;
+  max-width: 620px;
+  font-size: clamp(17px, 1.3vw, 20px);
+  line-height: 1.55;
+  color: var(--fg-dim);
+}
+
+.ch__sub a {
+  text-underline-offset: 3px;
+}
+
+/* Word-level clipped upward reveal */
+.split .sw {
+  display: inline-block;
+  overflow: hidden;
+  vertical-align: top;
+  padding: 0.1em 0.12em 0.24em;
+  margin: -0.1em -0.12em -0.24em;
+}
+
+.split .sw > span {
+  display: inline-block;
+  transform: translateY(140%);
+  font-weight: 280;
+  transition: transform 1.05s var(--ease-out), font-weight 1.3s var(--ease-out);
+  transition-delay: calc(var(--wi) * 50ms);
+}
+
+.split.in .sw > span {
+  transform: none;
+  font-weight: inherit;
+}
+
+.reveal {
+  opacity: 0;
+  transform: translateY(36px);
+  transition: opacity 0.95s var(--ease-out), transform 1.15s var(--ease-out);
+}
+
+.reveal.in {
+  opacity: 1;
+  transform: none;
+}
+
+.pillars .reveal:nth-child(2) { transition-delay: 0.08s; }
+.pillars .reveal:nth-child(3) { transition-delay: 0.16s; }
+.pillars .reveal:nth-child(4) { transition-delay: 0.24s; }
