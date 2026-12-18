@@ -9,207 +9,102 @@ import com.example.looma.core.model.VaultId
 import com.example.looma.core.note.NoteStore
 import com.example.looma.core.vault.VaultRepository
 import com.example.looma.feature.agent.data.AdkAgentRuntime
+import com.example.looma.feature.agent.data.AgentProviderRepository
 import com.example.looma.feature.agent.data.AgentRunUpdate
-import com.example.looma.feature.agent.data.AgentPreferences
-import com.example.looma.feature.agent.data.AgentSettings
 import com.example.looma.feature.agent.data.toAgentFailure
-import com.example.looma.feature.agent.domain.AgentConfigError
-import com.example.looma.feature.agent.domain.AgentConfigSummary
-import com.example.looma.feature.agent.domain.AgentConfigValidation
-import com.example.looma.feature.agent.domain.AgentConfigValidator
-import com.example.looma.feature.agent.domain.AgentCredentials
 import com.example.looma.feature.agent.domain.AgentFailure
 import com.example.looma.feature.agent.domain.AgentMessage
 import com.example.looma.feature.agent.domain.AgentMessageRole
-import com.example.looma.feature.agent.domain.AgentTestPhase
-import com.example.looma.feature.agent.domain.AgentTestStatus
+import com.example.looma.feature.agent.domain.AgentModelChoice
+import com.example.looma.feature.agent.domain.AgentModelOption
+import com.example.looma.feature.agent.domain.AgentModelSelection
 import com.example.looma.feature.agent.domain.AgentToolCall
 import com.example.looma.feature.agent.domain.AgentToolStatus
 import com.example.looma.feature.agent.domain.AgentUiState
+import com.example.looma.feature.agent.domain.ModelRequestException
+import com.example.looma.feature.agent.domain.ProviderConnection
+import com.example.looma.feature.agent.domain.ThinkingCapabilities
+import com.example.looma.feature.agent.domain.ThinkingEffort
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 internal class AgentViewModel(
-    private val preferences: AgentPreferences,
+    private val repository: AgentProviderRepository,
     private val runtime: AdkAgentRuntime,
-    vaults: VaultRepository,
+    private val vaults: VaultRepository,
     private val notes: NoteStore,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(AgentUiState())
     val uiState: StateFlow<AgentUiState> = _uiState.asStateFlow()
 
     private var runJob: Job? = null
-    private var testJob: Job? = null
     private var nextMessageId = 1L
+    private var activeVaultId: VaultId? = null
 
     init {
         viewModelScope.launch {
-            preferences.settings.collect(::applySettings)
+            combine(repository.connections, repository.selection, repository.loaded) { connections, choice, loaded ->
+                Triple(connections, choice, loaded)
+            }.collect { (connections, choice, loaded) ->
+                applyRepository(connections, choice, loaded)
+            }
         }
         viewModelScope.launch {
             var initialized = false
-            var previousVaultId: VaultId? = null
             vaults.currentVault.collect { vault ->
                 val currentVaultId = vault?.id
                 _uiState.update { current ->
                     current.copy(vaultName = vault?.let { File(it.rootPath).name }.orEmpty())
                 }
-                if (initialized && previousVaultId != currentVaultId) {
+                if (initialized && activeVaultId != currentVaultId) {
                     invalidateConversation()
                 }
-                previousVaultId = currentVaultId
+                activeVaultId = currentVaultId
                 initialized = true
             }
         }
     }
 
-    fun openConfiguration() {
+    fun openModelSheet() {
         if (_uiState.value.running) return
-        _uiState.update {
-            it.copy(
-                showConfiguration = true,
-                configError = null,
-                test = AgentTestStatus(),
-            )
-        }
+        _uiState.update { it.copy(showModelSheet = true) }
     }
 
-    fun dismissConfiguration() {
-        if (_uiState.value.saving) return
-        cancelTest()
-        _uiState.update {
-            it.copy(
-                showConfiguration = false,
-                configError = null,
-                test = AgentTestStatus(),
-            )
-        }
+    fun dismissModelSheet() {
+        _uiState.update { it.copy(showModelSheet = false) }
     }
 
-    fun resetTest() {
-        cancelTest()
-        _uiState.update {
-            it.copy(
-                configError = null,
-                test = AgentTestStatus(),
-            )
+    fun selectModel(option: AgentModelOption) {
+        if (_uiState.value.running) return
+        val current = _uiState.value.selection
+        val effort = if (
+            current != null &&
+            current.connectionId == option.connectionId &&
+            current.modelId == option.modelId
+        ) {
+            current.effort
+        } else {
+            ThinkingEffort.OFF
         }
+        repository.selectModel(
+            AgentModelChoice(
+                connectionId = option.connectionId,
+                modelId = option.modelId,
+                effort = effort,
+            ),
+        )
     }
 
-    fun testConnection(baseUrl: String, model: String, apiKey: String) {
-        if (_uiState.value.saving || _uiState.value.test.phase == AgentTestPhase.TESTING) return
-        cancelTest()
-        viewModelScope.launch {
-            val resolved = resolveCredentials(baseUrl, model, apiKey)
-            if (resolved is CredentialResolution.Invalid) {
-                _uiState.update {
-                    it.copy(configError = resolved.error, test = AgentTestStatus())
-                }
-                return@launch
-            }
-            val credentials = (resolved as CredentialResolution.Ready).credentials
-            _uiState.update {
-                it.copy(
-                    configError = null,
-                    test = AgentTestStatus(AgentTestPhase.TESTING),
-                )
-            }
-            testJob = launch {
-                try {
-                    runtime.testConnection(credentials)
-                    _uiState.update { it.copy(test = AgentTestStatus(AgentTestPhase.SUCCEEDED)) }
-                } catch (cancel: CancellationException) {
-                    throw cancel
-                } catch (error: Throwable) {
-                    _uiState.update {
-                        it.copy(
-                            test = AgentTestStatus(
-                                phase = AgentTestPhase.FAILED,
-                                failure = error.toAgentFailure(),
-                            ),
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    fun saveConfiguration(baseUrl: String, model: String, apiKey: String) {
-        val state = _uiState.value
-        if (state.saving || state.running) return
-        cancelTest()
-        viewModelScope.launch {
-            _uiState.update { it.copy(saving = true, configError = null, test = AgentTestStatus()) }
-            try {
-                val resolved = resolveCredentials(baseUrl, model, apiKey)
-                if (resolved is CredentialResolution.Invalid) {
-                    _uiState.update { it.copy(saving = false, configError = resolved.error) }
-                    return@launch
-                }
-                val credentials = (resolved as CredentialResolution.Ready).credentials
-                preferences.save(credentials.baseUrl, credentials.model, credentials.apiKey)
-                cancelActiveRun()
-                runtime.reset()
-                nextMessageId = 1
-                _uiState.update {
-                    it.copy(
-                        saving = false,
-                        showConfiguration = false,
-                        configError = null,
-                        test = AgentTestStatus(),
-                        messages = emptyList(),
-                        running = false,
-                    )
-                }
-            } catch (cancel: CancellationException) {
-                throw cancel
-            } catch (_: Exception) {
-                _uiState.update {
-                    it.copy(
-                        saving = false,
-                        configError = AgentConfigError.STORAGE_ERROR,
-                        test = AgentTestStatus(),
-                    )
-                }
-            }
-        }
-    }
-
-    fun forgetConfiguration() {
-        val state = _uiState.value
-        if (state.saving || state.running) return
-        cancelTest()
-        viewModelScope.launch {
-            _uiState.update { it.copy(saving = true, configError = null, test = AgentTestStatus()) }
-            try {
-                preferences.clear()
-                cancelActiveRun()
-                runtime.reset()
-                nextMessageId = 1
-                _uiState.update {
-                    it.copy(
-                        saving = false,
-                        showConfiguration = false,
-                        configError = null,
-                        test = AgentTestStatus(),
-                        messages = emptyList(),
-                        running = false,
-                    )
-                }
-            } catch (cancel: CancellationException) {
-                throw cancel
-            } catch (_: Exception) {
-                _uiState.update {
-                    it.copy(saving = false, configError = AgentConfigError.STORAGE_ERROR)
-                }
-            }
-        }
+    fun setEffort(effort: ThinkingEffort) {
+        if (_uiState.value.running) return
+        repository.setEffort(effort)
     }
 
     fun send(prompt: String) {
@@ -218,7 +113,7 @@ internal class AgentViewModel(
 
     fun retryLast() {
         val state = _uiState.value
-        if (state.running || state.savingAnswer || !state.loaded || !state.config.isConfigured) return
+        if (state.running || state.savingAnswer || !state.loaded || state.selection == null) return
         val last = state.messages.lastOrNull() ?: return
         if (last.role != AgentMessageRole.ASSISTANT) return
         val prompt = state.messages.dropLast(1).lastOrNull { it.role == AgentMessageRole.USER }?.text ?: return
@@ -229,7 +124,16 @@ internal class AgentViewModel(
     private fun startRun(prompt: String, appendUserMessage: Boolean) {
         val text = prompt.trim()
         val state = _uiState.value
-        if (text.isEmpty() || state.running || state.savingAnswer || !state.loaded || !state.config.isConfigured) return
+        val selection = state.selection
+        if (
+            text.isEmpty() ||
+            state.running ||
+            state.savingAnswer ||
+            !state.loaded ||
+            selection == null
+        ) {
+            return
+        }
 
         val userMessage = if (appendUserMessage) AgentMessage(nextMessageId++, AgentMessageRole.USER, text) else null
         val assistantId = nextMessageId++
@@ -244,17 +148,17 @@ internal class AgentViewModel(
 
         runJob = viewModelScope.launch {
             try {
-                val settings = preferences.current()
-                val apiKey = settings.apiKey
-                if (!settings.isConfigured || apiKey == null) {
-                    throw IllegalStateException("Agent configuration is unavailable")
-                }
+                val connection = repository.connectionById(selection.connectionId)
+                    ?: throw ModelRequestException(AgentFailure.INVALID_CONFIGURATION)
                 runtime.run(
                     prompt = text,
-                    credentials = AgentCredentials(settings.baseUrl, settings.model, apiKey),
+                    connection = connection,
+                    modelId = selection.modelId,
+                    effort = selection.effort,
                     onUpdate = { update ->
                         when (update) {
                             is AgentRunUpdate.Text -> appendAssistantText(assistantId, update.text)
+                            is AgentRunUpdate.Thinking -> appendAssistantThinking(assistantId, update.text)
                             is AgentRunUpdate.ToolStarted -> startTool(assistantId, update)
                             is AgentRunUpdate.ToolFinished -> finishTool(assistantId, update)
                         }
@@ -364,41 +268,50 @@ internal class AgentViewModel(
         cancelActiveRun()
         runtime.reset()
         nextMessageId = 1
-        _uiState.update { it.copy(messages = emptyList(), running = false) }
+        _uiState.update { it.copy(messages = emptyList(), running = false, showModelSheet = false) }
     }
 
     override fun onCleared() {
-        testJob?.cancel()
         runJob?.cancel()
         runtime.close()
     }
 
-    private fun applySettings(settings: AgentSettings) {
-        val summary = AgentConfigSummary(
-            baseUrl = settings.baseUrl,
-            model = settings.model,
-            hasApiKey = settings.apiKey != null,
-            apiKeyUnavailable = settings.keyUnavailable,
-        )
-        val previous = _uiState.value
-        val changed = previous.loaded && previous.config != summary
-        if (changed) {
-            cancelTest()
-            cancelActiveRun()
-            runtime.reset()
-            nextMessageId = 1
+    private fun applyRepository(
+        connections: List<ProviderConnection>,
+        choice: AgentModelChoice?,
+        loaded: Boolean,
+    ) {
+        val models = connections.flatMap { connection ->
+            connection.enabledModels.map { model ->
+                AgentModelOption(
+                    connectionId = connection.id,
+                    connectionName = connection.name,
+                    preset = connection.preset,
+                    modelId = model.id,
+                    efforts = ThinkingCapabilities.effortsFor(connection.protocol, model.id),
+                )
+            }
+        }
+        val option = choice?.let { selected ->
+            models.firstOrNull {
+                it.connectionId == selected.connectionId && it.modelId == selected.modelId
+            }
+        }
+        val selection = option?.let { matched ->
+            AgentModelSelection(
+                connectionId = matched.connectionId,
+                connectionName = matched.connectionName,
+                preset = matched.preset,
+                modelId = matched.modelId,
+                effort = ThinkingCapabilities.clampEffort(choice?.effort, matched.efforts),
+                efforts = matched.efforts,
+            )
         }
         _uiState.update { current ->
             current.copy(
-                loaded = settings.isLoaded,
-                config = summary,
-                messages = if (changed) emptyList() else current.messages,
-                running = if (changed) false else current.running,
-                savingAnswer = if (changed) false else current.savingAnswer,
-                answerSaveFailure = if (changed) null else current.answerSaveFailure,
-                showConfiguration = if (changed && !summary.isConfigured) false else current.showConfiguration,
-                configError = if (changed) null else current.configError,
-                test = if (changed) AgentTestStatus() else current.test,
+                loaded = loaded,
+                models = models,
+                selection = selection,
             )
         }
     }
@@ -407,12 +320,7 @@ internal class AgentViewModel(
         cancelActiveRun()
         runtime.reset()
         nextMessageId = 1
-        _uiState.update { it.copy(messages = emptyList(), running = false) }
-    }
-
-    private fun cancelTest() {
-        testJob?.cancel()
-        testJob = null
+        _uiState.update { it.copy(messages = emptyList(), running = false, showModelSheet = false) }
     }
 
     private fun cancelActiveRun() {
@@ -427,8 +335,23 @@ internal class AgentViewModel(
                     if (message.id != messageId) {
                         message
                     } else {
-                        val combined = if (message.text.isBlank()) chunk else message.text + "\n\n" + chunk
+                        val combined = if (message.text.isBlank()) chunk else message.text + "\n" + chunk
                         message.copy(text = combined)
+                    }
+                },
+            )
+        }
+    }
+
+    private fun appendAssistantThinking(messageId: Long, chunk: String) {
+        _uiState.update { current ->
+            current.copy(
+                messages = current.messages.map { message ->
+                    if (message.id != messageId) {
+                        message
+                    } else {
+                        val combined = if (message.thinking.isBlank()) chunk else message.thinking + "\n" + chunk
+                        message.copy(thinking = combined)
                     }
                 },
             )
@@ -485,43 +408,14 @@ internal class AgentViewModel(
         }
     }
 
-    private suspend fun resolveCredentials(
-        baseUrlInput: String,
-        modelInput: String,
-        apiKeyInput: String,
-    ): CredentialResolution {
-        val normalized = when (val result = AgentConfigValidator.validate(baseUrlInput, modelInput)) {
-            is AgentConfigValidation.Invalid -> return CredentialResolution.Invalid(result.error)
-            is AgentConfigValidation.Valid -> result
-        }
-        val suppliedKey = apiKeyInput.trim()
-        val apiKey = if (suppliedKey.isNotEmpty()) {
-            AgentConfigValidator.apiKeyError(suppliedKey)?.let { return CredentialResolution.Invalid(it) }
-            suppliedKey
-        } else {
-            val existing = preferences.current()
-            existing.apiKey?.takeIf { existing.baseUrl == normalized.baseUrl }
-                ?: return CredentialResolution.Invalid(AgentConfigError.API_KEY_REQUIRED)
-        }
-        return CredentialResolution.Ready(
-            AgentCredentials(normalized.baseUrl, normalized.model, apiKey),
-        )
-    }
-
-    private sealed interface CredentialResolution {
-        data class Ready(val credentials: AgentCredentials) : CredentialResolution
-
-        data class Invalid(val error: AgentConfigError) : CredentialResolution
-    }
-
     companion object {
         fun factory(
-            preferences: AgentPreferences,
+            repository: AgentProviderRepository,
             runtime: AdkAgentRuntime,
             vaults: VaultRepository,
             notes: NoteStore,
         ): ViewModelProvider.Factory = viewModelFactory {
-            initializer { AgentViewModel(preferences, runtime, vaults, notes) }
+            initializer { AgentViewModel(repository, runtime, vaults, notes) }
         }
     }
 }

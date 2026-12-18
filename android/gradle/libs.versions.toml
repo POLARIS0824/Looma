@@ -87,7 +87,6 @@ androidx-profileinstaller = { group = "androidx.profileinstaller", name = "profi
 androidx-benchmark-macro-junit4 = { group = "androidx.benchmark", name = "benchmark-macro-junit4", version.ref = "benchmarkMacro" }
 androidx-uiautomator = { group = "androidx.test.uiautomator", name = "uiautomator", version.ref = "uiautomator" }
 google-adk-kotlin-core = { group = "com.google.adk", name = "google-adk-kotlin-core", version.ref = "googleAdkKotlin" }
-google-adk-kotlin-integrations-openai = { group = "com.google.adk", name = "google-adk-kotlin-integrations-openai", version.ref = "googleAdkKotlin" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

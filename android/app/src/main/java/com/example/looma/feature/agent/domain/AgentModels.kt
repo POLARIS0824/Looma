@@ -43,45 +43,32 @@ data class AgentMessage(
     val id: Long,
     val role: AgentMessageRole,
     val text: String,
+    val thinking: String = "",
     val tools: List<AgentToolCall> = emptyList(),
     val failure: AgentFailure? = null,
     val cancelled: Boolean = false,
     val savedNoteId: NoteId? = null,
 )
 
-data class AgentConfigSummary(
-    val baseUrl: String = "",
-    val model: String = "",
-    val hasApiKey: Boolean = false,
-    val apiKeyUnavailable: Boolean = false,
-) {
-    val isConfigured: Boolean get() = baseUrl.isNotBlank() && model.isNotBlank() && hasApiKey
-}
-
-enum class AgentTestPhase {
-    IDLE,
-    TESTING,
-    SUCCEEDED,
-    FAILED,
-}
-
-data class AgentTestStatus(
-    val phase: AgentTestPhase = AgentTestPhase.IDLE,
-    val failure: AgentFailure? = null,
+data class AgentModelSelection(
+    val connectionId: String,
+    val connectionName: String,
+    val preset: ProviderPreset,
+    val modelId: String,
+    val effort: ThinkingEffort,
+    val efforts: List<ThinkingEffort>,
 )
 
 data class AgentUiState(
     val loaded: Boolean = false,
     val vaultName: String = "",
-    val config: AgentConfigSummary = AgentConfigSummary(),
+    val models: List<AgentModelOption> = emptyList(),
+    val selection: AgentModelSelection? = null,
     val messages: List<AgentMessage> = emptyList(),
     val running: Boolean = false,
-    val showConfiguration: Boolean = false,
-    val configError: AgentConfigError? = null,
-    val saving: Boolean = false,
+    val showModelSheet: Boolean = false,
     val savingAnswer: Boolean = false,
     val answerSaveFailure: AgentFailure? = null,
-    val test: AgentTestStatus = AgentTestStatus(),
 )
 
 object AgentToolNames {

@@ -4,8 +4,13 @@ import com.example.looma.core.index.NoteIndex
 import com.example.looma.core.model.VaultId
 import com.example.looma.core.note.NoteStore
 import com.example.looma.core.vault.VaultRepository
-import com.example.looma.feature.agent.domain.AgentCredentials
+import com.example.looma.feature.agent.data.provider.AgentModelBinding
+import com.example.looma.feature.agent.data.provider.KtorModelClient
+import com.example.looma.feature.agent.data.provider.ProviderAdkModel
 import com.example.looma.feature.agent.domain.AgentFailure
+import com.example.looma.feature.agent.domain.ModelRequestException
+import com.example.looma.feature.agent.domain.ProviderConnection
+import com.example.looma.feature.agent.domain.ThinkingEffort
 import com.example.looma.feature.search.api.NoteSearch
 import com.google.adk.kt.agents.Instruction
 import com.google.adk.kt.agents.LlmAgent
@@ -13,11 +18,8 @@ import com.google.adk.kt.agents.RunConfig
 import com.google.adk.kt.agents.StreamingMode
 import com.google.adk.kt.agents.ToolExecutionMode
 import com.google.adk.kt.events.Event
-import com.google.adk.kt.models.openai.ChatCompletions
-import com.google.adk.kt.models.openai.ChatCompletionsApiException
 import com.google.adk.kt.runners.InMemoryRunner
 import com.google.adk.kt.types.Content
-import com.google.adk.kt.types.HttpOptions
 import com.google.adk.kt.types.Part
 import com.google.adk.kt.types.Role
 import io.ktor.client.plugins.HttpRequestTimeoutException
@@ -25,7 +27,6 @@ import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.URI
 import java.util.UUID
-import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonArray
@@ -43,6 +44,8 @@ internal class AgentOperationException(
 
 internal sealed interface AgentRunUpdate {
     data class Text(val text: String) : AgentRunUpdate
+
+    data class Thinking(val text: String) : AgentRunUpdate
 
     data class ToolStarted(
         val id: String,
@@ -63,15 +66,20 @@ internal class AdkAgentRuntime(
     private val noteIndex: NoteIndex,
     private val vaults: VaultRepository,
     private val search: NoteSearch,
+    private val modelClient: KtorModelClient,
 ) : AutoCloseable {
     private var active: ActiveSession? = null
+    @Volatile
+    private var activeBinding: AgentModelBinding? = null
 
     suspend fun run(
         prompt: String,
-        credentials: AgentCredentials,
+        connection: ProviderConnection,
+        modelId: String,
+        effort: ThinkingEffort,
         onUpdate: (AgentRunUpdate) -> Unit,
     ) {
-        val session = sessionFor(credentials)
+        val session = sessionFor(connection, modelId, effort)
         session.runner.runAsync(
             userId = USER_ID,
             sessionId = session.sessionId,
@@ -109,16 +117,20 @@ internal class AdkAgentRuntime(
                     ),
                 )
             }
+            val thinking = event.thoughtText()
+            if (thinking.isNotBlank()) onUpdate(AgentRunUpdate.Thinking(thinking))
             val text = event.visibleText()
             if (text.isNotBlank()) onUpdate(AgentRunUpdate.Text(text.trim()))
         }
     }
 
-    suspend fun testConnection(credentials: AgentCredentials) {
+    suspend fun testConnection(connection: ProviderConnection, modelId: String, effort: ThinkingEffort) {
+        val sessionId = UUID.randomUUID().toString()
+        val testBinding = AgentModelBinding(connection, modelId, effort, sessionId)
         val agent = LlmAgent(
             name = TEST_AGENT_NAME,
-            description = "Connectivity check for the configured OpenAI-compatible endpoint.",
-            model = chatModel(credentials, TEST_TIMEOUT_SECONDS, UUID.randomUUID().toString()),
+            description = "Connectivity check for the configured model service.",
+            model = ProviderAdkModel(modelClient) { testBinding },
             instruction = Instruction("Reply with OK."),
         )
         val runner = InMemoryRunner(agent = agent, appName = TEST_APP_NAME)
@@ -126,7 +138,7 @@ internal class AdkAgentRuntime(
             var replied = false
             runner.runAsync(
                 userId = USER_ID,
-                sessionId = UUID.randomUUID().toString(),
+                sessionId = sessionId,
                 newMessage = userContent("Reply with OK."),
                 runConfig = RunConfig(streamingMode = StreamingMode.NONE, maxLlmCalls = 1),
             ).collect { event ->
@@ -144,22 +156,31 @@ internal class AdkAgentRuntime(
     fun reset() {
         val previous = active
         active = null
+        activeBinding = null
         runCatching { previous?.runner?.close() }
     }
 
     override fun close() = reset()
 
-    private suspend fun sessionFor(credentials: AgentCredentials): ActiveSession {
+    private suspend fun sessionFor(
+        connection: ProviderConnection,
+        modelId: String,
+        effort: ThinkingEffort,
+    ): ActiveSession {
         val vault = vaults.requireCurrentVault()
         val existing = active
-        if (existing != null && existing.matches(credentials, vault.id)) return existing
+        if (existing != null && existing.vaultId == vault.id) {
+            activeBinding = AgentModelBinding(connection, modelId, effort, existing.sessionId)
+            return existing
+        }
         reset()
 
         val sessionId = UUID.randomUUID().toString()
+        activeBinding = AgentModelBinding(connection, modelId, effort, sessionId)
         val agent = LlmAgent(
             name = AGENT_NAME,
             description = "Looma notes assistant with read-only access to local notes and semantic search.",
-            model = chatModel(credentials, REQUEST_TIMEOUT_SECONDS, sessionId),
+            model = ProviderAdkModel(modelClient) { activeBinding },
             instruction = Instruction(SYSTEM_INSTRUCTION),
             tools = loomaAgentTools(
                 vaultId = vault.id,
@@ -174,23 +195,9 @@ internal class AdkAgentRuntime(
         return ActiveSession(
             runner = runner,
             sessionId = sessionId,
-            baseUrl = credentials.baseUrl,
-            model = credentials.model,
-            apiKey = credentials.apiKey,
             vaultId = vault.id,
         ).also { active = it }
     }
-
-    private fun chatModel(credentials: AgentCredentials, timeoutSeconds: Int, sessionId: String): ChatCompletions =
-        ChatCompletions(
-            name = credentials.model,
-            apiKey = credentials.apiKey,
-            httpOptions = HttpOptions(
-                baseUrl = credentials.baseUrl,
-                headers = agentRequestHeaders(credentials.baseUrl, sessionId),
-                timeout = timeoutSeconds.seconds,
-            ),
-        )
 
     private fun userContent(prompt: String): Content =
         Content(role = Role.USER, parts = listOf(Part(text = prompt)))
@@ -198,17 +205,8 @@ internal class AdkAgentRuntime(
     private class ActiveSession(
         val runner: InMemoryRunner,
         val sessionId: String,
-        private val baseUrl: String,
-        private val model: String,
-        private val apiKey: String,
-        private val vaultId: VaultId,
-    ) {
-        fun matches(credentials: AgentCredentials, currentVaultId: VaultId): Boolean =
-            baseUrl == credentials.baseUrl &&
-                model == credentials.model &&
-                apiKey == credentials.apiKey &&
-                vaultId == currentVaultId
-    }
+        val vaultId: VaultId,
+    )
 
     private companion object {
         const val APP_NAME = "looma_agent"
@@ -218,8 +216,6 @@ internal class AdkAgentRuntime(
         const val USER_ID = "looma_local_user"
         const val MAX_AGENT_STEPS = 8
         const val MAX_LLM_CALLS = 10
-        const val REQUEST_TIMEOUT_SECONDS = 90
-        const val TEST_TIMEOUT_SECONDS = 30
 
         const val SYSTEM_INSTRUCTION =
             "You are Looma's built-in assistant for a local-first Markdown notebook. " +
@@ -234,20 +230,15 @@ internal class AdkAgentRuntime(
     }
 }
 
-private const val OPEN_CODE_HOST = "opencode.ai"
-
-internal fun agentRequestHeaders(baseUrl: String, sessionId: String): Map<String, String> {
-    val host = runCatching { URI(baseUrl).host }.getOrNull()?.lowercase().orEmpty()
-    if (host != OPEN_CODE_HOST && !host.endsWith(".$OPEN_CODE_HOST")) return emptyMap()
-    return mapOf(
-        "x-opencode-session" to "looma-$sessionId",
-        "User-Agent" to "Looma",
-    )
-}
-
 private fun Event.visibleText(): String =
     content?.parts.orEmpty()
         .filter { it.thought != true }
+        .mapNotNull { it.text }
+        .joinToString("")
+
+private fun Event.thoughtText(): String =
+    content?.parts.orEmpty()
+        .filter { it.thought == true }
         .mapNotNull { it.text }
         .joinToString("")
 
@@ -273,18 +264,8 @@ private fun Any?.toJsonValue(): JsonElement = when (this) {
 
 internal fun Throwable.toAgentFailure(): AgentFailure {
     val causes = generateSequence(this) { it.cause }.take(8).toList()
+    causes.filterIsInstance<ModelRequestException>().firstOrNull()?.let { return it.failure }
     causes.filterIsInstance<AgentOperationException>().firstOrNull()?.let { return it.failure }
-    causes.filterIsInstance<ChatCompletionsApiException>().firstOrNull()?.let { error ->
-        return when (error.statusCode) {
-            401, 403 -> AgentFailure.AUTHENTICATION
-            408 -> AgentFailure.TIMEOUT
-            429 -> AgentFailure.RATE_LIMITED
-            else -> when {
-                error.statusCode != null && error.statusCode in 500..599 -> AgentFailure.SERVER_ERROR
-                else -> AgentFailure.REQUEST_REJECTED
-            }
-        }
-    }
     if (causes.any { it is HttpRequestTimeoutException || it is SocketTimeoutException }) {
         return AgentFailure.TIMEOUT
     }
