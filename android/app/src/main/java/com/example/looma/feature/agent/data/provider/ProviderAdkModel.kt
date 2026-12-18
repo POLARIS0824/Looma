@@ -25,7 +25,7 @@ import com.google.adk.kt.types.Role
 import com.google.adk.kt.types.Schema
 import com.google.adk.kt.types.Type
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
@@ -45,7 +45,7 @@ internal class ProviderAdkModel(
 ) : Model {
     override val name: String get() = binding()?.modelId ?: "looma"
 
-    override fun generateContent(request: LlmRequest, stream: Boolean): Flow<LlmResponse> = flow {
+    override fun generateContent(request: LlmRequest, stream: Boolean): Flow<LlmResponse> = channelFlow {
         val current = binding() ?: throw ModelRequestException(AgentFailure.INVALID_CONFIGURATION)
         val systemInstruction = request.config?.systemInstruction
             ?.parts.orEmpty()
@@ -71,8 +71,34 @@ internal class ProviderAdkModel(
             sessionId = current.sessionId,
         ).collect { event ->
             when (event) {
-                is LlmEvent.TextDelta -> text.append(event.text)
-                is LlmEvent.ThinkingDelta -> thinking.append(event.text)
+                is LlmEvent.TextDelta -> {
+                    text.append(event.text)
+                    if (stream && event.text.isNotEmpty()) {
+                        send(
+                            LlmResponse(
+                                content = Content(
+                                    role = Role.MODEL,
+                                    parts = listOf(Part(text = event.text)),
+                                ),
+                                partial = true,
+                            ),
+                        )
+                    }
+                }
+                is LlmEvent.ThinkingDelta -> {
+                    thinking.append(event.text)
+                    if (stream && event.text.isNotEmpty()) {
+                        send(
+                            LlmResponse(
+                                content = Content(
+                                    role = Role.MODEL,
+                                    parts = listOf(Part(text = event.text, thought = true)),
+                                ),
+                                partial = true,
+                            ),
+                        )
+                    }
+                }
                 is LlmEvent.ToolCall -> toolCalls += event.call
                 is LlmEvent.Finished -> {
                     finish = event.reason
@@ -132,7 +158,7 @@ internal class ProviderAdkModel(
             LlmFinishReason.MALFORMED_FUNCTION_CALL -> FinishReason.MALFORMED_FUNCTION_CALL
             else -> FinishReason.STOP
         }
-        emit(
+        send(
             LlmResponse(
                 content = Content(role = Role.MODEL, parts = parts),
                 finishReason = finishReason,

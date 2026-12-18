@@ -80,12 +80,16 @@ internal class AdkAgentRuntime(
         onUpdate: (AgentRunUpdate) -> Unit,
     ) {
         val session = sessionFor(connection, modelId, effort)
+        var emittedText = false
+        var emittedThinking = false
+        var textBoundary = false
+        var thinkingBoundary = false
         session.runner.runAsync(
             userId = USER_ID,
             sessionId = session.sessionId,
             newMessage = userContent(prompt),
             runConfig = RunConfig(
-                streamingMode = StreamingMode.NONE,
+                streamingMode = StreamingMode.SSE,
                 maxLlmCalls = MAX_LLM_CALLS,
                 toolExecutionMode = ToolExecutionMode.SEQUENTIAL,
             ),
@@ -93,7 +97,24 @@ internal class AdkAgentRuntime(
             event.errorMessage?.let { message ->
                 throw AgentOperationException(AgentFailure.PROVIDER_ERROR)
             }
-            if (event.author != AGENT_NAME || event.partial) return@collect
+            if (event.author != AGENT_NAME) return@collect
+            if (event.partial) {
+                val thinking = event.thoughtText()
+                if (thinking.isNotEmpty()) {
+                    val prefix = if (thinkingBoundary && emittedThinking) "\n\n" else ""
+                    onUpdate(AgentRunUpdate.Thinking(prefix + thinking))
+                    emittedThinking = true
+                    thinkingBoundary = false
+                }
+                val text = event.visibleText()
+                if (text.isNotEmpty()) {
+                    val prefix = if (textBoundary && emittedText) "\n\n" else ""
+                    onUpdate(AgentRunUpdate.Text(prefix + text))
+                    emittedText = true
+                    textBoundary = false
+                }
+                return@collect
+            }
             event.functionCalls().forEachIndexed { index, call ->
                 if (call.name.isNotBlank()) {
                     val id = call.id?.takeIf { it.isNotBlank() } ?: "${event.id}:call:$index"
@@ -117,10 +138,8 @@ internal class AdkAgentRuntime(
                     ),
                 )
             }
-            val thinking = event.thoughtText()
-            if (thinking.isNotBlank()) onUpdate(AgentRunUpdate.Thinking(thinking))
-            val text = event.visibleText()
-            if (text.isNotBlank()) onUpdate(AgentRunUpdate.Text(text.trim()))
+            textBoundary = true
+            thinkingBoundary = true
         }
     }
 

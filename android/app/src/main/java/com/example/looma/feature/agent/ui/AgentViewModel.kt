@@ -335,8 +335,7 @@ internal class AgentViewModel(
                     if (message.id != messageId) {
                         message
                     } else {
-                        val combined = if (message.text.isBlank()) chunk else message.text + "\n" + chunk
-                        message.copy(text = combined)
+                        message.copy(text = message.text + chunk)
                     }
                 },
             )
@@ -350,8 +349,7 @@ internal class AgentViewModel(
                     if (message.id != messageId) {
                         message
                     } else {
-                        val combined = if (message.thinking.isBlank()) chunk else message.thinking + "\n" + chunk
-                        message.copy(thinking = combined)
+                        message.copy(thinking = message.thinking + chunk)
                     }
                 },
             )
