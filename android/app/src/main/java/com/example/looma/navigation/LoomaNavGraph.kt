@@ -52,6 +52,8 @@ import com.example.looma.core.ui.notecard.LocalSharedTransitionScope
 import com.example.looma.core.ui.theme.LoomaTokens
 import com.example.looma.core.vault.VaultStatus
 import com.example.looma.feature.agent.ui.AgentRoute
+import com.example.looma.feature.agent.ui.providers.ModelProviderEditRoute
+import com.example.looma.feature.agent.ui.providers.ModelProvidersRoute
 import com.example.looma.feature.home.HomeRoute
 import com.example.looma.feature.home.trash.TrashRoute
 import com.example.looma.feature.imagebed.ui.ImageBedSettingsRoute
@@ -231,6 +233,46 @@ fun LoomaNavGraph(
                 AgentRoute(
                     viewModel = viewModel(factory = app.agent.agentViewModelFactory()),
                     onOpenSaved = { noteId -> backStack.add(LoomaRoute.Note.from(noteId)) },
+                    onManageProviders = {
+                        if (backStack.lastOrNull() == LoomaRoute.Agent) {
+                            backStack.add(LoomaRoute.ModelProviders)
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            entry<LoomaRoute.ModelProviders> {
+                ModelProvidersRoute(
+                    viewModel = viewModel(factory = app.agent.modelProvidersViewModelFactory()),
+                    onAdd = {
+                        if (backStack.lastOrNull() == LoomaRoute.ModelProviders) {
+                            backStack.add(LoomaRoute.ModelProviderEdit())
+                        }
+                    },
+                    onEdit = { connectionId ->
+                        if (backStack.lastOrNull() == LoomaRoute.ModelProviders) {
+                            backStack.add(LoomaRoute.ModelProviderEdit(connectionId))
+                        }
+                    },
+                    onNavigateUp = navigateUp,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            entry<LoomaRoute.ModelProviderEdit> { route ->
+                ModelProviderEditRoute(
+                    viewModel = viewModel(
+                        factory = app.agent.modelProviderEditViewModelFactory(route.connectionId),
+                    ),
+                    onDuplicated = { connectionId ->
+                        if (backStack.lastOrNull() == route) {
+                            backStack[backStack.lastIndex] = LoomaRoute.ModelProviderEdit(connectionId)
+                        }
+                    },
+                    onNavigateUp = {
+                        if (backStack.lastOrNull() == route && backStack.size > 1) {
+                            backStack.removeLastOrNull()
+                        }
+                    },
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -241,6 +283,7 @@ fun LoomaNavGraph(
                     onChangeVaultClick = { pushRoute(LoomaRoute.VaultSetup) },
                     onImageBedClick = { pushRoute(LoomaRoute.ImageBedSettings) },
                     onSemanticSearchClick = { pushRoute(LoomaRoute.SemanticSearchSettings) },
+                    onModelProvidersClick = { pushRoute(LoomaRoute.ModelProviders) },
                     onAboutClick = { pushRoute(LoomaRoute.About) },
                     editorSection = {
                         NoteEditorSettingsSection(

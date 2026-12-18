@@ -70,6 +70,7 @@ fun SettingsRoute(
     onChangeVaultClick: () -> Unit,
     onImageBedClick: () -> Unit,
     onSemanticSearchClick: () -> Unit,
+    onModelProvidersClick: () -> Unit,
     onAboutClick: () -> Unit,
     editorSection: @Composable () -> Unit,
     modifier: Modifier = Modifier,
@@ -137,6 +138,7 @@ fun SettingsRoute(
         onLanguageSelect = AppLocale::apply,
         onSemanticSearchClick = onSemanticSearchClick,
         onImageBedClick = onImageBedClick,
+        onModelProvidersClick = onModelProvidersClick,
         onSyncClick = onSyncClick,
         onAboutClick = onAboutClick,
         onNavigateUp = onNavigateUp,
@@ -160,6 +162,7 @@ internal fun SettingsScreen(
     onLanguageSelect: (AppLanguage) -> Unit,
     onSemanticSearchClick: () -> Unit,
     onImageBedClick: () -> Unit,
+    onModelProvidersClick: () -> Unit,
     onAboutClick: () -> Unit,
     onNavigateUp: () -> Unit,
     editorSection: @Composable () -> Unit,
@@ -290,6 +293,16 @@ internal fun SettingsScreen(
                 }
 
                 editorSection()
+
+                SettingsGroup(stringResource(R.string.settings_section_models)) {
+                    SettingsRow(
+                        index = 0,
+                        count = 1,
+                        title = stringResource(R.string.settings_model_providers_title),
+                        description = stringResource(R.string.settings_model_providers_desc),
+                        onClick = onModelProvidersClick,
+                    )
+                }
 
                 SettingsGroup(stringResource(R.string.settings_section_search)) {
                     SettingsRow(
@@ -431,6 +444,7 @@ private fun SettingsScreenPreview() {
             onLanguageSelect = {},
             onSemanticSearchClick = {},
             onImageBedClick = {},
+            onModelProvidersClick = {},
             onAboutClick = {},
             onNavigateUp = {},
             onSyncClick = {},

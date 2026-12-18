@@ -21,6 +21,12 @@ sealed interface LoomaRoute : NavKey {
     data object Agent : LoomaRoute
 
     @Serializable
+    data object ModelProviders : LoomaRoute
+
+    @Serializable
+    data class ModelProviderEdit(val connectionId: String? = null) : LoomaRoute
+
+    @Serializable
     data object Trash : LoomaRoute
 
     @Serializable

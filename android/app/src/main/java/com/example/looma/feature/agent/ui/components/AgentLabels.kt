@@ -97,7 +97,7 @@ internal fun agentFailureText(failure: AgentFailure): String = stringResource(
         AgentFailure.NETWORK -> R.string.agent_failure_network
         AgentFailure.EMPTY_RESPONSE -> R.string.agent_failure_empty
         AgentFailure.PROVIDER_ERROR -> R.string.agent_failure_provider
-        AgentFailure.STORAGE -> R.string.agent_config_error_storage
+        AgentFailure.STORAGE -> R.string.provider_error_storage
         AgentFailure.SAVE_FAILED -> R.string.agent_save_failed
         AgentFailure.UNKNOWN -> R.string.agent_failure_unknown
     },

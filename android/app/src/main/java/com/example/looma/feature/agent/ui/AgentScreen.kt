@@ -46,14 +46,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.looma.R
 import com.example.looma.core.model.NoteId
 import com.example.looma.core.ui.components.DelayedLoadingIndicator
-import com.example.looma.core.ui.components.ErrorBanner
 import com.example.looma.core.ui.components.PageMaxWidth
 import com.example.looma.core.ui.components.pageMargin
 import com.example.looma.core.ui.theme.LoomaTokens
 import com.example.looma.feature.agent.domain.AgentMessageRole
+import com.example.looma.feature.agent.domain.AgentModelOption
 import com.example.looma.feature.agent.domain.AgentUiState
+import com.example.looma.feature.agent.domain.ThinkingEffort
 import com.example.looma.feature.agent.ui.components.AgentComposer
 import com.example.looma.feature.agent.ui.components.AgentConversation
+import com.example.looma.feature.agent.ui.components.AgentModelSheet
 import com.example.looma.feature.agent.ui.components.AgentQuestionLimit
 import com.example.looma.feature.agent.ui.components.AgentSaveDialog
 
@@ -61,17 +63,17 @@ import com.example.looma.feature.agent.ui.components.AgentSaveDialog
 internal fun AgentRoute(
     viewModel: AgentViewModel,
     onOpenSaved: (NoteId) -> Unit,
+    onManageProviders: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     AgentScreen(
         state = state,
-        onOpenConfiguration = viewModel::openConfiguration,
-        onDismissConfiguration = viewModel::dismissConfiguration,
-        onTestConnection = viewModel::testConnection,
-        onResetTest = viewModel::resetTest,
-        onSaveConfiguration = viewModel::saveConfiguration,
-        onForgetConfiguration = viewModel::forgetConfiguration,
+        onOpenModelSheet = viewModel::openModelSheet,
+        onDismissModelSheet = viewModel::dismissModelSheet,
+        onSelectModel = viewModel::selectModel,
+        onSetEffort = viewModel::setEffort,
+        onManageProviders = onManageProviders,
         onSend = viewModel::send,
         onCancel = viewModel::cancelResponse,
         onNewChat = viewModel::clearConversation,
@@ -85,12 +87,11 @@ internal fun AgentRoute(
 @Composable
 internal fun AgentScreen(
     state: AgentUiState,
-    onOpenConfiguration: () -> Unit,
-    onDismissConfiguration: () -> Unit,
-    onTestConnection: (baseUrl: String, model: String, apiKey: String) -> Unit,
-    onResetTest: () -> Unit,
-    onSaveConfiguration: (baseUrl: String, model: String, apiKey: String) -> Unit,
-    onForgetConfiguration: () -> Unit,
+    onOpenModelSheet: () -> Unit,
+    onDismissModelSheet: () -> Unit,
+    onSelectModel: (AgentModelOption) -> Unit,
+    onSetEffort: (ThinkingEffort) -> Unit,
+    onManageProviders: () -> Unit,
     onSend: (String) -> Unit,
     onCancel: () -> Unit,
     onNewChat: () -> Unit,
@@ -103,27 +104,33 @@ internal fun AgentScreen(
     var saveTarget by rememberSaveable { mutableStateOf<Long?>(null) }
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    val configured = state.config.isConfigured
+    val configured = state.selection != null
+    val modelName = state.selection?.modelId.orEmpty()
     val busy = state.running || state.savingAnswer
     val firstUserMessage = state.messages.firstOrNull { it.role == AgentMessageRole.USER }?.text
     val topBarTitle = firstUserMessage?.replace('\n', ' ') ?: stringResource(R.string.agent_title)
     val openModels = {
         focus.clearFocus(force = true)
         keyboard?.hide()
-        onOpenConfiguration()
+        onOpenModelSheet()
+    }
+    val openProviders = {
+        focus.clearFocus(force = true)
+        keyboard?.hide()
+        onManageProviders()
     }
 
-    if (state.showConfiguration) {
-        AgentConfigDialog(
-            config = state.config,
-            saving = state.saving,
-            configError = state.configError,
-            test = state.test,
-            onTest = onTestConnection,
-            onResetTest = onResetTest,
-            onSave = onSaveConfiguration,
-            onForget = onForgetConfiguration,
-            onDismiss = onDismissConfiguration,
+    if (state.showModelSheet) {
+        AgentModelSheet(
+            models = state.models,
+            selection = state.selection,
+            onSelect = onSelectModel,
+            onEffort = onSetEffort,
+            onManageProviders = {
+                onDismissModelSheet()
+                openProviders()
+            },
+            onDismiss = onDismissModelSheet,
         )
     }
 
@@ -163,10 +170,10 @@ internal fun AgentScreen(
             if (configured && state.loaded) {
                 AgentComposer(
                     input = input,
-                    model = state.config.model,
+                    model = modelName,
                     running = state.running,
                     busy = state.savingAnswer,
-                    sheetOpen = state.showConfiguration,
+                    sheetOpen = state.showModelSheet,
                     onSend = {
                         val question = input.text.toString()
                         if (question.isNotBlank() && question.length <= AgentQuestionLimit && !busy) {
@@ -186,8 +193,8 @@ internal fun AgentScreen(
             state.messages.isEmpty() -> AgentEmpty(
                 vaultName = state.vaultName.ifBlank { stringResource(R.string.app_name) },
                 configured = configured,
-                keyUnavailable = state.config.apiKeyUnavailable,
-                onOpenConfiguration = openModels,
+                hasModels = state.models.isNotEmpty(),
+                onConfigure = if (state.models.isNotEmpty()) openModels else openProviders,
                 contentPadding = padding,
             )
             else -> AgentConversation(
@@ -195,7 +202,7 @@ internal fun AgentScreen(
                 running = state.running,
                 savingAnswer = state.savingAnswer,
                 saveFailure = state.answerSaveFailure,
-                modelName = state.config.model,
+                modelName = modelName,
                 onRetry = onRetry,
                 onSaveMessage = { saveTarget = it.id },
                 onOpenSaved = onOpenSaved,
@@ -244,8 +251,8 @@ private fun AgentLoading(contentPadding: PaddingValues) {
 private fun AgentEmpty(
     vaultName: String,
     configured: Boolean,
-    keyUnavailable: Boolean,
-    onOpenConfiguration: () -> Unit,
+    hasModels: Boolean,
+    onConfigure: () -> Unit,
     contentPadding: PaddingValues,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -279,17 +286,20 @@ private fun AgentEmpty(
                     textAlign = TextAlign.Center,
                 )
                 if (!configured) {
-                    if (keyUnavailable) {
-                        ErrorBanner(message = stringResource(R.string.agent_key_unavailable))
-                    }
                     Text(
-                        stringResource(R.string.agent_empty_no_model),
+                        stringResource(
+                            if (hasModels) R.string.agent_empty_choose_model else R.string.agent_empty_no_model,
+                        ),
                         style = MaterialTheme.typography.bodyMedium.copy(lineBreak = LineBreak.Heading),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
                     )
-                    FilledTonalButton(onClick = onOpenConfiguration, shapes = ButtonDefaults.shapes()) {
-                        Text(stringResource(R.string.agent_configure_button))
+                    FilledTonalButton(onClick = onConfigure, shapes = ButtonDefaults.shapes()) {
+                        Text(
+                            stringResource(
+                                if (hasModels) R.string.agent_choose_model else R.string.agent_configure_button,
+                            ),
+                        )
                     }
                 }
             }

@@ -123,13 +123,14 @@ internal fun AgentConversation(
 
     val lastMessage = messages.lastOrNull()
     val lastTextLength = lastMessage?.text?.length ?: 0
+    val lastThinkingLength = lastMessage?.thinking?.length ?: 0
     val lastTools = lastMessage?.tools
     val lastToolsCount = lastTools?.size ?: 0
     val hasProgressItem = running || savingAnswer
     LaunchedEffect(messages.size) {
         stickToBottom = true
     }
-    LaunchedEffect(messages.size, lastTextLength, lastTools, lastToolsCount, running, hasProgressItem, savingAnswer) {
+    LaunchedEffect(messages.size, lastTextLength, lastThinkingLength, lastTools, lastToolsCount, running, hasProgressItem, savingAnswer) {
         if (messages.isNotEmpty() && stickToBottom) {
             programmaticScroll = true
             try {
@@ -235,6 +236,13 @@ private fun AssistantMessage(
         Modifier.pageColumn(pageMargin()),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        if (message.thinking.isNotBlank()) {
+            ThinkingSection(
+                thinking = message.thinking,
+                isStreaming = running,
+                hasAnswerText = message.text.isNotBlank(),
+            )
+        }
         if (message.tools.isNotEmpty()) {
             ToolCallsSection(toolCalls = message.tools)
         }
@@ -322,6 +330,74 @@ private fun AgentAnswerActions(
                 Icon(
                     painter = painterResource(R.drawable.ic_retry),
                     contentDescription = stringResource(R.string.agent_retry),
+                )
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun ThinkingSection(
+    thinking: String,
+    isStreaming: Boolean,
+    hasAnswerText: Boolean,
+) {
+    val motion = MaterialTheme.motionScheme
+    var userExpanded by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    val expanded = userExpanded ?: (isStreaming && !hasAnswerText)
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = motion.fastSpatialSpec(),
+        label = "thinkingChevron",
+    )
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = MaterialTheme.shapes.medium,
+    ) {
+        Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clip(MaterialTheme.shapes.medium)
+                    .clickable { userExpanded = !expanded }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_neurology),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = stringResource(R.string.agent_thinking_process),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(
+                    painter = painterResource(R.drawable.ic_expand_more),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp).rotate(chevronRotation),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.fastEffectsSpec()),
+                exit = shrinkVertically(motion.defaultSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
+            ) {
+                Text(
+                    text = thinking.trim(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
