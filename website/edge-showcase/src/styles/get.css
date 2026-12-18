@@ -222,7 +222,11 @@
     flex-direction: row;
     justify-content: space-between;
     align-items: center;
+    gap: 12px;
     min-height: 54px;
     padding: 8px 10px 8px 14px;
   }
+  .mx-plat { flex-shrink: 0; }
+  .mx-spec { text-align: right; }
+  .mx-dl { white-space: nowrap; flex-shrink: 0; }
 }

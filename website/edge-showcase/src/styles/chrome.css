@@ -33,6 +33,10 @@ body.is-loaded .loader {
   animation: hop 1.2s var(--ease-io) infinite;
 }
 
+body.is-loaded .loader__shapes > * {
+  animation: none;
+}
+
 .loader__shapes > :nth-child(2) { animation-delay: 0.1s; }
 .loader__shapes > :nth-child(3) { animation-delay: 0.2s; }
 .loader__shapes > :nth-child(4) { animation-delay: 0.3s; }
@@ -51,6 +55,7 @@ body.is-loaded .loader {
 
 .loader__pct {
   font-stretch: 55%;
+  font-variant-numeric: tabular-nums;
   color: #fff;
   min-width: 3.2em;
   text-align: right;
@@ -157,7 +162,7 @@ body[data-theme='light'] .nav__tag {
   border-radius: 99px;
   opacity: 0.75;
   white-space: nowrap;
-  transition: opacity 0.25s, background-color 0.25s, font-weight 0.3s var(--ease-out);
+  transition: opacity 0.25s, background-color 0.25s, --grad 0.3s var(--ease-out);
 }
 
 .nav__links a:hover {
@@ -178,7 +183,7 @@ body[data-theme='light'] .nav__tag {
 
 .nav__links a.is-active {
   opacity: 1;
-  font-weight: 600;
+  --grad: 80;
   background: rgba(127, 127, 127, 0.18);
 }
 
@@ -213,12 +218,12 @@ body[data-theme='light'] .lang-toggle {
   padding: 4px 10px;
   border-radius: 99px;
   opacity: 0.72;
-  transition: background-color 0.25s, color 0.25s, opacity 0.25s;
+  transition: background-color 0.25s, color 0.25s, opacity 0.25s, --grad 0.25s var(--ease-out);
 }
 
 .lang-toggle span.is-selected {
   opacity: 1;
-  font-weight: 600;
+  --grad: 80;
   background: #fff;
   color: #111318;
 }
@@ -281,16 +286,39 @@ body[data-theme='light'] .nav__menu-btn {
   position: fixed;
   z-index: 59;
   inset: 78px 14px auto;
+  max-height: calc(100vh - 96px);
+  max-height: calc(100svh - 96px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   border-radius: 26px;
   padding: 14px;
   background: rgba(14, 16, 20, 0.94);
   border: 1px solid rgba(255, 255, 255, 0.12);
   backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
   color: #fff;
   display: none;
   flex-direction: column;
   gap: 6px;
   box-shadow: 0 28px 60px -18px rgba(0, 0, 0, 0.55);
+}
+
+@media (min-width: 1121px) {
+  .mobile-drawer,
+  .mobile-drawer.is-open {
+    display: none;
+  }
+}
+
+@media (max-width: 380px) {
+  .nav {
+    padding: 0 8px 0 12px;
+    gap: 6px;
+  }
+
+  .nav__tag {
+    display: none;
+  }
 }
 
 body[data-theme='light'] .mobile-drawer {
@@ -348,6 +376,7 @@ body[data-theme='light'] .mobile-drawer {
   width: 72px;
   height: 72px;
   margin: -36px 0 0 -36px;
+  background: transparent;
 }
 
 .cursor i {
@@ -361,7 +390,7 @@ body[data-theme='light'] .mobile-drawer {
   background: #fff;
 }
 
-@media (pointer: coarse) {
+@media (pointer: coarse), (max-width: 860px) {
   .cursor {
     display: none;
   }

@@ -174,8 +174,9 @@
   background: rgba(255, 255, 255, 0.04);
   color: rgba(255, 255, 255, 0.82);
   font-size: 13.5px;
+  font-weight: 500;
   cursor: pointer;
-  transition: background-color 0.25s, color 0.25s, border-color 0.25s;
+  transition: background-color 0.25s, color 0.25s, border-color 0.25s, --grad 0.25s var(--ease-out);
 }
 
 .probe-pill.is-active,
@@ -183,7 +184,7 @@
   background: #8ab4f8;
   border-color: #8ab4f8;
   color: #091224;
-  font-weight: 600;
+  --grad: 80;
 }
 
 .probe-grid {

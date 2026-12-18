@@ -5,6 +5,11 @@ export interface BiText {
   zh: string;
 }
 
+export interface CaptionedImage {
+  src: string;
+  alt: BiText;
+}
+
 export interface PillarSpec {
   id: 'private' | 'offline' | 'instant' | 'obsidian';
   num: string;
@@ -53,7 +58,7 @@ export interface HorizontalPanel {
   statCount?: number;
   statAfter?: BiText;
   kind: 'phone' | 'wide';
-  images: string[];
+  images: CaptionedImage[];
 }
 
 export interface WeaveCard {
@@ -62,7 +67,7 @@ export interface WeaveCard {
   body: BiText;
   bullets: BiText[];
   mbg: string;
-  images: [string, string];
+  images: [CaptionedImage, CaptionedImage];
 }
 
 export interface SemanticProbe {
@@ -106,6 +111,19 @@ export interface FaqGroup {
 export const GITHUB_URL = 'https://github.com/POLARIS0824/HUST-Software-Engineering-Project';
 export const RELEASES_URL = `${GITHUB_URL}/releases`;
 
+export const PAGE_META: Record<Lang, { title: string; description: string }> = {
+  en: {
+    title: 'Looma v0.4.0 — Local-First Markdown Notes with On-Device Semantic Search',
+    description:
+      'Looma stores plain UTF-8 Markdown notes compatible with Obsidian and runs EmbeddingGemma 2 semantic search locally on Android CPU.',
+  },
+  zh: {
+    title: 'Looma v0.4.0 — 本地纯文本 Markdown 笔记与端侧语义搜索',
+    description:
+      'Looma 以纯 UTF-8 Markdown 原地存储笔记并兼容 Obsidian，内置 EmbeddingGemma 2 在 Android 手机 CPU 本地离线运行语义搜索。',
+  },
+};
+
 export const CHROME_COPY = {
   loaderText: { en: 'Preparing local vault experience', zh: '正在准备本地笔记体验' },
   brand: { en: 'Looma', zh: 'Looma' },
@@ -125,7 +143,7 @@ export const HERO_COPY = {
   badge: { en: 'Android 9.0+ · Plain .md · v0.4.0', zh: 'Android 9.0+ · 纯文本 .md · v0.4.0' },
   lines: {
     en: ['Local-first notes,', 'searchable by meaning.'],
-    zh: ['本地 Markdown 笔记，', '更懂语义的思考伙伴。'],
+    zh: ['本地纯文本笔记，', '端侧语义懂你所想。'],
   },
   sub: {
     en: 'Explore Looma v0.4.0: plain UTF-8 Markdown compatible with Obsidian, paired with on-device EmbeddingGemma 2 CPU semantic search. Private by default, offline by nature.',
@@ -273,7 +291,7 @@ export const GALLERY_COPY = {
   ctaSecondary: { en: 'View GitHub Repo', zh: '浏览 GitHub 源码' },
   ctaTertiary: { en: 'Semantic Lab', zh: '语义搜索试玩' },
   dragHint: { en: 'Drag, toss, and stack the woven tiles', zh: '拖拽、抛掷并堆叠这些编织色块' },
-  videoHeading: { en: 'Real device walkthrough (720 × 1584)', zh: '真机实录全流程演示' },
+  videoHeading: { en: 'Real device walkthrough', zh: '真机实录全流程演示' },
   videoSub: {
     en: 'Watch Looma navigate folders, toggle Reading Mode checklists, author LaTeX formulas in sora-editor, initialize EmbeddingGemma 2 locally, and weave backlinks.',
     zh: '查看 Looma 浏览目录、直接在阅读模式勾选任务、用 sora-editor 编写 LaTeX 公式、端侧加载 EmbeddingGemma 2 并触发 Weave 双链推荐。',
@@ -286,8 +304,8 @@ export const GALLERY_COPY = {
     { time: 218, label: { en: '03:38 Weave Links', zh: '03:38 Weave 织链' } },
   ] as VideoChapter[],
   statement: {
-    en: 'Looma unites plain UTF-8 Markdown files, pure-Kotlin rendering, Safe Writes protection, and CPU-native semantic search into one calm Material 3 Expressive workspace.',
-    zh: 'Looma 将纯文本 UTF-8 Markdown、纯 Kotlin 渲染器、安全写入事务保护与端侧 CPU 语义检索引擎，收束于一个克制而灵动的 Material 3 Expressive 空间。',
+    en: 'Looma unites plain UTF-8 Markdown files, Kotlin Markdown & RaTeX rendering, Safe Writes protection, and CPU-native semantic search into one calm Material 3 Expressive workspace.',
+    zh: 'Looma 将纯文本 UTF-8 Markdown、Kotlin Markdown 与 RaTeX 渲染、安全写入事务保护与端侧 CPU 语义检索引擎，收束于一个克制而灵动的 Material 3 Expressive 空间。',
   },
   featIntroKicker: { en: 'Inside Looma Gallery', zh: '深入 Looma 核心能力' },
   featIntroBody: {
@@ -316,10 +334,10 @@ export const GALLERY_COPY = {
     {
       step: 2,
       num: '03',
-      title: { en: 'Safe Writes transaction shield & optional S3 image bed', zh: 'Safe Writes 安全写入防护与可选加密图床' },
+      title: { en: 'Safe Writes transaction shield & optional S3 image bed', zh: 'Safe Writes 安全写入防护与可选 S3 图床' },
       body: {
-        en: 'Per-note Mutex serialization, SHA-256 NoteRevision checks against external Syncthing/Git edits, soft-delete into .looma/trash/, plus optional AES-256-GCM S3 upload via Ktor + AWS SigV4.',
-        zh: '单文件互斥锁 + SHA-256 修订哈希校验，遇到外部 Syncthing/Git 冲突自动保留副本；删文移入 .looma/trash/ 可随时还原；可选 Keystore AES-256-GCM 加密 S3 图床。',
+        en: 'Per-vault Mutex serialization, SHA-256 NoteRevision checks against external Syncthing/Git edits, soft-delete into .looma/trash/, plus optional SigV4-signed S3 uploads with Keystore AES-256-GCM encrypted credentials.',
+        zh: '按笔记库粒度互斥锁 + SHA-256 修订哈希校验，遇到外部 Syncthing/Git 冲突自动保留副本；删文移入 .looma/trash/ 可随时还原；可选 AWS SigV4 签名 S3 图床，密钥经 Keystore AES-256-GCM 加密存储。',
       },
     },
   ] as FeatureStep[],
@@ -327,7 +345,7 @@ export const GALLERY_COPY = {
     { small: { en: 'Direct Disk I/O', zh: '原地磁盘读写' }, title: { en: 'Obsidian Ready', zh: 'Obsidian 互通' }, desc: { en: 'Zero database lock-in', zh: '无专有数据库锁定' } },
     { small: { en: 'Pure Kotlin', zh: '纯 Kotlin 解析' }, title: { en: 'RaTeX + Code', zh: '公式与高亮' }, desc: { en: 'Inline & block math', zh: '精准公式与语法着色' } },
     { small: { en: 'Mutex + SHA-256', zh: '互斥锁与哈希' }, title: { en: 'Conflict Shield', zh: '防冲突保护' }, desc: { en: '.looma/trash/ recovery', zh: '可恢复回收站机制' } },
-    { small: { en: 'Optional Cloud', zh: '按需可选上传' }, title: { en: 'AES-256 S3 Bed', zh: '加密 S3 图床' }, desc: { en: 'SigV4 signed uploads', zh: '密钥仅留存 Keystore' } },
+    { small: { en: 'Optional Cloud', zh: '按需可选上传' }, title: { en: 'SigV4 S3 Bed', zh: 'SigV4 S3 图床' }, desc: { en: 'Keystore AES-256-GCM keys', zh: '密钥经 Keystore 加密存储' } },
   ],
   marqueeTitle: { en: 'Every screen crafted\nfor real writing', zh: '每一个界面，\n都为真实写作而打磨' },
   marqueeSub: {
@@ -367,10 +385,13 @@ export const CRAFT_COPY = {
   tabRaw: { en: 'Raw .md Source', zh: 'Markdown 源码' },
   tabPolished: { en: 'Reading + Weave', zh: '阅读视图 + 织链' },
   labelRaw: { en: 'Editing via sora-editor (2s autosave)', zh: '正在 sora-editor 中编辑源码（2 秒防抖）' },
-  labelPolished: { en: 'Rendered by core/markdown + Weave index', zh: 'core/markdown 渲染 · 已解析双向关联' },
+  labelPolished: {
+    en: 'Rendered by multiplatform-markdown-renderer + RaTeX + Weave index',
+    zh: 'multiplatform-markdown-renderer + RaTeX 渲染 · 已接入 Weave 索引',
+  },
   chip: { en: '100% plain .md on disk', zh: '磁盘依然保留 100% 纯 .md' },
   metaSyntax: { en: 'Markdown delimiters hidden', zh: '已渲染隐藏源码符号' },
-  metaLinks: { en: 'semantic & wiki links active', zh: '已激活双链与公式高亮' },
+  metaLinks: { en: 'wiki links & math highlights active', zh: '已激活双链与公式高亮' },
   metaChars: { en: 'tokens displayed', zh: '展示词元' },
   tokensEn: [
     { raw: '##', kind: 'drop' },
@@ -411,13 +432,29 @@ export const CRAFT_COPY = {
       num: '01',
       title: { en: 'Reorderable toolbar & 2s autosave in sora-editor', zh: 'sora-editor 自定义工具栏与 2 秒自动落盘' },
       kind: 'phone',
-      images: ['assets/screenshots/note-edit.png'],
+      images: [
+        {
+          src: 'assets/screenshots/note-edit.png',
+          alt: {
+            en: 'sora-editor Markdown source view with reorderable formatting toolbar',
+            zh: 'sora-editor Markdown 源码编辑视图与可排序工具栏',
+          },
+        },
+      ],
     },
     {
       num: '02',
       title: { en: 'RaTeX equations, code blocks & clean reading measure', zh: 'RaTeX 数学公式、代码块与自适应行宽' },
       kind: 'phone',
-      images: ['assets/screenshots/note-read.png'],
+      images: [
+        {
+          src: 'assets/screenshots/note-read.png',
+          alt: {
+            en: 'Reading view rendering RaTeX equations, code blocks, and 640dp line measure',
+            zh: '阅读视图渲染 RaTeX 数学公式、代码块与 640dp 行宽',
+          },
+        },
+      ],
     },
     {
       num: '03',
@@ -426,13 +463,36 @@ export const CRAFT_COPY = {
       statCount: 100,
       statAfter: { en: '% pure UTF-8 .md files shared seamlessly', zh: '% 纯 UTF-8 .md 格式保真互通' },
       kind: 'wide',
-      images: ['assets/screenshots/note-tasks.png', 'assets/screenshots/dark-read.png'],
+      images: [
+        {
+          src: 'assets/screenshots/note-tasks.png',
+          alt: {
+            en: 'Interactive Markdown checklists in light Dynamic Color reading view',
+            zh: '浅色动态取色阅读视图下的可交互 Markdown 任务列表',
+          },
+        },
+        {
+          src: 'assets/screenshots/dark-read.png',
+          alt: {
+            en: 'Dark Dynamic Color reading view showing incoming Backlinks panel',
+            zh: '深色动态取色阅读视图与底部反向链接面板',
+          },
+        },
+      ],
     },
     {
       num: '04',
       title: { en: 'M3 Expressive shapes & adaptive dark cards', zh: 'Material 3 Expressive 形状与深色质感卡片' },
       kind: 'phone',
-      images: ['assets/screenshots/dark-home.png'],
+      images: [
+        {
+          src: 'assets/screenshots/dark-home.png',
+          alt: {
+            en: 'Dark theme Vault Home featuring Material 3 Expressive card shapes',
+            zh: '深色主题笔记库首页展示 Material 3 Expressive 卡片造型',
+          },
+        },
+      ],
     },
   ] as HorizontalPanel[],
 };
@@ -463,18 +523,33 @@ export const WEAVE_COPY = {
       },
       bullets: [
         { en: 'Preview target passages before committing a [[wiki link]]', zh: '插入 [[双链]] 前直接预览目标笔记相关段落' },
-        { en: 'Filter with "Hide linked" and remember pinned or dismissed notes', zh: '支持“隐藏已链接”筛选，并在 looma_search.db 记住固定或忽略偏好' },
+        { en: 'Filter with "Hide linked" and remember pinned or dismissed notes in looma_search.db', zh: '支持“隐藏已链接”筛选，并在 looma_search.db 记住固定或忽略偏好' },
         { en: 'Live Backlinks strip shows incoming references without full-disk scans', zh: '阅读页底部即时显示反向链接列表，免去全盘扫目录开销' },
       ],
       mbg: '#e4e9f4',
-      images: ['assets/screenshots/weave.png', 'assets/screenshots/note-read.png'],
+      images: [
+        {
+          src: 'assets/screenshots/weave.png',
+          alt: {
+            en: 'Weave suggestion sheet listing related notes with passage previews',
+            zh: 'Weave 智能推荐面板展示相关笔记与段落预览',
+          },
+        },
+        {
+          src: 'assets/screenshots/note-read.png',
+          alt: {
+            en: 'Reading view showing inserted wiki links and live backlinks',
+            zh: '阅读视图展示已插入的双链与实时反向链接',
+          },
+        },
+      ],
     },
     {
       badge: { en: 'Safe Writes', zh: '安全写入防护' },
       title: { en: 'Atomic protection against external edits & stale renames', zh: '面对 Syncthing / Git 并发修改依然稳如磐石' },
       body: {
-        en: 'Serialized through VaultWriteCoordinator with per-note Mutex locks so background indexing and editor saves never race.',
-        zh: '所有目录与正文写入统一收口至 VaultWriteCoordinator 并加单文件锁，防止后台向量扫描与编辑保存冲突。',
+        en: 'Serialized through VaultWriteCoordinator with a per-vault Mutex lock so concurrent file writes and relocations never race.',
+        zh: '所有目录与正文写入统一收口至 VaultWriteCoordinator 的笔记库互斥锁，防止并发写入与目录迁移冲突。',
       },
       bullets: [
         { en: 'SHA-256 NoteRevision verification creates safe conflict copies when disk changed', zh: '写入前比对 SHA-256 修订哈希，发现外部变更时自动保留冲突副本' },
@@ -482,7 +557,22 @@ export const WEAVE_COPY = {
         { en: 'Soft deletion sends removed files to .looma/trash/ inside your vault', zh: '删除的笔记进入 .looma/trash/，不破坏磁盘目录秩序且随时可找回' },
       ],
       mbg: '#e9eef6',
-      images: ['assets/screenshots/home.png', 'assets/screenshots/vault-gate.png'],
+      images: [
+        {
+          src: 'assets/screenshots/home.png',
+          alt: {
+            en: 'Vault Home browsing local Markdown folders backed by Safe Writes',
+            zh: '笔记库首页浏览受 Safe Writes 保护的本地 Markdown 目录',
+          },
+        },
+        {
+          src: 'assets/screenshots/vault-gate.png',
+          alt: {
+            en: 'Safe Vault Picker granting direct folder access on Android storage',
+            zh: '安全笔记库授权入口授予 Android 本地目录直接读写权限',
+          },
+        },
+      ],
     },
     {
       badge: { en: 'Clean boundaries', zh: '分层模块架构' },
@@ -497,7 +587,22 @@ export const WEAVE_COPY = {
         { en: 'WorkManager background indexing & onTrimMemory automatic model release', zh: 'WorkManager 后台增量建库，内存紧张时由 LocalModelSession 自动释放模型' },
       ],
       mbg: '#e4e9f4',
-      images: ['assets/screenshots/semantic-setup.png', 'assets/screenshots/dark-home.png'],
+      images: [
+        {
+          src: 'assets/screenshots/semantic-setup.png',
+          alt: {
+            en: 'EmbeddingGemma 2 settings screen showing 165 MB CPU model download and index status',
+            zh: 'EmbeddingGemma 2 设置界面展示 165 MB 模型下载与索引状态',
+          },
+        },
+        {
+          src: 'assets/screenshots/dark-home.png',
+          alt: {
+            en: 'Dark theme Vault Home demonstrating Material 3 Expressive surface hierarchy',
+            zh: '深色主题笔记库首页展示 Material 3 Expressive 层级结构',
+          },
+        },
+      ],
     },
   ] as WeaveCard[],
 };
@@ -583,8 +688,8 @@ export const GEMMA_COPY = {
       kicker: { en: 'Storage · PassageVectorStore', zh: '隔离存储 · PassageVectorStore' },
       title: { en: 'Incremental WorkManager indexing', zh: 'WorkManager 增量构建段落向量索引' },
       body: {
-        en: 'Changed notes trigger background passage re-embedding cleanly without re-indexing your entire vault. Keeping looma_search.db separate from Room simplifies model upgrades.',
-        zh: '仅对变更段落后台增量重建向量；并将 looma_search.db 与 Room 主索引物理隔离，日后升级新嵌入模型也能轻松重建。',
+        en: 'Changed notes trigger background passage re-embedding cleanly without re-indexing your entire vault. PassageVectorStore uses its own SQLite database separate from the Room databases (looma_index.db & looma_search.db), simplifying model upgrades.',
+        zh: '仅对变更段落由 WorkManager 后台增量重建向量；PassageVectorStore 使用独立 SQLite 数据库，与 Room 数据库（looma_index.db 与 looma_search.db）物理隔离，日后升级嵌入模型也能轻松重建。',
       },
       linkLabel: { en: 'Review Matrix & Build', zh: '查看构建与环境规格' },
       linkHref: '#get',
@@ -620,9 +725,9 @@ export const GET_COPY = {
       accent: '#19b94e',
       icon: 'edit',
       name: { en: 'Build from Source', zh: '从源码编译调试' },
-      sub: { en: 'Kotlin 2.4 · Compose 1.13', zh: 'Kotlin 2.4 · Compose 1.13' },
+      sub: { en: 'Kotlin 2.4 · M3 1.5', zh: 'Kotlin 2.4 · M3 1.5' },
       cells: [
-        { label: { en: 'Format', zh: '形态' }, kind: 'text', text: { en: 'Gradle multi-module (android/)', zh: 'Gradle 多模块工程 (android/)' } },
+        { label: { en: 'Format', zh: '形态' }, kind: 'text', text: { en: '2 Gradle modules (:app & :baselineprofile)', zh: '双 Gradle 模块（:app 与 :baselineprofile）' } },
         { label: { en: 'Requirement', zh: '条件' }, kind: 'text', text: { en: 'JDK 25 · Android SDK 37', zh: 'JDK 25 · Android SDK 37' } },
         { label: { en: 'Quality', zh: '规范' }, kind: 'text', text: { en: 'verifyTypography & Boundaries', zh: '字体规范与模块边界检查' } },
         { label: { en: 'Source', zh: '源码' }, kind: 'dashed', text: { en: 'Inspect Source', zh: '访问仓库源码' }, href: GITHUB_URL },
@@ -693,7 +798,7 @@ export const FAQ_COPY = {
           q: { en: 'Where do pasted or picked images live?', zh: '笔记里插入的图片默认存放在哪里？' },
           a: {
             en: 'By default, images save directly beside your Markdown files inside the vault so everything stays offline. If you prefer cloud image URLs, v0.4.0 includes an optional S3-compatible image bed signed with AWS SigV4 (Ktor) and keys encrypted via Android Keystore <code>AES-256-GCM</code>.',
-            zh: '默认直接保存在本地笔记目录旁，完全离线。如果你希望生成图床外链，可以在设置中可选配置任意 S3 兼容图床，密钥经 Android Keystore <code>AES-256-GCM</code> 加密保存，不启用则不触发图片上传。',
+            zh: '默认直接保存在本地笔记目录旁，完全离线。如果你希望生成图床外链，可以在设置中可选配置任意 S3 兼容图床，请求通过 AWS SigV4 签名上传，密钥经 Android Keystore <code>AES-256-GCM</code> 加密保存，不启用则不触发图片上传。',
           },
         },
       ],

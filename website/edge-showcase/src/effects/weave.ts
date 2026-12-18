@@ -2,7 +2,6 @@ import {
   $,
   $$,
   clamp,
-  devicePixelRatioClamped,
   hasFinePointer,
   lerp,
   LifecycleRegistry,
@@ -11,6 +10,12 @@ import {
   roundRectPath,
 } from '../core/runtime';
 import { VAULT_CONSTELLATION_NODES } from '../data/content';
+import {
+  bindResizeAndLoad,
+  lerpRate,
+  syncCanvasViewport,
+  watchReducedMotion,
+} from './motion';
 
 export function initConstellation(reg: LifecycleRegistry): void {
   const host = $<HTMLElement>('#fViz');
@@ -61,23 +66,12 @@ export function initConstellation(reg: LifecycleRegistry): void {
     return [Math.cos(th) * s * rr, u * rr, Math.sin(th) * s * rr];
   });
 
-  const DPR = devicePixelRatioClamped();
-  const RM = prefersReducedMotion();
+  let RM = prefersReducedMotion();
   const FINE = hasFinePointer();
   let W = 0;
   let H = 0;
   let yaw = 0;
-  let pitch = 0;
-
-  const resize = () => {
-    W = host.clientWidth || 500;
-    H = host.clientHeight || 460;
-    cv.width = W * DPR;
-    cv.height = H * DPR;
-    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-  };
-  resize();
-  reg.listen(window, 'resize', resize);
+  let pitch = -0.3;
 
   const proj = (x: number, y: number, z: number, R: number): [number, number, number, number] => {
     const cy = Math.cos(yaw);
@@ -92,21 +86,37 @@ export function initConstellation(reg: LifecycleRegistry): void {
     return [W / 2 + X * R * f, H / 2 + Y * R * f, Z, f];
   };
 
-  reg.whileVisible(host, (t, dt) => {
-    const r = host.getBoundingClientRect();
-    const tx = FINE ? ((mouse.x - (r.left + r.width / 2)) / Math.max(r.width, 1)) * 0.45 : 0;
-    const ty = FINE ? ((mouse.y - (r.top + r.height / 2)) / Math.max(r.height, 1)) * 0.28 : 0;
-    yaw = lerp(yaw, tx, 0.05);
-    pitch = lerp(pitch, -0.3 + ty, 0.05);
+  const drawFrame = (t: number, dt: number) => {
+    if (!W || !H) return;
+    if (RM) {
+      yaw = 0;
+      pitch = -0.3;
+    } else {
+      let tx = 0;
+      let ty = 0;
+      if (FINE && mouse.seen) {
+        const r = host.getBoundingClientRect();
+        const rawX = (mouse.x - (r.left + r.width / 2)) / Math.max(r.width * 0.5, 1);
+        const rawY = (mouse.y - (r.top + r.height / 2)) / Math.max(r.height * 0.5, 1);
+        if (Math.abs(rawX) < 1.3 && Math.abs(rawY) < 1.3) {
+          tx = clamp(rawX, -1, 1) * 0.45;
+          ty = clamp(rawY, -1, 1) * 0.28;
+        }
+      }
+      yaw = lerpRate(yaw, tx, 3.1, dt);
+      pitch = lerpRate(pitch, -0.3 + ty, 3.1, dt);
+    }
 
     ctx.clearRect(0, 0, W, H);
     const R = Math.min(W * 0.4, H * 0.43);
 
+    const dustAngle = RM ? 0 : t * 0.03;
+    const cosA = Math.cos(dustAngle);
+    const sinA = Math.sin(dustAngle);
     ctx.fillStyle = '#bfefff';
     for (const d of dust) {
-      const a = t * 0.03;
-      const x = d[0] * Math.cos(a) - d[2] * Math.sin(a);
-      const z = d[0] * Math.sin(a) + d[2] * Math.cos(a);
+      const x = d[0] * cosA - d[2] * sinA;
+      const z = d[0] * sinA + d[2] * cosA;
       const [px, py, Z, f] = proj(x, d[1], z, R);
       ctx.globalAlpha = clamp(0.08 + (1 - Z) * 0.16, 0.04, 0.32);
       ctx.fillRect(px, py, 1.3 * f, 1.3 * f);
@@ -131,9 +141,10 @@ export function initConstellation(reg: LifecycleRegistry): void {
       ctx.stroke();
     }
 
+    const stepDt = RM ? 0 : clamp(dt, 0, 0.05);
     const P = nodes
       .map((n) => {
-        n.th += n.ring.sp * dt * (RM ? 0 : 1);
+        if (stepDt > 0) n.th += n.ring.sp * stepDt;
         const x = Math.cos(n.th) * n.ring.r;
         const s = Math.sin(n.th) * n.ring.r;
         const [px, py, Z, f] = proj(x, s * Math.sin(n.ring.tilt), s * Math.cos(n.ring.tilt), R);
@@ -165,15 +176,17 @@ export function initConstellation(reg: LifecycleRegistry): void {
       ctx.lineTo(W / 2, H / 2);
       ctx.stroke();
 
-      const k = (t * 0.35 + p.n.ph) % 1;
-      const qx = lerp(p.px, W / 2, k);
-      const qy = lerp(p.py, H / 2, k);
-      ctx.fillStyle = KIND[p.n.kind].c;
-      ctx.globalAlpha = (1 - k) * depth;
-      ctx.beginPath();
-      ctx.arc(qx, qy, 2.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalAlpha = 1;
+      if (!RM) {
+        const k = (t * 0.35 + p.n.ph) % 1;
+        const qx = lerp(p.px, W / 2, k);
+        const qy = lerp(p.py, H / 2, k);
+        ctx.fillStyle = KIND[p.n.kind].c;
+        ctx.globalAlpha = (1 - k) * depth;
+        ctx.beginPath();
+        ctx.arc(qx, qy, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
     }
 
     const big = W > 640;
@@ -200,7 +213,7 @@ export function initConstellation(reg: LifecycleRegistry): void {
         ctx.restore();
       }
 
-      const front = big ? -0.05 : -0.68;
+      const front = big ? -0.05 : -0.22;
       if (p.Z < front) {
         ctx.globalAlpha = clamp((front - p.Z) * 2.4, 0, 0.92);
         ctx.fillStyle = '#e8fff1';
@@ -214,6 +227,26 @@ export function initConstellation(reg: LifecycleRegistry): void {
       }
     }
     ctx.globalAlpha = 1;
+  };
+
+  const resize = () => {
+    const vp = syncCanvasViewport(cv, ctx, host.clientWidth || 500, host.clientHeight || 460);
+    W = vp.w;
+    H = vp.h;
+    drawFrame(RM ? 0 : performance.now() / 1000, 0);
+  };
+
+  RM = watchReducedMotion(reg, (next) => {
+    RM = next;
+    drawFrame(RM ? 0 : performance.now() / 1000, 0);
+  });
+
+  resize();
+  bindResizeAndLoad(reg, host, resize);
+
+  reg.whileVisible(host, (t, dt) => {
+    if (RM) return;
+    drawFrame(t, dt);
   });
 }
 
@@ -223,24 +256,91 @@ export function initStackCards(reg: LifecycleRegistry): void {
   if (!stack || cards.length < 2) return;
 
   let styled = false;
-  reg.whileVisible(stack, () => {
-    if (window.innerWidth <= 860 || prefersReducedMotion()) {
-      if (styled) {
-        cards.forEach((c) => {
-          c.style.transform = '';
-          c.style.filter = '';
-        });
-        styled = false;
-      }
+  let visible = typeof IntersectionObserver === 'undefined';
+  let rafId = 0;
+  let disposed = false;
+
+  const clearCards = () => {
+    if (!styled) return;
+    cards.forEach((c) => {
+      c.style.transform = '';
+      c.style.filter = '';
+    });
+    styled = false;
+  };
+
+  let RM = watchReducedMotion(reg, (next) => {
+    RM = next;
+    if (RM) clearCards();
+    else update();
+  });
+
+  const update = () => {
+    if (disposed) return;
+    if (window.innerWidth <= 860 || RM) {
+      clearCards();
       return;
     }
     styled = true;
     for (let i = 0; i < cards.length - 1; i++) {
       const a = cards[i].getBoundingClientRect();
       const b = cards[i + 1].getBoundingClientRect();
-      const p = clamp(1 - (b.top - a.top) / Math.max(a.height, 1), 0, 1);
+      const baseH = Math.max(cards[i].offsetHeight || a.height, 1);
+      const p = clamp(1 - (b.top - a.top) / baseH, 0, 1);
       cards[i].style.transform = `scale(${(1 - p * 0.055).toFixed(4)})`;
       cards[i].style.filter = `brightness(${(1 - p * 0.32).toFixed(3)})`;
     }
+  };
+
+  const scheduleUpdate = () => {
+    if (disposed || rafId) return;
+    if (window.innerWidth <= 860 || RM) {
+      clearCards();
+      return;
+    }
+    if (typeof requestAnimationFrame === 'undefined') {
+      update();
+      return;
+    }
+    rafId = requestAnimationFrame(() => {
+      rafId = 0;
+      update();
+    });
+  };
+
+  if (typeof IntersectionObserver !== 'undefined') {
+    const io = new IntersectionObserver(
+      ([entry]) => {
+        visible = Boolean(entry?.isIntersecting);
+        if (visible) update();
+      },
+      { rootMargin: '120px' },
+    );
+    io.observe(stack);
+    reg.onCleanup(() => io.disconnect());
+  }
+
+  reg.listen(
+    window,
+    'scroll',
+    () => {
+      if (visible) scheduleUpdate();
+    },
+    { passive: true },
+  );
+  reg.listen(window, 'resize', () => {
+    if (window.innerWidth <= 860) clearCards();
+    else scheduleUpdate();
+  });
+  reg.listen(document, 'app:loaded', update);
+  update();
+
+  reg.onCleanup(() => {
+    disposed = true;
+    if (rafId && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+    clearCards();
   });
 }

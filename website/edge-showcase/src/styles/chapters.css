@@ -6,31 +6,48 @@
 
 .hero,
 .why,
-.index {
+.index,
+.faq {
   background: #0a0b0d;
+  color: #f2f3f5;
+  --fg: #f2f3f5;
+  --fg-dim: rgba(242, 243, 245, 0.68);
+  --line: rgba(255, 255, 255, 0.14);
 }
 
 .ch--gallery {
   background: #eef2f8;
+  color: #111318;
+  --fg: #111318;
+  --fg-dim: rgba(17, 19, 24, 0.66);
+  --line: rgba(17, 19, 24, 0.14);
 }
 
 .ch--craft {
   background: #ffffff;
+  color: #121317;
+  --fg: #121317;
+  --fg-dim: rgba(18, 19, 23, 0.68);
+  --line: rgba(18, 19, 23, 0.14);
 }
 
 .ch--weave {
   background: #00303a;
+  color: #fff;
+  --fg: #fff;
+  --fg-dim: #cde3dd;
+  --line: rgba(255, 255, 255, 0.14);
 }
 
 .gemma,
 .get,
 .foot {
   background: #06070a;
+  color: #fff;
+  --fg: #fff;
+  --fg-dim: rgba(255, 255, 255, 0.7);
+  --line: rgba(255, 255, 255, 0.14);
   position: relative;
-}
-
-.faq {
-  background: #0a0b0d;
 }
 
 .ch__tag {
@@ -69,26 +86,38 @@
   text-underline-offset: 3px;
 }
 
+html[lang='zh-CN'] .ch__title,
+html[lang='zh-CN'] .index__head h2,
+html[lang='zh-CN'] .get__title,
+html[lang='zh-CN'] .faq__title,
+html[lang='zh-CN'] .gemma__title,
+html[lang='zh-CN'] .e-title,
+html[lang='zh-CN'] .e-intro {
+  line-height: 1.12;
+}
+
 /* Word-level clipped upward reveal */
 .split .sw {
   display: inline-block;
   overflow: hidden;
   vertical-align: top;
-  padding: 0.1em 0.12em 0.24em;
-  margin: -0.1em -0.12em -0.24em;
+  padding: 0.14em 0.12em 0.26em;
+  margin: -0.14em -0.12em -0.26em;
 }
 
 .split .sw > span {
   display: inline-block;
   transform: translateY(140%);
-  font-weight: 280;
-  transition: transform 1.05s var(--ease-out), font-weight 1.3s var(--ease-out);
+  opacity: 0;
+  --grad: 60;
+  transition: transform 1.05s var(--ease-out), opacity 0.85s var(--ease-out), --grad 1.2s var(--ease-out);
   transition-delay: calc(var(--wi) * 50ms);
 }
 
 .split.in .sw > span {
   transform: none;
-  font-weight: inherit;
+  opacity: 1;
+  --grad: 0;
 }
 
 .reveal {

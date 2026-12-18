@@ -53,14 +53,16 @@ ${renderSymbolsSprite()}
   </div>
 </div>
 
+<a class="skip-link" href="#main">${lang === 'zh' ? '跳到主要内容' : 'Skip to main content'}</a>
+
 <header class="nav" id="nav">
-  <a href="#top" class="nav__brand" aria-label="Looma home">
-    <img class="nav__mark" src="assets/logo.svg" alt="" />
+  <a href="#top" class="nav__brand" aria-label="${lang === 'zh' ? 'Looma 首页' : 'Looma home'}">
+    <img class="nav__mark" src="assets/logo.svg" alt="" width="24" height="24" />
     <span>${t(CHROME_COPY.brand, lang)}</span>
     <span class="nav__tag">${CHROME_COPY.versionTag}</span>
   </a>
 
-  <nav class="nav__links" aria-label="Sections">
+  <nav class="nav__links" aria-label="${lang === 'zh' ? '页面导航' : 'Sections'}">
     ${CHROME_COPY.nav
       .map(
         (n) =>
@@ -70,7 +72,7 @@ ${renderSymbolsSprite()}
   </nav>
 
   <div class="nav__actions">
-    <button class="lang-toggle" id="langToggle" type="button" aria-label="Switch language">
+    <button class="lang-toggle" id="langToggle" type="button" aria-label="${lang === 'zh' ? '切换语言' : 'Switch language'}">
       <span class="${lang === 'en' ? 'is-selected' : ''}">EN</span>
       <span class="${lang === 'zh' ? 'is-selected' : ''}">中文</span>
     </button>
@@ -78,22 +80,22 @@ ${renderSymbolsSprite()}
       <span>${t(CHROME_COPY.cta, lang)}</span>
       ${iconUse('i-arrow')}
     </a>
-    <button class="nav__menu-btn" id="navMenuBtn" type="button" aria-expanded="false" aria-controls="mobileDrawer" aria-label="Menu">
+    <button class="nav__menu-btn" id="navMenuBtn" type="button" aria-expanded="false" aria-controls="mobileDrawer" aria-label="${lang === 'zh' ? '菜单' : 'Menu'}">
       ${iconUse('i-menu')}
     </button>
   </div>
 </header>
 
-<div class="mobile-drawer" id="mobileDrawer">
+<nav class="mobile-drawer" id="mobileDrawer" aria-label="${lang === 'zh' ? '移动端导航' : 'Mobile navigation'}">
   ${CHROME_COPY.nav
     .map((n) => `<a href="${n.href}" data-nav="${n.id}">${t(n.label, lang)}</a>`)
     .join('')}
   <a href="#get">${t(CHROME_COPY.cta, lang)}</a>
-</div>
+</nav>
 
 <div class="cursor" aria-hidden="true"><i></i></div>
 
-<main>
+<main id="main">
   <!-- ===================================================================
        HERO
        =================================================================== -->
@@ -102,7 +104,7 @@ ${renderSymbolsSprite()}
     <div class="hero__device" id="heroDevice" aria-hidden="true">
       <div class="readout readout--a"><span>${t(HERO_COPY.readouts.aLabel, lang)}</span><b>${t(HERO_COPY.readouts.aVal, lang)}</b></div>
       <div class="readout readout--b"><span>${t(HERO_COPY.readouts.bLabel, lang)}</span><b><em>0</em> ${t(HERO_COPY.readouts.bVal, lang)}</b></div>
-      <div class="readout readout--c"><span>${t(HERO_COPY.readouts.cLabel, lang)}</span><b id="roTokens">768-dim</b></div>
+      <div class="readout readout--c"><span>${t(HERO_COPY.readouts.cLabel, lang)}</span><b id="roTokens">${lang === 'zh' ? '768 维' : '768-dim'}</b></div>
       <div class="readout readout--d"><span>${t(HERO_COPY.readouts.dLabel, lang)}</span><b>${t(HERO_COPY.readouts.dVal, lang)}</b></div>
     </div>
 
@@ -127,7 +129,7 @@ ${renderSymbolsSprite()}
             (chip, i) => `
           <a href="${chip.href}" class="app-chip">
             <span class="app-chip__logo" style="background: rgba(255,255,255,0.08); color: ${chip.accent};">
-              ${i === 0 ? '<svg width="18" height="18"><use href="#g-logo"/></svg>' : i === 1 ? '<svg width="16" height="16"><use href="#i-code"/></svg>' : i === 2 ? '<svg width="16" height="16"><use href="#i-spark"/></svg>' : '<svg width="16" height="16"><use href="#i-cpu"/></svg>'}
+              ${i === 0 ? '<svg aria-hidden="true" width="18" height="18"><use href="#g-logo"/></svg>' : i === 1 ? '<svg aria-hidden="true" width="16" height="16"><use href="#i-code"/></svg>' : i === 2 ? '<svg aria-hidden="true" width="16" height="16"><use href="#i-spark"/></svg>' : '<svg aria-hidden="true" width="16" height="16"><use href="#i-cpu"/></svg>'}
             </span>
             <span>${t(chip.label, lang)}</span>
           </a>`,
@@ -136,7 +138,7 @@ ${renderSymbolsSprite()}
       </div>
     </div>
 
-    <a href="#why" class="hero__scroll" aria-label="Scroll down">
+    <a href="#why" class="hero__scroll" aria-label="${lang === 'zh' ? '向下滚动' : 'Scroll down'}">
       <span>${t(HERO_COPY.scroll, lang)}</span>
       <i></i>
     </a>
@@ -148,6 +150,7 @@ ${renderSymbolsSprite()}
   <section class="why" id="why" data-bg="#0a0b0d" data-theme="dark">
     <div class="wrap">
       <div class="kicker">${t(WHY_COPY.kicker, lang)}</div>
+      <h2 class="visually-hidden">${t(WHY_COPY.kicker, lang)}</h2>
       <p class="manifesto" id="manifesto">${escapeHtml(WHY_COPY.manifesto[lang].text)}</p>
 
       <div class="pillars">
@@ -231,7 +234,7 @@ ${renderSymbolsSprite()}
         <article class="pillar reveal">
           <div class="pillar__art">
             <div class="art-personal" aria-hidden="true">
-              <span class="ap-core"><img src="assets/logo.svg" alt="" /></span>
+              <span class="ap-core"><img src="assets/logo.svg" alt="" width="40" height="40" /></span>
               ${WHY_COPY.orbitLabels[lang]
                 .map(
                   (lbl, i) =>
@@ -276,7 +279,7 @@ ${renderSymbolsSprite()}
     </div>
     <div class="index__float" id="indexFloat" aria-hidden="true">
       ${INDEX_COPY.items
-        .map((item) => `<img data-k="${item.id}" src="${item.image}" alt="" />`)
+        .map((item) => `<img data-k="${item.id}" src="${item.image}" alt="" width="1080" height="2424" />`)
         .join('')}
     </div>
   </section>
@@ -316,17 +319,17 @@ ${renderSymbolsSprite()}
     </div>
 
     <div class="wrap">
-      <div class="g-video reveal" id="gVideo" data-video>
+      <div class="g-video reveal" id="gVideo">
         <div class="g-video__phone">
-          <video muted loop playsinline preload="metadata" poster="assets/demo.gif" data-autoplay>
+          <video width="720" height="1584" muted loop playsinline preload="metadata" poster="assets/screenshots/home.png">
             <source src="assets/demo.mp4" type="video/mp4" />
           </video>
-          <button class="g-video__btn" id="gVideoBtn" data-video-play type="button" aria-label="Pause video">
+          <button class="g-video__btn" id="gVideoBtn" type="button" aria-label="${lang === 'zh' ? '暂停视频' : 'Pause video'}">
             <span class="ico-pause"></span>
           </button>
         </div>
         <div class="g-video__meta">
-          <span class="kicker kicker--dark">Looma v0.4.0 · Android Screen Capture</span>
+          <span class="kicker kicker--dark">${lang === 'zh' ? 'Looma v0.4.0 · Android 真机实录' : 'Looma v0.4.0 · Android Screen Capture'}</span>
           <h3>${t(GALLERY_COPY.videoHeading, lang)}</h3>
           <p>${t(GALLERY_COPY.videoSub, lang)}</p>
           <div class="g-chapters">
@@ -340,7 +343,7 @@ ${renderSymbolsSprite()}
         </div>
       </div>
 
-      <p class="g-desc words" data-words>${t(GALLERY_COPY.statement, lang)}</p>
+      <p class="g-desc words">${t(GALLERY_COPY.statement, lang)}</p>
 
       <div class="g-feat" id="gFeat">
         <div class="g-feat__steps">
@@ -351,7 +354,7 @@ ${renderSymbolsSprite()}
           ${GALLERY_COPY.steps
             .map(
               (st) => `
-            <div class="g-step" data-step="${st.step}">
+            <div class="g-step" data-step="${st.step}" role="button" tabindex="0">
               <span class="g-step__n">${st.num}</span>
               <h3>${t(st.title, lang)}</h3>
               <p>${t(st.body, lang)}</p>
@@ -367,9 +370,9 @@ ${renderSymbolsSprite()}
                 .map(
                   (c, idx) => `
                 <div class="uc" style="--i:${idx}">
-                  <span class="uc__ico">
-                    <svg class="uc__shape"><use href="#${['g-red', 'g-green', 'g-blue', 'g-yellow'][idx]}"/></svg>
-                    <svg class="uc__glyph"><use href="#${['i-obsidian', 'i-code', 'i-cpu', 'i-spark'][idx]}"/></svg>
+                  <span class="uc__ico" aria-hidden="true">
+                    <svg class="uc__shape" aria-hidden="true"><use href="#${['g-red', 'g-green', 'g-blue', 'g-yellow'][idx]}"/></svg>
+                    <svg class="uc__glyph" aria-hidden="true"><use href="#${['i-obsidian', 'i-code', 'i-cpu', 'i-spark'][idx]}"/></svg>
                   </span>
                   <small>${t(c.small, lang)}</small>
                   <b>${t(c.title, lang)}</b>
@@ -382,18 +385,18 @@ ${renderSymbolsSprite()}
             <div class="g-layer g-layer--editor" data-layer="1">
               <div class="g-math-card">
                 <span class="badge">${lang === 'zh' ? 'sora-editor + RaTeX 实时预览' : 'sora-editor + RaTeX Preview'}</span>
-                <pre># Embedding notes
-$$ \operatorname{sim}(q, p) = \frac{q \cdot p}{\|q\|\,\|p\|} $$
+              <pre># Embedding notes
+$$ \\operatorname{sim}(q, p) = \\frac{q \\cdot p}{\\|q\\|\\,\\|p\\|} $$
 - [x] $5 stays plain text
 - [[Zettelkasten method]]</pre>
-                <div class="g-math-formula">sim(q, p) = (q · p) / (‖q‖ ‖p‖)</div>
+                <div class="g-math-formula">sim(<i>q</i>, <i>p</i>) = (<i>q</i> · <i>p</i>) / (&#8214;<i>q</i>&#8214; · &#8214;<i>p</i>&#8214;)</div>
               </div>
               <span class="g-sheen" aria-hidden="true"></span>
             </div>
 
             <div class="g-layer g-layer--img" data-layer="2">
-              <img src="assets/screenshots/home.png" alt="Looma Vault Home" loading="lazy" />
-              <img src="assets/screenshots/vault-gate.png" alt="Looma Safe Vault Access" loading="lazy" />
+              <img src="assets/screenshots/home.png" alt="${lang === 'zh' ? 'Looma 笔记库首页' : 'Looma Vault Home'}" width="1080" height="2424" decoding="async" />
+              <img src="assets/screenshots/vault-gate.png" alt="${lang === 'zh' ? 'Looma 安全笔记库授权入口' : 'Looma Safe Vault Access'}" width="1080" height="2424" decoding="async" />
             </div>
 
             <div class="g-tile__dots"><i></i><i></i><i></i></div>
@@ -410,13 +413,14 @@ $$ \operatorname{sim}(q, p) = \frac{q \cdot p}{\|q\|\,\|p\|} $$
       <div class="marquee" id="marquee">
         <div class="marquee__track" id="marqueeTrack">
           ${[...GALLERY_COPY.shots, ...GALLERY_COPY.shots]
-            .map(
-              (shot) => `
-            <div class="phone-card">
-              <img src="${shot.src}" alt="${t(shot.caption, lang)}" width="1080" height="2424" loading="lazy" draggable="false" />
+            .map((shot, idx) => {
+              const isDup = idx >= GALLERY_COPY.shots.length;
+              return `
+            <div class="phone-card"${isDup ? ' aria-hidden="true"' : ''}>
+              <img src="${shot.src}" alt="${isDup ? '' : t(shot.caption, lang)}" width="1080" height="2424" decoding="async" draggable="false" />
               <span class="phone-card__cap">${t(shot.caption, lang)}</span>
-            </div>`,
-            )
+            </div>`;
+            })
             .join('')}
         </div>
       </div>
@@ -432,7 +436,7 @@ $$ \operatorname{sim}(q, p) = \frac{q \cdot p}{\|q\|\,\|p\|} $$
 
     <div class="wrap e-head">
       <div class="ch__tag">
-        <img class="ch__logo" src="assets/logo.svg" alt="" />
+        <img class="ch__logo" src="assets/logo.svg" alt="" width="26" height="26" />
         <span>${t(CRAFT_COPY.tag, lang)}</span>
       </div>
       <h2 class="e-title">
@@ -450,13 +454,13 @@ $$ \operatorname{sim}(q, p) = \frac{q \cdot p}{\|q\|\,\|p\|} $$
     <div class="wrap polish" id="polish">
       <div class="polish__head">
         <h3 class="split">${nlText(CRAFT_COPY.morphTitle)}</h3>
-        <div class="seg" role="tablist" aria-label="Markdown mode">
-          <button role="tab" type="button" data-mode="raw" aria-selected="true">${t(CRAFT_COPY.tabRaw, lang)}</button>
-          <button role="tab" type="button" data-mode="polished" aria-selected="false">${t(CRAFT_COPY.tabPolished, lang)}</button>
-          <span class="seg__thumb"></span>
+        <div class="seg" role="tablist" aria-label="${lang === 'zh' ? 'Markdown 视图模式' : 'Markdown mode'}">
+          <button id="tabRaw" role="tab" type="button" data-mode="raw" aria-selected="true" aria-controls="polishPanel">${t(CRAFT_COPY.tabRaw, lang)}</button>
+          <button id="tabPolished" role="tab" type="button" data-mode="polished" aria-selected="false" aria-controls="polishPanel">${t(CRAFT_COPY.tabPolished, lang)}</button>
+          <span class="seg__thumb" aria-hidden="true"></span>
         </div>
       </div>
-      <div class="polish__card">
+      <div class="polish__card" id="polishPanel" role="tabpanel" aria-labelledby="tabRaw">
         <div class="polish__bar">
           <span class="polish__rec"><i></i><span id="polishLabel">${t(CRAFT_COPY.labelRaw, lang)}</span></span>
           <span class="polish__chip">${t(CRAFT_COPY.chip, lang)}</span>
@@ -484,7 +488,7 @@ $$ \operatorname{sim}(q, p) = \frac{q \cdot p}{\|q\|\,\|p\|} $$
               (p) => `
             <figure class="e-panel">
               <div class="e-media e-media--${p.kind}">
-                ${p.images.map((img) => `<img src="${img}" alt="${t(p.title, lang)}" loading="lazy" />`).join('')}
+                ${p.images.map((img) => `<img src="${img.src}" alt="${t(img.alt, lang)}" width="1080" height="2424" decoding="async" />`).join('')}
               </div>
               <figcaption>
                 <span>${p.num}</span>
@@ -510,11 +514,11 @@ $$ \operatorname{sim}(q, p) = \frac{q \cdot p}{\|q\|\,\|p\|} $$
     <div class="f-hero">
       <div class="f-hero__viz" id="fViz">
         <canvas id="fCanvas" aria-hidden="true"></canvas>
-        <img class="f-orb" src="assets/logo.svg" alt="" />
+        <img class="f-orb" src="assets/logo.svg" alt="" width="92" height="92" />
       </div>
       <div class="f-hero__text">
         <div class="ch__tag">
-          <img class="ch__logo" src="assets/logo.svg" alt="" />
+          <img class="ch__logo" src="assets/logo.svg" alt="" width="26" height="26" />
           <span>${t(WEAVE_COPY.tag, lang)}</span>
         </div>
         <h2 class="ch__title split">${t(WEAVE_COPY.title, lang)}</h2>
@@ -527,7 +531,7 @@ $$ \operatorname{sim}(q, p) = \frac{q \cdot p}{\|q\|\,\|p\|} $$
     </div>
 
     <div class="wrap">
-      <p class="g-desc f-desc words" data-words>${t(WEAVE_COPY.statement, lang)}</p>
+      <p class="g-desc f-desc words">${t(WEAVE_COPY.statement, lang)}</p>
     </div>
 
     <div class="wrap f-stack">
@@ -544,7 +548,7 @@ $$ \operatorname{sim}(q, p) = \frac{q \cdot p}{\|q\|\,\|p\|} $$
             </ul>
           </div>
           <div class="f-card__media" style="--mbg:${card.mbg}">
-            ${card.images.map((im) => `<img src="${im}" alt="${t(card.title, lang)}" loading="lazy" />`).join('')}
+            ${card.images.map((im) => `<img src="${im.src}" alt="${t(im.alt, lang)}" width="1080" height="2424" decoding="async" />`).join('')}
           </div>
         </article>`,
         )
@@ -582,7 +586,7 @@ $$ \operatorname{sim}(q, p) = \frac{q \cdot p}{\|q\|\,\|p\|} $$
             ${GEMMA_COPY.probes
               .map(
                 (p, idx) =>
-                  `<button class="probe-pill ${idx === 0 ? 'is-active' : ''}" type="button" data-probe="${p.id}">“${escapeHtml(p.query)}”</button>`,
+                  `<button class="probe-pill ${idx === 0 ? 'is-active' : ''}" type="button" data-probe="${p.id}" aria-pressed="${idx === 0 ? 'true' : 'false'}">“${escapeHtml(p.query)}”</button>`,
               )
               .join('')}
           </div>
@@ -590,14 +594,14 @@ $$ \operatorname{sim}(q, p) = \frac{q \cdot p}{\|q\|\,\|p\|} $$
         <div class="probe-grid">
           <div class="probe-col">
             <h4>${t(GEMMA_COPY.keywordCol, lang)}</h4>
-            <div id="probeKeywordBox"></div>
+            <div id="probeKeywordBox" aria-live="polite"></div>
           </div>
           <div class="probe-col probe-col--sem">
             <h4>${t(GEMMA_COPY.semanticCol, lang)}</h4>
-            <div id="probeSemanticBox"></div>
+            <div id="probeSemanticBox" aria-live="polite"></div>
           </div>
         </div>
-        <p class="gemma__note" id="probeExplanation" style="margin-top:14px;font-size:14px;color:rgba(255,255,255,0.72)"></p>
+        <p class="gemma__note" id="probeExplanation" aria-live="polite" style="margin-top:14px;font-size:14px;color:rgba(255,255,255,0.72)"></p>
       </div>
     </div>
 
@@ -624,7 +628,7 @@ $$ \operatorname{sim}(q, p) = \frac{q \cdot p}{\|q\|\,\|p\|} $$
   <section class="get" id="get" data-bg="#06070a" data-theme="dark">
     <div class="wrap">
       <h2 class="get__title split">${nlText(GET_COPY.title)}</h2>
-      <div class="matrix" role="table" aria-label="Looma specifications and downloads">
+      <div class="matrix" role="table" aria-label="${lang === 'zh' ? 'Looma 规格与获取矩阵' : 'Looma specifications and downloads'}">
         <div class="mx-row mx-row--head" role="row">
           ${GET_COPY.cols.map((c) => `<span role="columnheader">${t(c, lang)}</span>`).join('')}
         </div>
@@ -681,7 +685,7 @@ $$ \operatorname{sim}(q, p) = \frac{q \cdot p}{\|q\|\,\|p\|} $$
           (g) => `
         <div class="faq__group" id="${g.id}" style="--c:${g.accent}">
           <h3 class="faq__app">
-            ${g.icon === 'gallery' ? iconUse('g-logo') : g.icon === 'cpu' ? iconUse('i-cpu') : '<img src="assets/logo.svg" alt="" />'}
+            ${g.icon === 'gallery' ? iconUse('g-logo') : g.icon === 'cpu' ? iconUse('i-cpu') : '<img src="assets/logo.svg" alt="" width="40" height="40" />'}
             <span>${t(g.title, lang)}<small>${t(g.sub, lang)}</small></span>
           </h3>
           <div class="faq__list">
@@ -706,21 +710,21 @@ $$ \operatorname{sim}(q, p) = \frac{q \cdot p}{\|q\|\,\|p\|} $$
   <div class="wrap foot__main">
     <div class="foot__intro">
       <div class="foot__brand">
-        <img src="assets/logo.svg" alt="" />
+        <img src="assets/logo.svg" alt="" width="24" height="24" />
         <span>Looma v0.4.0</span>
       </div>
       <p>${t(FOOTER_COPY.intro, lang)}</p>
     </div>
 
     <nav class="foot__col" aria-labelledby="footArch">
-      <h3 id="footArch">${t(FOOTER_COPY.colArch, lang)}</h3>
+      <h2 id="footArch">${t(FOOTER_COPY.colArch, lang)}</h2>
       <ul class="foot__list foot__list--2">
         ${FOOTER_COPY.linksArch.map((l) => `<li><a href="${l.href}">${t(l.label, lang)}</a></li>`).join('')}
       </ul>
     </nav>
 
     <nav class="foot__col" aria-labelledby="footProj">
-      <h3 id="footProj">${t(FOOTER_COPY.colProject, lang)}</h3>
+      <h2 id="footProj">${t(FOOTER_COPY.colProject, lang)}</h2>
       <ul class="foot__list">
         ${FOOTER_COPY.linksProject
           .map(
@@ -734,7 +738,7 @@ $$ \operatorname{sim}(q, p) = \frac{q \cdot p}{\|q\|\,\|p\|} $$
 
   <div class="wrap foot__legal">
     <span>${t(FOOTER_COPY.copyright, lang)}</span>
-    <a href="../labs-showcase/dist/looma-website/browser/index.html" target="_blank" rel="noopener">${lang === 'zh' ? 'Labs 风格历史版本' : 'Labs Edition'}</a>
+    <a href="${RELEASES_URL}" target="_blank" rel="noopener">${lang === 'zh' ? 'v0.4.0 发布页' : 'GitHub Releases'}</a>
     <a href="#top">${lang === 'zh' ? '回到顶部' : 'Back to top'}</a>
   </div>
 
