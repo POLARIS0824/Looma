@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Looma · 本地优先的 Android Markdown 笔记</title>
+  <meta name="description" content="Looma 是本地优先的 Android Markdown 笔记，内置端侧语义搜索。笔记留在自己的文件夹里，搜索在手机 CPU 上运行。">
+  <meta name="theme-color" content="#eef2f8">
+  <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/fonts/google-sans-flex-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@100..900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <script>document.documentElement.classList.add('js');</script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到主要内容</a>
+
+  <header class="site-header" data-header>
+    <div class="wrap header__inner">
+      <a class="brand" href="#top" aria-label="Looma 首页">
+        <img src="assets/logo.svg" width="34" height="34" alt="">
+        <span>Looma</span>
+      </a>
+      <nav class="site-nav" aria-label="页面导航">
+        <a href="#why">本地优先</a>
+        <a href="#search">语义搜索</a>
+        <a href="#features">功能</a>
+        <a href="#gallery">界面</a>
+      </nav>
+      <a class="button button--small button--ink" href="https://github.com/POLARIS0824/Looma/releases/latest" target="_blank" rel="noreferrer">下载 APK</a>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="top" aria-labelledby="hero-title">
+      <div class="hero__decor" aria-hidden="true">
+        <span class="hero__wash"></span>
+        <svg class="decor decor--clover decor--clover-blue" viewBox="0 0 200 200">
+          <g fill="currentColor">
+            <circle cx="62" cy="62" r="48"/>
+            <circle cx="138" cy="62" r="48"/>
+            <circle cx="62" cy="138" r="48"/>
+            <circle cx="138" cy="138" r="48"/>
+          </g>
+        </svg>
+        <span class="decor decor--green"></span>
+        <span class="decor decor--yellow"></span>
+        <span class="decor decor--red"></span>
+      </div>
+
+      <div class="wrap hero__inner">
+        <div class="hero__copy">
+          <h1 id="hero-title">笔记留在本地。<br>搜索懂你的意思。</h1>
+          <p>Looma 是本地优先的 Android Markdown 笔记，内置端侧语义搜索。<br class="hero__copy-break">写下的每一个字，仍然是你自己的 <code>.md</code> 文件。</p>
+          <a class="button button--primary button--large" href="https://github.com/POLARIS0824/Looma/releases/latest" target="_blank" rel="noreferrer">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 3v12m0 0 4-4m-4 4-4-4M5 21h14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            下载 APK
+          </a>
+        </div>
+
+        <div class="hero__visual">
+          <div class="stage" aria-hidden="true">
+            <svg class="stage__threads" viewBox="0 0 520 640" fill="none">
+              <path d="M-40 152C90 62 212 228 350 166C438 126 504 154 560 96"/>
+              <path d="M-30 286C124 190 266 330 408 254C476 218 512 230 566 194"/>
+              <path d="M-20 424C108 332 230 462 370 400C466 356 522 374 562 326"/>
+              <path d="M-10 556C130 472 252 592 392 528C462 496 516 506 560 462"/>
+              <circle cx="350" cy="166" r="5" fill="currentColor"/>
+              <circle cx="408" cy="254" r="5" fill="currentColor"/>
+              <circle cx="230" cy="462" r="5" fill="currentColor"/>
+              <circle cx="392" cy="528" r="5" fill="currentColor"/>
+              <circle cx="124" cy="190" r="3" fill="currentColor"/>
+              <circle cx="476" cy="218" r="3" fill="currentColor"/>
+            </svg>
+          </div>
+          <img class="phone phone--rear" src="assets/screenshots/dark-home.webp" width="720" height="1616" alt="" aria-hidden="true" decoding="async">
+          <img class="phone phone--front" src="assets/screenshots/home.webp" width="720" height="1616" alt="Looma 浅色首页，展示最近笔记、文件夹与笔记卡片" fetchpriority="high" decoding="async">
+        </div>
+      </div>
+    </section>
+
+    <section class="section why" id="why" aria-labelledby="why-title">
+      <div class="wrap">
+        <div class="section-head" data-reveal>
+          <h2 id="why-title">笔记应该留在<br>你手里。</h2>
+          <p>Looma 把笔记正文留在文件夹里，只维护一份可以重建的索引。换一个应用打开，内容仍然完整。</p>
+        </div>
+
+        <div class="pillars">
+          <article class="pillar" data-reveal>
+            <div class="pillar__art art--file" aria-hidden="true">
+              <span class="art-file__sheet art-file__sheet--back"></span>
+              <span class="art-file__sheet art-file__sheet--front">
+                <span class="art-file__ext">.md</span>
+                <span class="art-file__line" style="width:68%"></span>
+                <span class="art-file__line" style="width:90%"></span>
+                <span class="art-file__line" style="width:56%"></span>
+              </span>
+            </div>
+            <h3>文件就是笔记</h3>
+            <p>每篇笔记都是你选定文件夹里的 UTF-8 <code>.md</code> 文件。用 Obsidian 打开同一个文件夹，内容完全一致。</p>
+          </article>
+
+          <article class="pillar" data-reveal style="--delay: 70ms">
+            <div class="pillar__art art--search" aria-hidden="true">
+              <span class="art-search__field">drink to make at home</span>
+              <svg class="art-search__wire" viewBox="0 0 280 172" fill="none">
+                <path d="M126 63C148 92 153 92 172 108" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="3 6"/>
+                <circle cx="198" cy="52" r="4" fill="currentColor"/>
+                <circle cx="232" cy="96" r="3" fill="currentColor"/>
+                <circle cx="72" cy="138" r="3" fill="currentColor"/>
+                <path d="M198 52 232 96" stroke="currentColor" stroke-width="1.2" opacity=".45"/>
+              </svg>
+              <span class="art-search__result">Cold brew</span>
+            </div>
+            <h3>搜索听懂意思</h3>
+            <p>语义搜索在手机 CPU 上把文字变成向量。搜“drink to make at home”，也能找到冷萃咖啡的配方。</p>
+          </article>
+
+          <article class="pillar" data-reveal style="--delay: 140ms">
+            <div class="pillar__art art--offline" aria-hidden="true">
+              <span class="art-offline__row">
+                <span class="art-offline__icon">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 3 3 10.5l7 2.6L13.5 20 21 3Z"/>
+                    <path d="m10 13.1 5.3-5.3" stroke-linecap="round"/>
+                  </svg>
+                </span>
+                <span class="art-offline__label">飞行模式</span>
+                <span class="art-offline__switch"></span>
+              </span>
+              <span class="art-offline__note">
+                <span class="art-offline__note-dot"></span>
+                <span class="art-offline__note-line"></span>
+              </span>
+            </div>
+            <h3>离线也能用</h3>
+            <p>阅读、编辑和搜索都在设备上完成。模型下载后，飞行模式里也能查询自己的笔记库。</p>
+          </article>
+
+          <article class="pillar" data-reveal style="--delay: 210ms">
+            <div class="pillar__art art--links" aria-hidden="true">
+              <svg class="art-links__line" viewBox="0 0 280 172" fill="none">
+                <path d="M44 112C94 48 166 132 228 74" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                <path d="m218 72 12 1-4 11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                <circle cx="44" cy="112" r="4" fill="currentColor"/>
+              </svg>
+              <span class="art-links__card art-links__card--left">Zettelkasten</span>
+              <span class="art-links__card art-links__card--right">Looma roadmap</span>
+            </div>
+            <h3>移动笔记不丢链接</h3>
+            <p>重命名时，指向这篇笔记的 <code>[[双链]]</code> 会一起更新。Backlinks 面板列出每一篇链入的笔记。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="cosmos" id="search" aria-labelledby="search-title" data-header-theme="dark">
+      <div class="wrap cosmos__inner">
+        <div class="cosmos__copy" data-reveal>
+          <h2 id="search-title">搜意思，<br>不只搜字面。</h2>
+          <p>关键词搜索匹配标题、正文和标签，并高亮上下文。开启语义搜索后，Looma 用 EmbeddingGemma 2 在手机 CPU 上生成 768 维向量，<span class="nowrap">把意思相近的笔记排在前面。</span></p>
+          <p class="cosmos__spec">EmbeddingGemma 2 · 768 维 · 端侧 CPU 推理</p>
+
+          <div class="queries" role="group" aria-label="选择示例查询">
+            <button class="query" type="button" data-note="cold-brew" aria-pressed="true">drink to make at home</button>
+            <button class="query" type="button" data-note="zettelkasten" aria-pressed="false">把零散想法连起来</button>
+            <button class="query" type="button" data-note="weekly-review" aria-pressed="false">这周做了什么</button>
+          </div>
+
+          <figure class="result" aria-live="polite">
+            <div class="result__meta">
+              <span class="result__path">Cold brew.md</span>
+              <span class="result__type">语义匹配</span>
+            </div>
+            <h3 class="result__title">Cold brew</h3>
+            <p class="result__body">100 g coarse ground coffee · 1 L cold water · 14 hours in the fridge. Filter twice. Mix 1:1 with milk.</p>
+          </figure>
+        </div>
+
+        <div class="cosmos__stage" data-reveal style="--delay: 120ms">
+          <div class="graph" role="img" aria-label="示意：Looma 示例笔记之间的语义关联。Cold brew、Zettelkasten method 与 Weekly review 分属三个相互连接的簇。">
+            <svg class="graph__lines" viewBox="0 0 700 600" preserveAspectRatio="none" aria-hidden="true"></svg>
+
+            <span class="graph-node is-target" data-group="drink" data-note="cold-brew" style="--x:17%; --y:38%">
+              <span class="graph-node__dot"></span>
+              <span class="graph-node__label">Cold brew</span>
+            </span>
+            <span class="graph-node" data-group="drink" style="--x:29%; --y:26%"><span class="graph-node__dot"></span></span>
+            <span class="graph-node" data-group="drink" style="--x:9%; --y:56%">
+              <span class="graph-node__dot"></span>
+              <span class="graph-node__label">Coffee chat with Mia</span>
+            </span>
+            <span class="graph-node" data-group="drink" style="--x:7%; --y:27%"><span class="graph-node__dot"></span></span>
+            <span class="graph-node" data-group="drink" style="--x:29%; --y:52%"><span class="graph-node__dot"></span></span>
+
+            <span class="graph-node" data-group="ideas" data-note="zettelkasten" style="--x:65%; --y:25%">
+              <span class="graph-node__dot"></span>
+              <span class="graph-node__label">Zettelkasten</span>
+            </span>
+            <span class="graph-node" data-group="ideas" style="--x:75%; --y:14%"><span class="graph-node__dot"></span></span>
+            <span class="graph-node" data-group="ideas" data-side="left" style="--x:86%; --y:11%">
+              <span class="graph-node__dot"></span>
+              <span class="graph-node__label">Embedding notes</span>
+            </span>
+            <span class="graph-node" data-group="ideas" style="--x:57%; --y:37%"><span class="graph-node__dot"></span></span>
+            <span class="graph-node" data-group="ideas" style="--x:77%; --y:40%"><span class="graph-node__dot"></span></span>
+            <span class="graph-node" data-group="ideas" style="--x:90%; --y:8%"><span class="graph-node__dot"></span></span>
+
+            <span class="graph-node" data-group="weekly" data-note="weekly-review" style="--x:52%; --y:67%">
+              <span class="graph-node__dot"></span>
+              <span class="graph-node__label">Weekly review</span>
+            </span>
+            <span class="graph-node" data-group="weekly" style="--x:66%; --y:80%">
+              <span class="graph-node__dot"></span>
+              <span class="graph-node__label">Looma roadmap</span>
+            </span>
+            <span class="graph-node" data-group="weekly" style="--x:41%; --y:85%"><span class="graph-node__dot"></span></span>
+            <span class="graph-node" data-group="weekly" style="--x:80%; --y:67%"><span class="graph-node__dot"></span></span>
+            <span class="graph-node" data-group="weekly" style="--x:61%; --y:92%"><span class="graph-node__dot"></span></span>
+          </div>
+          <p class="graph__caption">关联图为示意，节点来自示例笔记库。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section features" id="features" aria-labelledby="features-title">
+      <div class="wrap">
+        <div class="section-head" data-reveal>
+          <h2 id="features-title">写、读、连接，<br>都在一个应用里。</h2>
+          <p>从源码编辑到渲染阅读，再到 Weave 关联推荐，Looma 把常用的笔记动作放在同一处。</p>
+        </div>
+
+        <div class="feature-row" data-reveal>
+          <div class="feature-copy">
+            <h3>写 Markdown，<br>读得也漂亮。</h3>
+            <p>正文仍是普通的 Markdown。阅读模式负责排版，编辑模式负责输入，保存交给 Looma。</p>
+            <ul class="feature-list">
+              <li>阅读模式支持标题、任务列表、表格、<span class="nowrap">代码块</span>与 <span class="nowrap">LaTeX 公式</span>。</li>
+              <li>源码编辑器带有格式工具栏，修改后<span class="nowrap">自动保存</span>。</li>
+            </ul>
+          </div>
+          <figure class="feature-media feature-media--blue">
+            <svg class="feature-media__threads" viewBox="0 0 640 580" fill="none" aria-hidden="true">
+              <path d="M-30 132C120 36 252 212 396 140C480 98 552 124 680 60"/>
+              <path d="M-20 284C128 180 272 334 424 254C514 206 568 224 670 170"/>
+              <path d="M-20 446C114 348 246 496 388 416C482 364 560 394 670 322"/>
+              <circle cx="396" cy="140" r="5" fill="currentColor"/>
+              <circle cx="424" cy="254" r="5" fill="currentColor"/>
+              <circle cx="246" cy="496" r="4" fill="currentColor"/>
+            </svg>
+            <img class="feature-phone feature-phone--back" src="assets/screenshots/note-edit.webp" width="720" height="1616" loading="lazy" decoding="async" alt="Looma 编辑模式，显示 Markdown 源码与格式工具栏">
+            <img class="feature-phone feature-phone--front" src="assets/screenshots/note-read.webp" width="720" height="1616" loading="lazy" decoding="async" alt="Looma 阅读模式，渲染 LaTeX 公式、代码块，并显示反向链接">
+          </figure>
+        </div>
+
+        <div class="feature-row feature-row--flip" data-reveal>
+          <div class="feature-copy">
+            <h3>相关的笔记，<br>自己靠近。</h3>
+            <p>Weave 结合语义相似度与关键词匹配，推荐可能相关的笔记。看过预览，再把 <code>[[链接]]</code> 插入当前笔记。</p>
+            <ul class="feature-list">
+              <li>支持 <code>[[双链]]</code>、别名、标签、嵌入图片与 <span class="nowrap">YAML frontmatter</span>。</li>
+              <li>重命名笔记时，所有链入的 <code>[[链接]]</code> 一起更新。</li>
+            </ul>
+          </div>
+          <figure class="feature-media feature-media--lilac">
+            <svg class="feature-media__threads" viewBox="0 0 640 580" fill="none" aria-hidden="true">
+              <path d="M-30 110C120 30 248 196 396 130C480 92 552 118 680 48"/>
+              <path d="M-20 318C130 212 270 366 424 282C514 234 570 254 670 196"/>
+              <path d="M-20 464C114 372 246 510 388 436C482 386 562 412 670 340"/>
+              <circle cx="396" cy="130" r="5" fill="currentColor"/>
+              <circle cx="424" cy="282" r="5" fill="currentColor"/>
+            </svg>
+            <img class="feature-phone feature-phone--back" src="assets/screenshots/note-tasks.webp" width="720" height="1616" loading="lazy" decoding="async" alt="Looma 阅读模式里的任务列表与表格">
+            <img class="feature-phone feature-phone--front" src="assets/screenshots/weave.webp" width="720" height="1616" loading="lazy" decoding="async" alt="Weave 关联面板推荐相关笔记，并预览可以插入的双链">
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="gallery" id="gallery" aria-labelledby="gallery-title">
+      <div class="wrap gallery__head" data-reveal>
+        <h2 id="gallery-title">每一种状态，<br>都像 Looma。</h2>
+        <div class="gallery__aside">
+          <p>Material 3 Expressive 的动态取色、圆角卡片与共享元素过渡，填满了从浅色到深色的<span class="nowrap">每个角落</span>。</p>
+          <div class="rail-controls" aria-label="截图导航">
+            <button class="rail-button" type="button" data-rail-prev aria-label="查看上一张截图">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14.5 5-7 7 7 7"/></svg>
+            </button>
+            <button class="rail-button" type="button" data-rail-next aria-label="查看下一张截图">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9.5 5 7 7-7 7"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="gallery__rail" role="region" aria-label="Looma 界面截图，可以左右滚动" tabindex="0">
+        <figure class="shot">
+          <div class="shot__panel">
+            <img src="assets/screenshots/home.webp" width="720" height="1616" loading="lazy" decoding="async" alt="Looma 首页，浅色主题">
+          </div>
+          <figcaption>
+            <strong>首页</strong>
+            <span>最近笔记、文件夹与标签</span>
+          </figcaption>
+        </figure>
+
+        <figure class="shot">
+          <div class="shot__panel">
+            <img src="assets/screenshots/note-read.webp" width="720" height="1616" loading="lazy" decoding="async" alt="Looma 阅读模式，显示公式、代码块与反向链接">
+          </div>
+          <figcaption>
+            <strong>阅读模式</strong>
+            <span>表格、任务列表、代码与公式</span>
+          </figcaption>
+        </figure>
+
+        <figure class="shot">
+          <div class="shot__panel">
+            <img src="assets/screenshots/semantic-search.webp" width="720" height="1616" loading="lazy" decoding="async" alt="Looma 语义搜索结果，用 drink to make at home 找到 Cold brew">
+          </div>
+          <figcaption>
+            <strong>语义搜索</strong>
+            <span>用自然语言找到冷萃咖啡</span>
+          </figcaption>
+        </figure>
+
+        <figure class="shot">
+          <div class="shot__panel">
+            <img src="assets/screenshots/weave.webp" width="720" height="1616" loading="lazy" decoding="async" alt="Looma Weave 关联面板，显示语义与关键词匹配">
+          </div>
+          <figcaption>
+            <strong>Weave 关联</strong>
+            <span>语义与关键词共同推荐</span>
+          </figcaption>
+        </figure>
+
+        <figure class="shot">
+          <div class="shot__panel">
+            <img src="assets/screenshots/dark-home.webp" width="720" height="1616" loading="lazy" decoding="async" alt="Looma 首页，深色主题">
+          </div>
+          <figcaption>
+            <strong>深色主题</strong>
+            <span>跟随系统，也可以手动切换</span>
+          </figcaption>
+        </figure>
+
+        <figure class="shot">
+          <div class="shot__panel">
+            <img src="assets/screenshots/note-edit.webp" width="720" height="1616" loading="lazy" decoding="async" alt="Looma 编辑模式，显示 Markdown 源码与格式工具栏">
+          </div>
+          <figcaption>
+            <strong>源码编辑</strong>
+            <span>Markdown 与格式工具栏</span>
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="start" id="start" aria-labelledby="start-title" data-header-theme="dark">
+      <div class="wrap start__inner">
+        <h2 id="start-title" data-reveal>开始写。<br>内容仍是你的。</h2>
+        <div class="start__aside" data-reveal style="--delay: 100ms">
+          <p>下载 Android APK，或先在源码里看看 Looma 如何把 Markdown、Room 索引与 EmbeddingGemma 2 放在一起。</p>
+          <div class="start__actions">
+            <a class="button button--white button--large" href="https://github.com/POLARIS0824/Looma/releases/latest" target="_blank" rel="noreferrer">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 3v12m0 0 4-4m-4 4-4-4M5 21h14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+              下载 APK
+            </a>
+            <a class="text-link text-link--light" href="https://github.com/POLARIS0824/Looma" target="_blank" rel="noreferrer">
+              查看源码
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 15 15 5M7 5h8v8"/></svg>
+            </a>
+          </div>
+        </div>
+      </div>
+
+      <footer class="footer wrap">
+        <a class="footer__brand" href="#top" aria-label="回到 Looma 页面顶部">
+          <img src="assets/logo.svg" width="28" height="28" alt="">
+          <span>Looma</span>
+        </a>
+        <p class="footer__note">本地优先的 Android Markdown 笔记。GPL-3.0 许可。</p>
+        <nav class="footer__links" aria-label="项目链接">
+          <a href="https://github.com/POLARIS0824/Looma" target="_blank" rel="noreferrer">GitHub</a>
+          <a href="https://github.com/POLARIS0824/Looma/blob/main/README.zh-CN.md" target="_blank" rel="noreferrer">使用文档</a>
+          <a href="https://github.com/POLARIS0824/Looma/blob/main/LICENSE" target="_blank" rel="noreferrer">许可证</a>
+        </nav>
+      </footer>
+    </section>
+  </main>
+
+  <script src="main.js" defer></script>
+</body>
+</html>
