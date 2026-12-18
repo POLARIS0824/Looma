@@ -37,6 +37,7 @@ enum class LoomaDestination(
     @DrawableRes val icon: Int,
 ) {
     Notes(R.string.drawer_notes, R.drawable.ic_note),
+    Agent(R.string.drawer_agent, R.drawable.ic_neurology),
     Trash(R.string.drawer_trash, R.drawable.ic_delete),
     Settings(R.string.drawer_settings, R.drawable.ic_settings),
 }

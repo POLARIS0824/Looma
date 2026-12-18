@@ -51,6 +51,7 @@ import com.example.looma.core.ui.components.isCompactWindow
 import com.example.looma.core.ui.notecard.LocalSharedTransitionScope
 import com.example.looma.core.ui.theme.LoomaTokens
 import com.example.looma.core.vault.VaultStatus
+import com.example.looma.feature.agent.ui.AgentRoute
 import com.example.looma.feature.home.HomeRoute
 import com.example.looma.feature.home.trash.TrashRoute
 import com.example.looma.feature.imagebed.ui.ImageBedSettingsRoute
@@ -226,6 +227,13 @@ fun LoomaNavGraph(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
+            entry<LoomaRoute.Agent>(metadata = fadeMetadata) {
+                AgentRoute(
+                    viewModel = viewModel(factory = app.agent.agentViewModelFactory()),
+                    onOpenSaved = { noteId -> backStack.add(LoomaRoute.Note.from(noteId)) },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
             entry<LoomaRoute.Settings>(metadata = fadeMetadata) {
                 SettingsRoute(
                     viewModel = viewModel(factory = app.settings.settingsViewModelFactory()),
@@ -326,6 +334,7 @@ fun LoomaNavGraph(
     val currentTop = backStack.lastOrNull()
     val currentDestination = when (currentTop) {
         LoomaRoute.Home -> LoomaDestination.Notes
+        LoomaRoute.Agent -> LoomaDestination.Agent
         LoomaRoute.Trash -> LoomaDestination.Trash
         LoomaRoute.Settings,
         LoomaRoute.About,
@@ -373,6 +382,7 @@ fun LoomaNavGraph(
             if (compact) scope.launch { railState.collapse() }
             val target = when (destination) {
                 LoomaDestination.Notes -> LoomaRoute.Home
+                LoomaDestination.Agent -> LoomaRoute.Agent
                 LoomaDestination.Trash -> LoomaRoute.Trash
                 LoomaDestination.Settings -> LoomaRoute.Settings
             }

@@ -16,6 +16,7 @@ import com.example.looma.core.s3.S3Client
 import com.example.looma.core.ui.image.createImageLoader
 import com.example.looma.core.vault.VaultRepository
 import com.example.looma.core.vault.VaultStorageAccess
+import com.example.looma.feature.agent.AgentModule
 import com.example.looma.feature.home.HomeModule
 import com.example.looma.feature.imagebed.ImageBedModule
 import com.example.looma.feature.note.NoteModule
@@ -52,6 +53,15 @@ class LoomaApp : Application(), SingletonImageLoader.Factory {
             noteFiles = noteFiles,
             localModels = localModels,
             appScope = appScope,
+        )
+    }
+    val agent by lazy {
+        AgentModule(
+            context = this,
+            notes = notes,
+            noteIndex = noteIndex,
+            vaults = vaults,
+            search = search.noteSearch,
         )
     }
 

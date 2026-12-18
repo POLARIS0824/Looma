@@ -1,0 +1,298 @@
+package com.example.looma.feature.agent.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.looma.R
+import com.example.looma.core.model.NoteId
+import com.example.looma.core.ui.components.DelayedLoadingIndicator
+import com.example.looma.core.ui.components.ErrorBanner
+import com.example.looma.core.ui.components.PageMaxWidth
+import com.example.looma.core.ui.components.pageMargin
+import com.example.looma.core.ui.theme.LoomaTokens
+import com.example.looma.feature.agent.domain.AgentMessageRole
+import com.example.looma.feature.agent.domain.AgentUiState
+import com.example.looma.feature.agent.ui.components.AgentComposer
+import com.example.looma.feature.agent.ui.components.AgentConversation
+import com.example.looma.feature.agent.ui.components.AgentQuestionLimit
+import com.example.looma.feature.agent.ui.components.AgentSaveDialog
+
+@Composable
+internal fun AgentRoute(
+    viewModel: AgentViewModel,
+    onOpenSaved: (NoteId) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    AgentScreen(
+        state = state,
+        onOpenConfiguration = viewModel::openConfiguration,
+        onDismissConfiguration = viewModel::dismissConfiguration,
+        onTestConnection = viewModel::testConnection,
+        onResetTest = viewModel::resetTest,
+        onSaveConfiguration = viewModel::saveConfiguration,
+        onForgetConfiguration = viewModel::forgetConfiguration,
+        onSend = viewModel::send,
+        onCancel = viewModel::cancelResponse,
+        onNewChat = viewModel::clearConversation,
+        onRetry = viewModel::retryLast,
+        onSaveAnswer = viewModel::saveAnswer,
+        onOpenSaved = onOpenSaved,
+        modifier = modifier,
+    )
+}
+
+@Composable
+internal fun AgentScreen(
+    state: AgentUiState,
+    onOpenConfiguration: () -> Unit,
+    onDismissConfiguration: () -> Unit,
+    onTestConnection: (baseUrl: String, model: String, apiKey: String) -> Unit,
+    onResetTest: () -> Unit,
+    onSaveConfiguration: (baseUrl: String, model: String, apiKey: String) -> Unit,
+    onForgetConfiguration: () -> Unit,
+    onSend: (String) -> Unit,
+    onCancel: () -> Unit,
+    onNewChat: () -> Unit,
+    onRetry: () -> Unit,
+    onSaveAnswer: (messageId: Long, title: String) -> Unit,
+    onOpenSaved: (NoteId) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val input = rememberTextFieldState()
+    var saveTarget by rememberSaveable { mutableStateOf<Long?>(null) }
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val configured = state.config.isConfigured
+    val busy = state.running || state.savingAnswer
+    val firstUserMessage = state.messages.firstOrNull { it.role == AgentMessageRole.USER }?.text
+    val topBarTitle = firstUserMessage?.replace('\n', ' ') ?: stringResource(R.string.agent_title)
+    val openModels = {
+        focus.clearFocus(force = true)
+        keyboard?.hide()
+        onOpenConfiguration()
+    }
+
+    if (state.showConfiguration) {
+        AgentConfigDialog(
+            config = state.config,
+            saving = state.saving,
+            configError = state.configError,
+            test = state.test,
+            onTest = onTestConnection,
+            onResetTest = onResetTest,
+            onSave = onSaveConfiguration,
+            onForget = onForgetConfiguration,
+            onDismiss = onDismissConfiguration,
+        )
+    }
+
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        containerColor = LoomaTokens.colors.page,
+        topBar = {
+            TopAppBar(
+                title = { Text(topBarTitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = LoomaTokens.colors.page,
+                    scrolledContainerColor = LoomaTokens.colors.page,
+                ),
+                actions = {
+                    IconButton(
+                        onClick = openModels,
+                        enabled = !busy,
+                        shapes = IconButtonDefaults.shapes(),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_settings),
+                            contentDescription = stringResource(R.string.agent_open_config),
+                        )
+                    }
+                    if (state.messages.isNotEmpty() && !busy) {
+                        IconButton(onClick = onNewChat, shapes = IconButtonDefaults.shapes()) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_new_chat),
+                                contentDescription = stringResource(R.string.agent_new_chat),
+                            )
+                        }
+                    }
+                },
+            )
+        },
+        bottomBar = {
+            if (configured && state.loaded) {
+                AgentComposer(
+                    input = input,
+                    model = state.config.model,
+                    running = state.running,
+                    busy = state.savingAnswer,
+                    sheetOpen = state.showConfiguration,
+                    onSend = {
+                        val question = input.text.toString()
+                        if (question.isNotBlank() && question.length <= AgentQuestionLimit && !busy) {
+                            onSend(question)
+                            input.clearText()
+                            focus.clearFocus()
+                        }
+                    },
+                    onStop = onCancel,
+                    onModel = openModels,
+                )
+            }
+        },
+    ) { padding ->
+        when {
+            !state.loaded -> AgentLoading(padding)
+            state.messages.isEmpty() -> AgentEmpty(
+                vaultName = state.vaultName.ifBlank { stringResource(R.string.app_name) },
+                configured = configured,
+                keyUnavailable = state.config.apiKeyUnavailable,
+                onOpenConfiguration = openModels,
+                contentPadding = padding,
+            )
+            else -> AgentConversation(
+                messages = state.messages,
+                running = state.running,
+                savingAnswer = state.savingAnswer,
+                saveFailure = state.answerSaveFailure,
+                modelName = state.config.model,
+                onRetry = onRetry,
+                onSaveMessage = { saveTarget = it.id },
+                onOpenSaved = onOpenSaved,
+                contentPadding = padding,
+            )
+        }
+    }
+
+    val messageToSave = saveTarget?.let { id ->
+        state.messages.firstOrNull {
+            it.id == id && it.role == AgentMessageRole.ASSISTANT && it.text.isNotBlank()
+        }
+    }
+    if (messageToSave != null) {
+        val defaultTitle = remember(messageToSave.id) {
+            val index = state.messages.indexOfFirst { it.id == messageToSave.id }
+            val prompt = state.messages.take(index.coerceAtLeast(0))
+                .lastOrNull { it.role == AgentMessageRole.USER }
+                ?.text
+            (prompt ?: messageToSave.text).lineSequence().firstOrNull().orEmpty().trim().take(72)
+        }
+        AgentSaveDialog(
+            answer = messageToSave.text,
+            defaultTitle = defaultTitle,
+            busy = state.savingAnswer || state.running,
+            onSave = { title ->
+                onSaveAnswer(messageToSave.id, title)
+                saveTarget = null
+            },
+            onDismiss = { saveTarget = null },
+        )
+    }
+}
+
+@Composable
+private fun AgentLoading(contentPadding: PaddingValues) {
+    Box(
+        modifier = Modifier.fillMaxSize().padding(contentPadding),
+        contentAlignment = Alignment.Center,
+    ) {
+        DelayedLoadingIndicator(loading = true, size = 40.dp)
+    }
+}
+
+@Composable
+private fun AgentEmpty(
+    vaultName: String,
+    configured: Boolean,
+    keyUnavailable: Boolean,
+    onOpenConfiguration: () -> Unit,
+    contentPadding: PaddingValues,
+) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .heightIn(min = maxHeight)
+                .padding(contentPadding),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                Modifier
+                    .widthIn(max = PageMaxWidth)
+                    .fillMaxWidth()
+                    .padding(horizontal = pageMargin())
+                    .padding(vertical = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    stringResource(R.string.agent_empty_title),
+                    modifier = Modifier.semantics { heading() },
+                    style = MaterialTheme.typography.headlineSmall.copy(lineBreak = LineBreak.Heading),
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    stringResource(R.string.agent_empty_scope, vaultName),
+                    style = MaterialTheme.typography.bodyMedium.copy(lineBreak = LineBreak.Heading),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+                if (!configured) {
+                    if (keyUnavailable) {
+                        ErrorBanner(message = stringResource(R.string.agent_key_unavailable))
+                    }
+                    Text(
+                        stringResource(R.string.agent_empty_no_model),
+                        style = MaterialTheme.typography.bodyMedium.copy(lineBreak = LineBreak.Heading),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                    FilledTonalButton(onClick = onOpenConfiguration, shapes = ButtonDefaults.shapes()) {
+                        Text(stringResource(R.string.agent_configure_button))
+                    }
+                }
+            }
+        }
+    }
+}

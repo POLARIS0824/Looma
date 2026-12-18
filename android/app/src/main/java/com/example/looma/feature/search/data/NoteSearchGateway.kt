@@ -1,0 +1,98 @@
+package com.example.looma.feature.search.data
+
+import com.example.looma.core.index.NoteEntry
+import com.example.looma.core.index.NoteIndex
+import com.example.looma.core.localmodel.LocalModelBusyException
+import com.example.looma.core.vault.VaultRepository
+import com.example.looma.feature.search.api.NoteSearch
+import com.example.looma.feature.search.api.NoteSearchHit
+import com.example.looma.feature.search.api.NoteSearchOutcome
+import com.example.looma.feature.search.api.NoteSearchUnavailable
+import com.example.looma.feature.search.data.semantic.SemanticIndexIncompleteException
+import com.example.looma.feature.search.data.semantic.SemanticIndexMissingException
+import com.example.looma.feature.search.data.semantic.SemanticModelMissingException
+import com.example.looma.feature.search.data.semantic.SemanticSearchRepository
+import com.example.looma.feature.search.data.semantic.SemanticVaultChangedException
+import kotlinx.coroutines.CancellationException
+
+internal class NoteSearchGateway(
+    private val vaults: VaultRepository,
+    private val noteIndex: NoteIndex,
+    private val keywordSearcher: KeywordSearcher,
+    private val semanticSearch: SemanticSearchRepository,
+) : NoteSearch {
+    override suspend fun keyword(query: String, limit: Int): NoteSearchOutcome {
+        val keyword = query.trim()
+        if (keyword.isEmpty() || limit <= 0) return NoteSearchOutcome.Found(emptyList())
+        return try {
+            val vault = vaults.requireCurrentVault()
+            val listing = noteIndex.refresh()
+            val candidates = listing.items.filter { it.id.vaultId == vault.id }
+            val byId = candidates.associateBy { it.id }
+            val hits = keywordSearcher.search(keyword, candidates, limit)
+            if (vaults.requireCurrentVault().id != vault.id) {
+                return NoteSearchOutcome.Unavailable(NoteSearchUnavailable.VAULT_CHANGED)
+            }
+            NoteSearchOutcome.Found(
+                hits.mapNotNull { hit ->
+                    val entry = byId[hit.id] ?: return@mapNotNull null
+                    NoteSearchHit(
+                        id = entry.id,
+                        title = entry.title,
+                        tags = entry.tags.toList(),
+                        snippet = hit.body.firstOrNull()?.text ?: entry.markdownSnippet,
+                    )
+                },
+            )
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            NoteSearchOutcome.Unavailable(NoteSearchUnavailable.FAILED)
+        }
+    }
+
+    override suspend fun semantic(query: String, limit: Int): NoteSearchOutcome {
+        val text = query.trim()
+        if (text.isEmpty() || limit <= 0) return NoteSearchOutcome.Found(emptyList())
+        if (!semanticSearch.supported) {
+            return NoteSearchOutcome.Unavailable(NoteSearchUnavailable.UNSUPPORTED_DEVICE)
+        }
+        return try {
+            val vault = vaults.requireCurrentVault()
+            val listing = noteIndex.refresh()
+            val candidates: List<NoteEntry> = listing.items.filter { it.id.vaultId == vault.id }
+            val byId = candidates.associateBy { it.id }
+            val results = semanticSearch.search(text, candidates).take(limit)
+            if (vaults.requireCurrentVault().id != vault.id) {
+                return NoteSearchOutcome.Unavailable(NoteSearchUnavailable.VAULT_CHANGED)
+            }
+            NoteSearchOutcome.Found(
+                results.mapNotNull { result ->
+                    val entry = byId[result.id] ?: return@mapNotNull null
+                    NoteSearchHit(
+                        id = result.id,
+                        title = entry.title,
+                        tags = entry.tags.toList(),
+                        snippet = result.excerpt,
+                        section = result.section.ifBlank { null },
+                        similarity = result.similarity,
+                    )
+                },
+            )
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: SemanticModelMissingException) {
+            NoteSearchOutcome.Unavailable(NoteSearchUnavailable.MODEL_MISSING)
+        } catch (_: SemanticIndexMissingException) {
+            NoteSearchOutcome.Unavailable(NoteSearchUnavailable.INDEX_MISSING)
+        } catch (_: SemanticIndexIncompleteException) {
+            NoteSearchOutcome.Unavailable(NoteSearchUnavailable.INDEX_INCOMPLETE)
+        } catch (_: SemanticVaultChangedException) {
+            NoteSearchOutcome.Unavailable(NoteSearchUnavailable.VAULT_CHANGED)
+        } catch (_: LocalModelBusyException) {
+            NoteSearchOutcome.Unavailable(NoteSearchUnavailable.BUSY)
+        } catch (_: Exception) {
+            NoteSearchOutcome.Unavailable(NoteSearchUnavailable.FAILED)
+        }
+    }
+}

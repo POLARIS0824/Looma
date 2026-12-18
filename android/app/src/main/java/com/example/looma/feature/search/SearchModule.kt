@@ -6,7 +6,9 @@ import com.example.looma.core.index.NoteIndex
 import com.example.looma.core.localmodel.LocalModelSession
 import com.example.looma.core.note.NoteFiles
 import com.example.looma.core.vault.VaultRepository
+import com.example.looma.feature.search.api.NoteSearch
 import com.example.looma.feature.search.data.KeywordSearcher
+import com.example.looma.feature.search.data.NoteSearchGateway
 import com.example.looma.feature.search.data.SearchDatabase
 import com.example.looma.feature.search.data.SearchHistoryRepository
 import com.example.looma.feature.search.data.semantic.SemanticSearchRepository
@@ -37,6 +39,9 @@ class SearchModule(
             session = localModels,
             scope = appScope,
         )
+    }
+    val noteSearch: NoteSearch by lazy {
+        NoteSearchGateway(vaults, noteIndex, keywordSearcher, semantic)
     }
     internal val weaveFeedback by lazy { WeaveFeedbackStore(database.weaveFeedback()) }
 

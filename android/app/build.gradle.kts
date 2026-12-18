@@ -106,6 +106,7 @@ android {
             useLegacyPackaging = false
         }
         resources {
+            merges += setOf("META-INF/INDEX.LIST", "META-INF/DEPENDENCIES")
             excludes += setOf(
                 "DebugProbesKt.bin",
                 "META-INF/*.version",
@@ -168,6 +169,12 @@ dependencies {
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     implementation(libs.androidx.work.runtime)
+    implementation(libs.google.adk.kotlin.core) {
+        exclude(group = "net.sf.kxml", module = "kxml2")
+    }
+    implementation(libs.google.adk.kotlin.integrations.openai) {
+        exclude(group = "net.sf.kxml", module = "kxml2")
+    }
     implementation(libs.kotlinx.serialization.core)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.markdown.renderer.m3)
