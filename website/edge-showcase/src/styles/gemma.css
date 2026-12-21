@@ -3,6 +3,7 @@
 .gemma {
   position: relative;
   color: #fff;
+  background: #06070a;
 }
 
 .gemma__pin {
@@ -263,12 +264,44 @@
   line-height: 1.5;
 }
 
+.probe-explanation {
+  margin: 14px 0 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: rgba(255, 255, 255, 0.72);
+}
+
 .gemma__cols {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 16px;
   padding-top: 2vh;
-  padding-bottom: 14vh;
+  padding-bottom: 12vh;
+}
+
+.gm-kicker {
+  display: inline-block;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.62);
+}
+
+@media (max-width: 860px) {
+  .gemma__sticky::after {
+    background: linear-gradient(0deg, rgba(6, 7, 10, 0.96) 0%, rgba(6, 7, 10, 0.78) 48%, rgba(6, 7, 10, 0) 72%);
+  }
+  .gemma__copy {
+    left: var(--pad);
+    right: var(--pad);
+    bottom: 5vh;
+    max-width: none;
+  }
+  .probe-grid,
+  .gemma__cols {
+    grid-template-columns: 1fr;
+  }
 }
 
 .gm-card {

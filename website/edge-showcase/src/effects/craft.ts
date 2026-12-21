@@ -133,7 +133,7 @@ export function initPolishDemo(lang: Lang, reg: LifecycleRegistry): void {
 
       s.classList.toggle('is-swapped', swapped);
       s.style.fontWeight = prevWeight;
-      const padded = `${Math.ceil(w + 14)}px`;
+      const padded = `${Math.ceil(w + (s.classList.contains('vocab') ? 16 : 4))}px`;
       s.style.setProperty('--w', padded);
       if (s.classList.contains('add')) {
         s.style.setProperty('--w2', padded);

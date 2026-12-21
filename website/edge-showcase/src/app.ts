@@ -1,23 +1,12 @@
-import {
-  $,
-  $$,
-  ensureGlobalPointerListener,
-  LifecycleRegistry,
-} from './core/runtime';
-import { GALLERY_COPY, Lang, PAGE_META, WHY_COPY } from './data/content';
-import { initFooterWord, initMagnetic, initCursor, initThemesAndNav, runPreloader } from './effects/chrome';
-import { initHorizontal, initPolishDemo, initWaveform } from './effects/craft';
-import {
-  initGalleryFeatures,
-  initGalleryPhysics,
-  initGalleryVideo,
-  initIndexHover,
-  initMarquee,
-} from './effects/gallery';
+import { $, ensureGlobalPointerListener, LifecycleRegistry } from './core/runtime';
+import { GALLERY_COPY, Lang, PAGE_META } from './data/content';
+import { initThemesAndNav, runPreloader } from './effects/chrome';
+import { initPolishDemo } from './effects/craft';
+import { initGalleryVideo } from './effects/gallery';
 import { initCopyBuildCommand, initEmbedding, initGemmaProbe } from './effects/gemma';
-import { initHeroCanvas, initHeroFade } from './effects/hero';
-import { initReveals, initScrollWords, splitHero, splitWords } from './effects/text';
-import { initConstellation, initStackCards } from './effects/weave';
+import { initHeroParallax, initHeroSlides } from './effects/hero-deck';
+import { initShowcaseCarousel } from './effects/showcase';
+import { initReveals } from './effects/text';
 import { renderAppMarkup } from './render/sections';
 
 const STORAGE_KEY = 'looma-edge-lang';
@@ -85,7 +74,6 @@ export class LoomaEdgeApp {
   }
 
   destroy(): void {
-    $<HTMLElement>('.cursor', this.root)?.classList.remove('is-on', 'is-link', 'is-drag');
     const video = $<HTMLVideoElement>('#gVideo video', this.root);
     if (video && !video.paused) {
       video.pause?.();
@@ -105,41 +93,27 @@ export class LoomaEdgeApp {
 
     const reg = this.registry;
 
-    // 1. Text splitting first so element widths stabilize before interactive observers measure.
-    splitHero();
-    $$('.split', this.root).forEach(splitWords);
-
-    // 2. Global chrome & reveal observers
+    // 1. Global chrome & smooth section reveals
     initThemesAndNav(reg);
     initReveals(reg);
-    initScrollWords($('#manifesto', this.root), WHY_COPY.manifesto[this.lang].keys, reg);
-    $$('.g-desc', this.root).forEach((el) => initScrollWords(el, [], reg));
 
-    // 3. Chapter animations & physics
-    initHeroCanvas(reg);
-    initHeroFade(reg);
-    initIndexHover(reg);
-    initGalleryPhysics(reg);
-    initGalleryVideo(GALLERY_COPY.chapters, reg);
-    initGalleryFeatures(reg);
-    initMarquee(reg);
+    // 2. Inset rounded Hero rotating headline + parallax floating cards
+    initHeroSlides(reg);
+    initHeroParallax(reg);
 
-    // 4. Craft & Weave chapters
-    initWaveform(reg);
+    // 3. Edge-peeking Showcase carousel (Morph + Walkthrough Video + Screenshots)
+    initShowcaseCarousel(this.lang, reg);
     initPolishDemo(this.lang, reg);
-    initHorizontal(reg);
-    initConstellation(reg);
-    initStackCards(reg);
+    initGalleryVideo(GALLERY_COPY.chapters, reg);
 
-    // 5. EmbeddingGemma 2 + Interactive controls + Footer
+    // 4. EmbeddingGemma 2 dark 3D vector convergence & interactive probe
     initEmbedding(this.lang, reg);
     initGemmaProbe(this.lang, reg);
-    initCopyBuildCommand(this.lang, reg);
-    initFooterWord(reg);
-    initCursor(reg);
-    initMagnetic(reg);
 
-    // 6. Wire bilingual switcher
+    // 5. Copy Gradle command
+    initCopyBuildCommand(this.lang, reg);
+
+    // 6. Bilingual switcher
     const langBtn = $<HTMLButtonElement>('#langToggle', this.root);
     if (langBtn) {
       reg.listen(langBtn, 'click', () => {

@@ -599,7 +599,8 @@ export function initGalleryVideo(chapters: VideoChapter[], reg: LifecycleRegistr
   if (typeof IntersectionObserver !== 'undefined') {
     const io = new IntersectionObserver(
       ([entry]) => {
-        if (entry?.isIntersecting) {
+        const inactiveSlide = card.closest('.stage-slide:not(.is-active)');
+        if (entry?.isIntersecting && !inactiveSlide) {
           if (!manualPause && !RM) {
             video.play?.().catch(() => undefined);
           }
