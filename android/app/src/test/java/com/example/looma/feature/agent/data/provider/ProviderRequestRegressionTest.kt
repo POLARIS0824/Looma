@@ -26,16 +26,9 @@ import kotlinx.coroutines.test.runTest
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
-import org.junit.Assume.assumeTrue
-import org.junit.Before
 import org.junit.Test
 
 class ProviderRequestRegressionTest {
-    @Before
-    fun requireReproEnv() {
-        assumeTrue("set LOOMA_REPRO_BUGS=1 to run bug reproduction tests", System.getenv("LOOMA_REPRO_BUGS") == "1")
-    }
-
     @Test
     fun invalidGeminiApiKeyIsClassifiedAsAuthenticationFailure() = runTest {
         val http = geminiClient {

@@ -55,8 +55,8 @@ internal class NativeModelClient(
             }.execute { response ->
                 val code = response.status.value
                 if (code !in 200..299) {
-                    response.bodyAsText()
-                    throw ModelRequestException(mapHttpStatus(code))
+                    val body = response.bodyAsText()
+                    throw ModelRequestException(classifyError(httpCode = code, message = body))
                 }
                 val channel = response.bodyAsChannel()
                 val buffer = ByteArray(8192)
@@ -134,6 +134,53 @@ internal fun mapHttpStatus(code: Int): AgentFailure = when (code) {
     429 -> AgentFailure.RATE_LIMITED
     in 500..599 -> AgentFailure.SERVER_ERROR
     else -> AgentFailure.REQUEST_REJECTED
+}
+
+private val AUTH_ERROR_HINTS = listOf(
+    "api_key_invalid",
+    "invalid_api_key",
+    "invalid api key",
+    "api key not valid",
+    "incorrect api key",
+    "invalid x-api-key",
+    "unauthenticated",
+    "authentication_error",
+    "permission_denied",
+    "permission_error",
+)
+
+private val RATE_ERROR_HINTS = listOf(
+    "rate_limit",
+    "rate limit",
+    "insufficient_quota",
+    "resource_exhausted",
+    "too many requests",
+)
+
+internal fun classifyError(
+    httpCode: Int? = null,
+    status: String? = null,
+    code: String? = null,
+    type: String? = null,
+    message: String? = null,
+): AgentFailure {
+    val text = listOfNotNull(status, code, type, message).joinToString(" ").lowercase()
+    val codeText = code?.trim()
+    val authentication = AUTH_ERROR_HINTS.any { it in text } || codeText == "401" || codeText == "403"
+    val rateLimited = RATE_ERROR_HINTS.any { it in text } || codeText == "429"
+    if (httpCode != null) {
+        val mapped = mapHttpStatus(httpCode)
+        return when {
+            mapped == AgentFailure.AUTHENTICATION || authentication -> AgentFailure.AUTHENTICATION
+            mapped == AgentFailure.RATE_LIMITED || rateLimited -> AgentFailure.RATE_LIMITED
+            else -> mapped
+        }
+    }
+    return when {
+        authentication -> AgentFailure.AUTHENTICATION
+        rateLimited -> AgentFailure.RATE_LIMITED
+        else -> AgentFailure.REQUEST_REJECTED
+    }
 }
 
 internal fun mapThrowable(error: Throwable): AgentFailure = when (error) {

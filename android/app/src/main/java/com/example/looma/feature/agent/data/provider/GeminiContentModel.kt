@@ -44,6 +44,8 @@ internal class GeminiContentModel(
 
         val visible = StringBuilder()
         val thinking = StringBuilder()
+        var visibleSignature: String? = null
+        var thinkingSignature: String? = null
         val calls = mutableListOf<GeminiToolCall>()
         var finishReason: FinishReason? = null
 
@@ -56,11 +58,12 @@ internal class GeminiContentModel(
                 val code = error?.optInt("code", -1) ?: -1
                 val status = (error?.opt("status") as? String)?.uppercase()
                 throw ModelRequestException(
-                    if (code == 429 || status == "RESOURCE_EXHAUSTED") {
-                        AgentFailure.RATE_LIMITED
-                    } else {
-                        AgentFailure.REQUEST_REJECTED
-                    },
+                    classifyError(
+                        status = status,
+                        code = code.takeIf { it >= 0 }?.toString(),
+                        type = error?.opt("type") as? String,
+                        message = error?.opt("message") as? String,
+                    ),
                 )
             }
             val blockReason = (root.optJSONObject("promptFeedback")?.opt("blockReason") as? String)
@@ -92,12 +95,20 @@ internal class GeminiContentModel(
                         continue
                     }
                     val piece = part.opt("text") as? String ?: continue
+                    val signature = (part.opt("thoughtSignature") as? String)
+                        ?.takeIf { it.isNotEmpty() }
                     if (part.optBoolean("thought", false)) {
                         thinking.append(piece)
-                        if (stream && piece.isNotEmpty()) emit(partialText(piece, thought = true))
+                        if (signature != null) thinkingSignature = signature
+                        if (stream && piece.isNotEmpty()) {
+                            emit(partialText(piece, thought = true, signature = signature))
+                        }
                     } else {
                         visible.append(piece)
-                        if (stream && piece.isNotEmpty()) emit(partialText(piece, thought = false))
+                        if (signature != null) visibleSignature = signature
+                        if (stream && piece.isNotEmpty()) {
+                            emit(partialText(piece, thought = false, signature = signature))
+                        }
                     }
                 }
             }
@@ -105,8 +116,23 @@ internal class GeminiContentModel(
         }
 
         val finalParts = buildList {
-            if (thinking.isNotBlank()) add(Part(text = thinking.toString(), thought = true))
-            if (visible.isNotEmpty() || calls.isEmpty()) add(Part(text = visible.toString()))
+            if (thinking.isNotBlank()) {
+                add(
+                    Part(
+                        text = thinking.toString(),
+                        thought = true,
+                        thoughtSignature = thinkingSignature?.toByteArray(Charsets.UTF_8),
+                    ),
+                )
+            }
+            if (visible.isNotEmpty() || calls.isEmpty()) {
+                add(
+                    Part(
+                        text = visible.toString(),
+                        thoughtSignature = visibleSignature?.toByteArray(Charsets.UTF_8),
+                    ),
+                )
+            }
             calls.forEach { call ->
                 add(
                     Part(
@@ -161,25 +187,30 @@ internal class GeminiContentModel(
                 "model", "assistant" -> {
                     flushPendingToolParts()
                     val parts = JSONArray()
-                    val calls = content.parts.mapNotNull { it.functionCall }
-                    val visible = content.parts
-                        .filter { it.thought != true && it.functionCall == null }
-                        .mapNotNull { it.text }
-                        .joinToString("")
-                    if (visible.isNotBlank() || calls.isEmpty()) {
-                        parts.put(JSONObject().put("text", visible))
-                    }
                     content.parts.forEach { part ->
-                        val call = part.functionCall ?: return@forEach
-                        val functionCall = JSONObject()
-                            .put("name", call.name)
-                            .put("args", JSONObject(call.args.toJsonElement().toString()))
-                        call.id?.takeIf { it.isNotBlank() }?.let { functionCall.put("id", it) }
-                        val jsonPart = JSONObject().put("functionCall", functionCall)
-                        part.thoughtSignature?.takeIf { it.isNotEmpty() }?.let {
-                            jsonPart.put("thoughtSignature", it.toString(Charsets.UTF_8))
+                        val call = part.functionCall
+                        if (call != null) {
+                            val functionCall = JSONObject()
+                                .put("name", call.name)
+                                .put("args", JSONObject(call.args.toJsonElement().toString()))
+                            call.id?.takeIf { it.isNotBlank() }?.let { functionCall.put("id", it) }
+                            val jsonPart = JSONObject().put("functionCall", functionCall)
+                            part.thoughtSignature?.takeIf { it.isNotEmpty() }?.let {
+                                jsonPart.put("thoughtSignature", it.toString(Charsets.UTF_8))
+                            }
+                            parts.put(jsonPart)
+                            return@forEach
                         }
+                        val text = part.text
+                        val signature = part.thoughtSignature?.takeIf { it.isNotEmpty() }
+                        if (text.isNullOrEmpty() && signature == null) return@forEach
+                        val jsonPart = JSONObject().put("text", text.orEmpty())
+                        if (part.thought == true) jsonPart.put("thought", true)
+                        signature?.let { jsonPart.put("thoughtSignature", it.toString(Charsets.UTF_8)) }
                         parts.put(jsonPart)
+                    }
+                    if (parts.length() == 0) {
+                        parts.put(JSONObject().put("text", ""))
                     }
                     contents.put(JSONObject().put("role", "model").put("parts", parts))
                 }
@@ -262,10 +293,16 @@ internal class GeminiContentModel(
         return body
     }
 
-    private fun partialText(chunk: String, thought: Boolean): LlmResponse = LlmResponse(
+    private fun partialText(chunk: String, thought: Boolean, signature: String? = null): LlmResponse = LlmResponse(
         content = Content(
             role = Role.MODEL,
-            parts = listOf(Part(text = chunk, thought = thought.takeIf { it })),
+            parts = listOf(
+                Part(
+                    text = chunk,
+                    thought = thought.takeIf { it },
+                    thoughtSignature = signature?.toByteArray(Charsets.UTF_8),
+                ),
+            ),
         ),
         partial = true,
     )
