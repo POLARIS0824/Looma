@@ -28,6 +28,7 @@ data class VaultIndexStatus(
     val initialized: Boolean = false,
     val partial: Boolean = false,
     val hasPending: Boolean = false,
+    val enabled: Boolean = false,
 )
 
 class PassageVectorStore(context: Context, private val file: File) :
@@ -81,11 +82,12 @@ class PassageVectorStore(context: Context, private val file: File) :
                 COALESCE(vs.initialized, 0),
                 COALESCE(vs.partial, 0),
                 EXISTS(SELECT 1 FROM dirty WHERE vault=?),
-                EXISTS(SELECT 1 FROM skipped WHERE vault=?)
+                EXISTS(SELECT 1 FROM skipped WHERE vault=?),
+                COALESCE(vs.enabled, CASE WHEN EXISTS(SELECT 1 FROM documents WHERE vault=?) THEN 1 ELSE 0 END)
             FROM (SELECT ? AS vault) q
             LEFT JOIN vault_state vs ON vs.vault = q.vault
         """.trimIndent()
-        return readableDatabase.rawQuery(sql, arrayOf(v, v, v)).use { cursor ->
+        return readableDatabase.rawQuery(sql, arrayOf(v, v, v, v)).use { cursor ->
             if (!cursor.moveToFirst()) {
                 VaultIndexStatus()
             } else {
@@ -94,6 +96,7 @@ class PassageVectorStore(context: Context, private val file: File) :
                     initialized = cursor.getInt(1) != 0,
                     partial = cursor.getInt(2) != 0 || cursor.getInt(4) != 0,
                     hasPending = cursor.getInt(3) != 0,
+                    enabled = cursor.getInt(5) != 0,
                 )
             }
         }
@@ -128,12 +131,22 @@ class PassageVectorStore(context: Context, private val file: File) :
         db.execSQL("UPDATE vault_state SET enabled = 1 WHERE vault = ?", arrayOf(vault.value))
     }
 
-    fun enabled(vault: VaultId): Boolean =
-        any("SELECT 1 FROM vault_state WHERE vault=? AND enabled=1", vault.value) || hasDocuments(vault)
+    fun disable(vault: VaultId) = transaction { db ->
+        db.execSQL("INSERT OR IGNORE INTO vault_state (vault) VALUES (?)", arrayOf(vault.value))
+        db.execSQL("UPDATE vault_state SET enabled = 0 WHERE vault = ?", arrayOf(vault.value))
+    }
+
+    fun enabled(vault: VaultId): Boolean {
+        if (!file.isFile) return false
+        return readableDatabase.rawQuery(
+            "SELECT COALESCE((SELECT enabled FROM vault_state WHERE vault=?), CASE WHEN EXISTS(SELECT 1 FROM documents WHERE vault=?) THEN 1 ELSE 0 END)",
+            arrayOf(vault.value, vault.value),
+        ).use { cursor -> cursor.moveToFirst() && cursor.getInt(0) != 0 }
+    }
 
     fun complete(vault: VaultId) = transaction { db ->
-        db.execSQL("INSERT OR IGNORE INTO vault_state (vault) VALUES (?)", arrayOf(vault.value))
-        db.execSQL("UPDATE vault_state SET enabled = 1, completed = 1 WHERE vault = ?", arrayOf(vault.value))
+        db.execSQL("INSERT OR IGNORE INTO vault_state (vault, enabled) VALUES (?, 1)", arrayOf(vault.value))
+        db.execSQL("UPDATE vault_state SET completed = 1 WHERE vault = ?", arrayOf(vault.value))
     }
 
     fun setPartial(vault: VaultId, partial: Boolean): Boolean {

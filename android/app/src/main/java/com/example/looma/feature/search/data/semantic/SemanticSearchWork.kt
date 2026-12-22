@@ -13,6 +13,7 @@ import androidx.work.workDataOf
 import com.example.looma.core.localmodel.ModelFileDownloader
 import com.example.looma.core.localmodel.selectWorkInfo
 import com.example.looma.core.model.Vault
+import com.example.looma.core.model.VaultId
 import com.example.looma.core.vault.VaultRepository
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
@@ -45,7 +46,8 @@ internal class SemanticSearchWork(
 
     val modelState: Flow<SemanticWorkState>
         get() = if (supported) {
-            combine(observe(MODEL_WORK_NAME), modelVersion) { info, _ ->
+            combine(observe(MODEL_WORK_NAME), modelVersion) { jobs, _ ->
+                val info = selectWorkInfo(jobs) { it.state }
                 val ready = (info == null || info.state.isFinished) && modelIsReady()
                 if (ready) SemanticWorkState.Ready else info.state(false)
             }.distinctUntilChanged()
@@ -53,16 +55,8 @@ internal class SemanticSearchWork(
             flowOf(SemanticWorkState.Unavailable)
         }
 
-    val indexState: Flow<SemanticWorkState> = currentVaultWork(SemanticWorkState.Unavailable) { vault, info ->
-        val status = store.vaultStatus(vault.id)
-        val state = info.state(status.completed)
-        if (state == SemanticWorkState.Ready &&
-            (!status.initialized || status.hasPending || status.partial)
-        ) {
-            SemanticWorkState.Partial
-        } else {
-            state
-        }
+    val indexState: Flow<SemanticWorkState> = currentVaultWork(SemanticWorkState.Unavailable) { vault, jobs ->
+        indexStateOf(vault, jobs)
     }
 
     val hasIndex: Flow<Boolean> = currentVaultWork(false) { vault, _ ->
@@ -100,6 +94,7 @@ internal class SemanticSearchWork(
     }
 
     suspend fun enqueueUpdates(vault: Vault) = scheduling.withLock {
+        if (!withContext(Dispatchers.IO) { store.enabled(vault.id) }) return@withLock
         val name = indexName(vault)
         val jobs = manager.getWorkInfosForUniqueWorkFlow(name).first()
         if (jobs.any { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.BLOCKED }) return@withLock
@@ -110,9 +105,14 @@ internal class SemanticSearchWork(
         Unit
     }
 
-    suspend fun cancelIndex() = scheduling.withLock {
-        val vault = vaults.currentVault.first() ?: return@withLock
-        manager.cancelUniqueWork(indexName(vault)).await()
+    suspend fun cancelIndex() {
+        val vault = vaults.currentVault.first() ?: return
+        cancelIndex(vault.id)
+    }
+
+    suspend fun cancelIndex(vaultId: VaultId) = scheduling.withLock {
+        withContext(Dispatchers.IO) { store.disable(vaultId) }
+        manager.cancelUniqueWork(indexName(vaultId)).await()
         Unit
     }
 
@@ -125,18 +125,45 @@ internal class SemanticSearchWork(
         }
     }
 
-    private fun <T> currentVaultWork(empty: T, read: (Vault, WorkInfo?) -> T): Flow<T> =
+    private fun <T> currentVaultWork(empty: T, read: (Vault, List<WorkInfo>) -> T): Flow<T> =
         vaults.currentVault.distinctUntilChanged().flatMapLatest { vault ->
             if (!supported || vault == null) return@flatMapLatest flowOf(empty)
-            observe(indexName(vault)).map { info ->
-                withContext(Dispatchers.IO) { read(vault, info) }
+            observe(indexName(vault)).map { jobs ->
+                withContext(Dispatchers.IO) { read(vault, jobs) }
             }
         }.distinctUntilChanged()
 
-    private fun observe(name: String): Flow<WorkInfo?> =
-        manager.getWorkInfosForUniqueWorkFlow(name).map { jobs ->
-            selectWorkInfo(jobs) { it.state }
+    private fun observe(name: String): Flow<List<WorkInfo>> = manager.getWorkInfosForUniqueWorkFlow(name)
+
+    private fun indexStateOf(vault: Vault, jobs: List<WorkInfo>): SemanticWorkState {
+        jobs.firstOrNull { it.state == WorkInfo.State.RUNNING }?.let { running ->
+            return SemanticWorkState.Running(
+                completed = running.progress.getInt(COMPLETED, 0),
+                total = running.progress.getInt(TOTAL, 0),
+            )
         }
+        if (jobs.any { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.BLOCKED }) {
+            return SemanticWorkState.Queued
+        }
+        val status = store.vaultStatus(vault.id)
+        if (status.completed) {
+            if (!status.enabled) return SemanticWorkState.Cancelled
+            return if (!status.initialized || status.hasPending || status.partial) {
+                SemanticWorkState.Partial
+            } else {
+                SemanticWorkState.Ready
+            }
+        }
+        if (jobs.any { it.state == WorkInfo.State.FAILED && !it.outputData.getBoolean(VAULT_CHANGED, false) }) {
+            return SemanticWorkState.Failed
+        }
+        val cancelled = jobs.any { job ->
+            job.state == WorkInfo.State.CANCELLED ||
+                (job.state == WorkInfo.State.FAILED && job.outputData.getBoolean(VAULT_CHANGED, false))
+        }
+        if (cancelled) return SemanticWorkState.Cancelled
+        return SemanticWorkState.Idle
+    }
 
     private fun WorkInfo?.state(ready: Boolean): SemanticWorkState = when (this?.state) {
         WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> SemanticWorkState.Queued
@@ -153,7 +180,9 @@ internal class SemanticSearchWork(
         else -> if (ready) SemanticWorkState.Ready else SemanticWorkState.Idle
     }
 
-    private fun indexName(vault: Vault) = "semantic-index-${vault.id.value}"
+    private fun indexName(vault: Vault) = indexName(vault.id)
+
+    private fun indexName(vaultId: VaultId) = "semantic-index-${vaultId.value}"
 
     companion object {
         private const val MODEL_WORK_NAME = "semantic-embedding-model"

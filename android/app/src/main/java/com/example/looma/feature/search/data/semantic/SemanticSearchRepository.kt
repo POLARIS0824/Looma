@@ -10,6 +10,7 @@ import com.example.looma.core.localmodel.ModelFileDownloader
 import com.example.looma.core.model.NoteId
 import com.example.looma.core.model.NoteRevision
 import com.example.looma.core.model.Vault
+import com.example.looma.core.model.VaultId
 import com.example.looma.core.model.removeMarkdownSuffix
 import com.example.looma.core.note.FileFingerprint
 import com.example.looma.core.note.NoteFiles
@@ -86,6 +87,8 @@ class SemanticSearchRepository(
 
     suspend fun cancelIndex() = work.cancelIndex()
 
+    suspend fun cancelIndex(vaultId: VaultId) = work.cancelIndex(vaultId)
+
     suspend fun downloadModel(onProgress: suspend (Int) -> Unit) = withContext(Dispatchers.IO) {
         modelFiles.download(EmbeddingModelCatalog.MODEL, onProgress)
     }
@@ -151,7 +154,6 @@ class SemanticSearchRepository(
         val candidates = tree.notes.entries.map { (path, fingerprint) -> NoteId(vault.id, path) to fingerprint }
         val existingFingerprints = store.fingerprints(vault.id)
         val checkActive = coroutineContext::ensureActive
-        store.enable(vault.id)
         onProgress(0, candidates.size)
         for ((index, entry) in candidates.withIndex()) {
             checkActive()

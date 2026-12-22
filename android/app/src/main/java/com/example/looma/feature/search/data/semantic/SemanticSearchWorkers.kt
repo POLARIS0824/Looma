@@ -13,7 +13,6 @@ import androidx.annotation.StringRes
 import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
-import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.example.looma.LoomaApp
@@ -106,7 +105,7 @@ abstract class SemanticSearchWorker(
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, context.getString(R.string.semantic_work_channel), NotificationManager.IMPORTANCE_LOW),
         )
-        val cancel = WorkManager.getInstance(context).createCancelPendingIntent(id)
+        val cancel = cancelIntent(context)
         val openApp = PendingIntent.getActivity(
             context,
             0,
@@ -131,7 +130,21 @@ abstract class SemanticSearchWorker(
         }
     }
 
+    private fun cancelIntent(context: Context): PendingIntent {
+        val intent = Intent(context, SemanticWorkCancelReceiver::class.java)
+            .putExtra(EXTRA_IS_MODEL, this is SemanticModelDownloadWorker)
+            .apply { inputData.getString(VAULT_ID)?.let { putExtra(EXTRA_VAULT_ID, it) } }
+        return PendingIntent.getBroadcast(
+            context,
+            id.hashCode(),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
     companion object {
         private const val CHANNEL_ID = "semantic_search_tasks"
+        const val EXTRA_VAULT_ID = "cancel_vault_id"
+        const val EXTRA_IS_MODEL = "cancel_is_model"
     }
 }
