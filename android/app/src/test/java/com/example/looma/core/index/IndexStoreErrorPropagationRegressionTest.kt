@@ -20,7 +20,6 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.fail
-import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -38,7 +37,6 @@ class IndexStoreErrorPropagationRegressionTest {
 
     @Before
     fun setUp() {
-        assumeTrue("set LOOMA_REPRO_BUGS=1 to run bug reproduction tests", System.getenv("LOOMA_REPRO_BUGS") == "1")
         val app = ApplicationProvider.getApplicationContext<Application>()
         ShadowEnvironment.setExternalStorageState(Environment.MEDIA_MOUNTED)
         rootDir = File(Environment.getExternalStorageDirectory(), "looma-index-error-${UUID.randomUUID()}").apply {

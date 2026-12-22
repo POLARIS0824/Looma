@@ -19,7 +19,6 @@ import com.example.looma.core.note.StableRead
 import com.example.looma.core.note.fingerprint
 import java.io.File
 import java.time.Instant
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -49,42 +48,37 @@ internal class IndexStore(
 
     override suspend fun apply(change: NoteChange) {
         if (change.changed.isEmpty() && change.removed.isEmpty()) return
-        try {
-            val upserts = mutableListOf<IndexedNote>()
-            val removed = change.removed.toMutableList()
-            for (item in change.changed) {
-                val written = item.written
-                if (written != null) {
-                    upserts += buildIndexedNote(change.vault, item.path, written.text, written.fingerprint)
-                } else {
-                    val file = File(File(change.vault.rootPath).canonicalFile, item.path.relativePath)
-                    when (val read = files.readStable(change.vault, item.path, file.fingerprint())) {
-                        is StableRead.Read -> upserts += buildIndexedNote(
-                            change.vault,
-                            item.path,
-                            read.text,
-                            read.fingerprint,
-                        )
-                        StableRead.Missing -> removed += item.path
-                        StableRead.Changed, StableRead.Unreadable -> Unit
-                    }
+        val upserts = mutableListOf<IndexedNote>()
+        val removed = change.removed.toMutableList()
+        for (item in change.changed) {
+            val written = item.written
+            if (written != null) {
+                upserts += buildIndexedNote(change.vault, item.path, written.text, written.fingerprint)
+            } else {
+                val file = File(File(change.vault.rootPath).canonicalFile, item.path.relativePath)
+                when (val read = files.readStable(change.vault, item.path, file.fingerprint())) {
+                    is StableRead.Read -> upserts += buildIndexedNote(
+                        change.vault,
+                        item.path,
+                        read.text,
+                        read.fingerprint,
+                    )
+                    StableRead.Missing -> removed += item.path
+                    StableRead.Changed, StableRead.Unreadable -> Unit
                 }
             }
-            if (upserts.isEmpty() && removed.isEmpty()) return
-            val delta = IndexDelta(change.vault.id, upserts = upserts, removed = removed)
-            val newVersion = commit(delta, expectedVersion = null) ?: return
-            _changes.tryEmit(
-                IndexChange.Updated(
-                    vault = change.vault,
-                    upserts = upserts.map { it.toEntry() },
-                    removed = removed,
-                    version = newVersion,
-                ),
-            )
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
         }
+        if (upserts.isEmpty() && removed.isEmpty()) return
+        val delta = IndexDelta(change.vault.id, upserts = upserts, removed = removed)
+        val newVersion = commit(delta, expectedVersion = null) ?: return
+        _changes.tryEmit(
+            IndexChange.Updated(
+                vault = change.vault,
+                upserts = upserts.map { it.toEntry() },
+                removed = removed,
+                version = newVersion,
+            ),
+        )
     }
 
     override suspend fun linkHints(vaultId: VaultId): Map<NotePath, LinkHint> =
