@@ -91,6 +91,21 @@ class HomeViewModelTest {
         Dispatchers.resetMain()
     }
 
+    private suspend fun HomeViewModel.awaitNotesSelected(vararg ids: NoteId) {
+        val expected = ids.toSet()
+        withTimeout(5_000) {
+            uiState.first { it.selection is HomeSelection.Notes && it.selection.ids == expected }
+        }
+    }
+
+    private suspend fun HomeViewModel.awaitFolderSelected(path: FolderPath) {
+        withTimeout(5_000) {
+            uiState.first {
+                it.selection is HomeSelection.Folder && it.selection.folder.path == path
+            }
+        }
+    }
+
     private suspend fun withViewModel(block: suspend (HomeViewModel) -> Unit) {
         val vm = HomeViewModel(noteStore, noteIndex)
         val collector = scope.launch { vm.uiState.collect {} }
@@ -184,6 +199,7 @@ class HomeViewModelTest {
             withTimeout(5_000) { vm.uiState.first { it.files.notes.any { n -> n.id == created.id } } }
 
             vm.onNoteLongClick(created.id)
+            vm.awaitNotesSelected(created.id)
             vm.startRename()
             val dialog = withTimeout(5_000) { vm.uiState.first { it.dialog is HomeFileDialog.Rename }.dialog as HomeFileDialog.Rename }
 
@@ -223,6 +239,7 @@ class HomeViewModelTest {
             withTimeout(5_000) { vm.uiState.first { it.files.notes.any { n -> n.id == created.id } } }
 
             vm.onNoteLongClick(created.id)
+            vm.awaitNotesSelected(created.id)
             vm.startProperties()
             val loaded = withTimeout(5_000) {
                 vm.uiState.first { it.dialog is HomeFileDialog.Properties }.dialog as HomeFileDialog.Properties
@@ -255,6 +272,7 @@ class HomeViewModelTest {
 
             val projectsFolder = createdState.files.folders.single { it.path == FolderPath("Projects") }
             vm.onFolderLongClick(projectsFolder)
+            vm.awaitFolderSelected(projectsFolder.path)
             vm.startFolderRename()
             withTimeout(5_000) { vm.uiState.first { it.dialog is HomeFileDialog.RenameFolder } }
             vm.confirmRenameFolder("Work")
@@ -298,6 +316,7 @@ class HomeViewModelTest {
             }
 
             vm.onNoteLongClick(note.id)
+            vm.awaitNotesSelected(note.id)
             vm.moveSelectionTo(null)
             withTimeout(5_000) { vm.uiState.first { it.message?.notice == HomeNotice.InvalidMoveTarget } }
             vm.onMessageShown()
@@ -318,6 +337,7 @@ class HomeViewModelTest {
             }
 
             vm.onNoteLongClick(note.id)
+            vm.awaitNotesSelected(note.id)
             vm.deleteSelected()
             val deletedState = withTimeout(5_000) {
                 vm.uiState.first {
@@ -345,6 +365,7 @@ class HomeViewModelTest {
             withTimeout(5_000) { vm.uiState.first { it.files.folders.any { f -> f.path == folder.path } } }
 
             vm.onFolderLongClick(VaultFolder(folder.vaultId, folder.path))
+            vm.awaitFolderSelected(folder.path)
             vm.startFolderDelete()
             val confirm = withTimeout(5_000) {
                 vm.uiState.first { it.dialog is HomeFileDialog.DeleteFolder }.dialog as HomeFileDialog.DeleteFolder
@@ -384,6 +405,7 @@ class HomeViewModelTest {
             }
 
             vm.onFolderLongClick(source)
+            vm.awaitFolderSelected(source.path)
             vm.moveSelectionTo(dest.path)
             val moved = withTimeout(5_000) {
                 vm.uiState.first {
@@ -422,6 +444,7 @@ class HomeViewModelTest {
             withTimeout(5_000) { vm.uiState.first { it.files.folders.any { f -> f.path == parent.path } } }
 
             vm.onFolderLongClick(parent)
+            vm.awaitFolderSelected(parent.path)
             vm.moveSelectionTo(parent.path)
             withTimeout(5_000) { vm.uiState.first { it.message?.notice == HomeNotice.InvalidMoveTarget } }
             vm.onMessageShown()
@@ -467,6 +490,7 @@ class HomeViewModelTest {
             withTimeout(5_000) { vm.uiState.first { it.files.folders.any { f -> f.path == folder.path } } }
 
             vm.onFolderLongClick(folder)
+            vm.awaitFolderSelected(folder.path)
             vm.startFolderDelete()
             val confirm = withTimeout(5_000) {
                 vm.uiState.first { it.dialog is HomeFileDialog.DeleteFolder }.dialog as HomeFileDialog.DeleteFolder
@@ -503,6 +527,7 @@ class HomeViewModelTest {
             }
 
             vm.onNoteLongClick(first.id)
+            vm.awaitNotesSelected(first.id)
             assertNull(vm.onNoteClick(second.id))
             val selecting = withTimeout(5_000) {
                 vm.uiState.first {
@@ -520,6 +545,7 @@ class HomeViewModelTest {
             }
 
             vm.onNoteLongClick(first.id)
+            vm.awaitNotesSelected(first.id)
             assertNull(vm.onNoteClick(second.id))
             vm.moveSelectionTo(dest.path)
             val moved = withTimeout(5_000) {
@@ -537,6 +563,7 @@ class HomeViewModelTest {
             }
 
             vm.onNoteLongClick(first.id)
+            vm.awaitNotesSelected(first.id)
             assertNull(vm.onNoteClick(second.id))
             vm.deleteSelected()
             val deleted = withTimeout(5_000) {
@@ -572,6 +599,7 @@ class HomeViewModelTest {
             }
 
             vm.onNoteLongClick(alpha.id)
+            vm.awaitNotesSelected(alpha.id)
             vm.startRename()
             val renameDialog = withTimeout(5_000) {
                 vm.uiState.first { it.dialog is HomeFileDialog.Rename }.dialog as HomeFileDialog.Rename
@@ -601,6 +629,7 @@ class HomeViewModelTest {
             withTimeout(5_000) { vm.uiState.first { it.dialog == null } }
 
             vm.onFolderLongClick(target)
+            vm.awaitFolderSelected(target.path)
             vm.startFolderRename()
             withTimeout(5_000) { vm.uiState.first { it.dialog is HomeFileDialog.RenameFolder } }
             vm.confirmRenameFolder("bad/name")
@@ -706,6 +735,7 @@ class HomeViewModelTest {
             }
 
             vm.onNoteLongClick(keep.id)
+            vm.awaitNotesSelected(keep.id)
             assertNull(vm.onNoteClick(drop.id))
             withTimeout(5_000) {
                 vm.uiState.first {
