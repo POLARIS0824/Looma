@@ -3,16 +3,9 @@ package com.example.looma.feature.agent.domain
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
-import org.junit.Before
 import org.junit.Test
 
 class ThinkingCapabilitiesRegressionTest {
-    @Before
-    fun assumeReproEnabled() {
-        assumeTrue("set LOOMA_REPRO_BUGS=1 to run bug reproduction tests", System.getenv("LOOMA_REPRO_BUGS") == "1")
-    }
-
     @Test
     fun openAiCompatibleThinkingModelsSupportThinking() {
         val models = listOf(

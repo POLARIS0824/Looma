@@ -29,7 +29,29 @@ object ThinkingCapabilities {
                     "reason" in normalized
             ProviderProtocol.ANTHROPIC_MESSAGES ->
                 isClaudeThinkingModel(normalized) || "thinking" in normalized
-            ProviderProtocol.OPENAI_CHAT -> false
+            ProviderProtocol.OPENAI_CHAT ->
+                normalized.startsWith("gpt-5") ||
+                    isOpenAiOSeries(normalized) ||
+                    normalized.startsWith("deepseek") ||
+                    normalized.startsWith("kimi") ||
+                    normalized.startsWith("qwen3") ||
+                    normalized.startsWith("qwq") ||
+                    normalized.startsWith("glm-") ||
+                    isClaudeThinkingModel(normalized) ||
+                    isGeminiThinkingModel(normalized) ||
+                    "thinking" in normalized ||
+                    "reasoner" in normalized ||
+                    "-r1" in normalized
+        }
+    }
+
+    fun openAiOffReasoningEffort(modelId: String): String {
+        val normalized = normalize(modelId)
+        return when {
+            isOpenAiOSeries(normalized) -> "low"
+            normalized.startsWith("gpt-5") -> "minimal"
+            isGeminiThinkingModel(normalized) -> "low"
+            else -> "none"
         }
     }
 
@@ -62,6 +84,9 @@ object ThinkingCapabilities {
 
     private fun normalize(modelId: String): String =
         modelId.trim().lowercase().substringAfterLast('/').removePrefix("models/")
+
+    private fun isOpenAiOSeries(normalized: String): Boolean =
+        Regex("""^o\d+(-|$)""").containsMatchIn(normalized)
 
     private fun isGeminiThinkingModel(normalized: String): Boolean =
         normalized.startsWith("gemini-2.5") ||
