@@ -12,7 +12,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -30,7 +29,6 @@ class VaultStorageAccessDownloadsRegressionTest {
 
     @Before
     fun setUp() {
-        assumeTrue("set LOOMA_REPRO_BUGS=1 to run bug reproduction tests", System.getenv("LOOMA_REPRO_BUGS") == "1")
         val app = ApplicationProvider.getApplicationContext<Application>()
         ShadowEnvironment.setExternalStorageState(Environment.MEDIA_MOUNTED)
         storage = VaultStorageAccess(app)

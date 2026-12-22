@@ -22,13 +22,29 @@ class VaultStorageAccess(context: Context) {
     }
 
     fun resolveVaultDirectory(uri: Uri): File? {
-        if (uri.authority != EXTERNAL_STORAGE_AUTHORITY) return null
         val documentId = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull() ?: return null
+        val root = storageRoot()
+        val candidate = when (uri.authority) {
+            EXTERNAL_STORAGE_AUTHORITY -> externalStorageDirectory(documentId, root)
+            DOWNLOADS_AUTHORITY -> downloadsDirectory(documentId, root)
+            else -> null
+        } ?: return null
+        return runCatching { candidate.canonicalFile }.getOrNull()?.takeIf { it.isStrictlyInside(root) }
+    }
+
+    private fun externalStorageDirectory(documentId: String, root: File): File? {
         val volume = documentId.substringBefore(':')
         val relativePath = documentId.substringAfter(':', "")
         if (!volume.equals(PRIMARY_VOLUME, ignoreCase = true) || relativePath.isBlank()) return null
-        val root = storageRoot()
-        return File(root, relativePath).canonicalFile.takeIf { it.isStrictlyInside(root) }
+        return File(root, relativePath)
+    }
+
+    private fun downloadsDirectory(documentId: String, root: File): File? {
+        if (documentId == DOWNLOADS_DOCUMENT_ID) return File(root, Environment.DIRECTORY_DOWNLOADS)
+        if (!documentId.startsWith(RAW_PREFIX)) return null
+        val rawPath = documentId.removePrefix(RAW_PREFIX)
+        if (rawPath.isBlank()) return null
+        return File(rawPath)
     }
 
     // 健康检查
@@ -48,6 +64,9 @@ class VaultStorageAccess(context: Context) {
 
     companion object {
         private const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
+        private const val DOWNLOADS_AUTHORITY = "com.android.providers.downloads.documents"
+        private const val DOWNLOADS_DOCUMENT_ID = "downloads"
+        private const val RAW_PREFIX = "raw:"
         private const val PRIMARY_VOLUME = "primary"
 
         val LEGACY_PERMISSIONS: Array<String> = arrayOf(
