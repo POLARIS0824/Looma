@@ -42,8 +42,9 @@ internal class ModelProviderEditViewModel(
     connectionId: String?,
 ) : ViewModel() {
     private val existing = connectionId?.let { repository.connectionById(it) }
-    private val initial = existing ?: newDraft()
+    private val initial = existing ?: newDraft(connectionId)
     private val id = initial.id
+    private var hydrated = existing != null
 
     val name = TextFieldState(initial.name)
     val baseUrl = TextFieldState(initial.baseUrl.ifEmpty { initial.preset.defaultBaseUrl })
@@ -69,13 +70,41 @@ internal class ModelProviderEditViewModel(
                 .distinctUntilChanged()
                 .collect { stored ->
                     if (stored == null) return@collect
-                    mutable.update { current ->
-                        current.copy(
+                    val current = mutable.value
+                    val untouched = !hydrated &&
+                        name.text.isEmpty() &&
+                        apiKey.text.isEmpty() &&
+                        current.models.isEmpty() &&
+                        baseUrl.text.toString() == initial.baseUrl.ifEmpty { initial.preset.defaultBaseUrl }
+                    if (untouched) {
+                        hydrated = true
+                        name.setTextAndPlaceCursorAtEnd(stored.name)
+                        baseUrl.setTextAndPlaceCursorAtEnd(stored.baseUrl.ifEmpty { stored.preset.defaultBaseUrl })
+                        apiKey.setTextAndPlaceCursorAtEnd(stored.apiKey)
+                        mutable.value = current.copy(
                             saved = true,
-                            status = stored.status,
+                            preset = stored.preset,
+                            protocol = if (stored.preset.selectableProtocol) stored.protocol else stored.preset.protocol,
                             models = stored.models,
+                            status = stored.status,
                             keyUnavailable = stored.keyUnavailable,
                         )
+                    } else {
+                        hydrated = true
+                        mutable.update { state ->
+                            val mergedModels = if (state.models.isEmpty()) {
+                                stored.models
+                            } else {
+                                val existingIds = state.models.map { it.id }.toSet()
+                                state.models + stored.models.filter { it.id !in existingIds }
+                            }
+                            state.copy(
+                                saved = true,
+                                status = stored.status,
+                                models = mergedModels,
+                                keyUnavailable = stored.keyUnavailable,
+                            )
+                        }
                     }
                 }
         }
@@ -233,8 +262,8 @@ internal class ModelProviderEditViewModel(
         )
     }
 
-    private fun newDraft(): ProviderConnection = ProviderConnection(
-        id = UUID.randomUUID().toString(),
+    private fun newDraft(id: String? = null): ProviderConnection = ProviderConnection(
+        id = id ?: UUID.randomUUID().toString(),
         name = "",
         preset = ProviderPreset.OPENAI,
         protocol = ProviderProtocol.OPENAI_CHAT,

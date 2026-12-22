@@ -24,7 +24,6 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -40,7 +39,6 @@ class ModelProviderEditRaceRegressionTest {
 
     @Before
     fun setUp() {
-        assumeTrue("set LOOMA_REPRO_BUGS=1 to run bug reproduction tests", System.getenv("LOOMA_REPRO_BUGS") == "1")
         mainDispatcher = StandardTestDispatcher()
         Dispatchers.setMain(mainDispatcher)
     }
