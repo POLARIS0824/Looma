@@ -46,6 +46,7 @@ internal class NoteDraft {
 
     fun replaceFromDisk(content: String, revision: NoteRevision, selection: TextRange = TextRange.Zero) {
         buffer.onVersionChanged = null
+        buffer.binding = null
         buffer = createBuffer(content, selection)
         markWritten(content, revision)
     }

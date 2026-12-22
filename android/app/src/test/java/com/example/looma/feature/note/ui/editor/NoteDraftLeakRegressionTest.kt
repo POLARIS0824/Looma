@@ -12,8 +12,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
-import org.junit.Assume.assumeTrue
-import org.junit.Before
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -31,11 +29,6 @@ class NoteDraftLeakRegressionTest {
         override fun undo(): Boolean = false
 
         override fun redo(): Boolean = false
-    }
-
-    @Before
-    fun requireReproFlag() {
-        assumeTrue("set LOOMA_REPRO_BUGS=1 to run bug reproduction tests", System.getenv("LOOMA_REPRO_BUGS") == "1")
     }
 
     @Test
