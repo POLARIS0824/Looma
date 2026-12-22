@@ -12,8 +12,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
-import org.junit.Assume.assumeTrue
-import org.junit.Before
 import org.junit.Test
 
 class S3ConnectionProbeRegressionTest {
@@ -25,11 +23,6 @@ class S3ConnectionProbeRegressionTest {
         secretKey = "secret",
         pathStyle = true,
     )
-
-    @Before
-    fun requireBugReproOptIn() {
-        assumeTrue("set LOOMA_REPRO_BUGS=1 to run bug reproduction tests", System.getenv("LOOMA_REPRO_BUGS") == "1")
-    }
 
     @Test
     fun testConnectionSucceedsWithUploadOnlyCredentials() = runTest {

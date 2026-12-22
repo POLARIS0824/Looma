@@ -56,22 +56,28 @@ class S3ClientTest {
     }
 
     @Test
-    fun testConnectionValidatesConfigAndXmlResponse() = runTest {
-        var calls = 0
+    fun testConnectionProbesUploadAndIgnoresDeleteDenial() = runTest {
+        val methods = mutableListOf<HttpMethod>()
+        val probePaths = mutableListOf<String>()
         val client = clientWith { request ->
-            calls++
-            assertEquals(HttpMethod.Get, request.method)
-            assertEquals("2", request.url.parameters["list-type"])
-            assertEquals("1", request.url.parameters["max-keys"])
-            assertEquals("vault/", request.url.parameters["prefix"])
-            respond(
-                content = "<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>",
-                status = HttpStatusCode.OK,
-            )
+            methods += request.method
+            when (request.method) {
+                HttpMethod.Put -> {
+                    probePaths += request.url.encodedPath
+                    respond(
+                        content = "",
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(HttpHeaders.ETag to listOf("\"etag-1\"")),
+                    )
+                }
+                HttpMethod.Delete -> respond(content = "", status = HttpStatusCode.NoContent)
+                else -> error("Unexpected method ${request.method}")
+            }
         }
 
         client.testConnection(validConfig, prefix = "vault/")
-        assertEquals(1, calls)
+        assertEquals(listOf(HttpMethod.Put, HttpMethod.Delete), methods)
+        assertEquals(listOf("/notes/vault/.looma-connection-probe"), probePaths)
 
         try {
             client.testConnection(validConfig.copy(bucket = ""), prefix = "")
@@ -79,16 +85,35 @@ class S3ClientTest {
         } catch (e: S3Exception) {
             assertEquals(S3ErrorKind.InvalidConfig, e.kind)
         }
-        assertEquals(1, calls)
+        assertEquals(2, methods.size)
 
-        val badXmlClient = clientWith {
-            respond(content = "not-xml", status = HttpStatusCode.OK)
+        val uploadOnlyClient = clientWith { request ->
+            if (request.method == HttpMethod.Put) {
+                respond(
+                    content = "",
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ETag to listOf("\"etag-1\"")),
+                )
+            } else {
+                respond(
+                    content = "<Error><Code>AccessDenied</Code></Error>",
+                    status = HttpStatusCode.Forbidden,
+                )
+            }
+        }
+        uploadOnlyClient.testConnection(validConfig, prefix = "")
+
+        val deniedClient = clientWith {
+            respond(
+                content = "<Error><Code>AccessDenied</Code></Error>",
+                status = HttpStatusCode.Forbidden,
+            )
         }
         try {
-            badXmlClient.testConnection(validConfig, prefix = "")
-            fail("Expected InvalidResponse")
+            deniedClient.testConnection(validConfig, prefix = "")
+            fail("Expected AuthFailed")
         } catch (e: S3Exception) {
-            assertEquals(S3ErrorKind.InvalidResponse, e.kind)
+            assertEquals(S3ErrorKind.AuthFailed, e.kind)
         }
     }
 

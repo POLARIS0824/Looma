@@ -96,12 +96,20 @@ class S3Client(
         config: S3EndpointConfig,
         prefix: String,
     ) = withContext(Dispatchers.IO) {
-        listObjectsPage(
+        val probeKey = "$prefix$PROBE_KEY_SUFFIX"
+        uploadBytes(
             config = config,
-            prefix = prefix,
-            maxKeys = 1,
+            objectKey = probeKey,
+            bytes = PROBE_BYTES,
+            contentType = "text/plain",
+            condition = S3PutCondition.Unconditional,
         )
-        Unit
+        try {
+            deleteObject(config, probeKey)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
     }
 
     suspend fun listAllObjects(
@@ -670,6 +678,8 @@ class S3Client(
         const val IN_MEMORY_UPLOAD_THRESHOLD_BYTES = 256 * 1024
         const val MAX_ERROR_BODY_BYTES = 64 * 1024
         const val MAX_XML_RESPONSE_BYTES = 8 * 1024 * 1024
+        const val PROBE_KEY_SUFFIX = ".looma-connection-probe"
+        val PROBE_BYTES = "looma".toByteArray(Charsets.UTF_8)
 
         val AUTH_ERROR_CODES = setOf(
             "InvalidAccessKeyId",
