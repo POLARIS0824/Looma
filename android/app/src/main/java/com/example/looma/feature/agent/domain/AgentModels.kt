@@ -76,3 +76,8 @@ object AgentToolNames {
     const val READ_NOTE = "read_note"
     const val SEMANTIC_SEARCH = "semantic_search"
 }
+
+internal class ModelRequestException(
+    val failure: AgentFailure,
+    cause: Throwable? = null,
+) : RuntimeException(failure.name, cause)

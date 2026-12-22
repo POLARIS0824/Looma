@@ -1,6 +1,6 @@
 package com.example.looma.feature.agent.data
 
-import com.example.looma.feature.agent.data.provider.KtorModelClient
+import com.example.looma.feature.agent.data.provider.ProviderCatalogClient
 import com.example.looma.feature.agent.domain.AgentModelChoice
 import com.example.looma.feature.agent.domain.ConnectionStatus
 import com.example.looma.feature.agent.domain.ProviderConnection
@@ -18,7 +18,7 @@ import kotlinx.coroutines.launch
 
 internal class AgentProviderRepository(
     private val store: AgentProviderStore,
-    private val client: KtorModelClient,
+    private val client: ProviderCatalogClient,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val connectionJobs = mutableMapOf<String, Job>()

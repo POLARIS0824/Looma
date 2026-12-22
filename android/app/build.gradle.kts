@@ -172,6 +172,9 @@ dependencies {
     implementation(libs.google.adk.kotlin.core) {
         exclude(group = "net.sf.kxml", module = "kxml2")
     }
+    implementation(libs.google.adk.kotlin.integrations.openai) {
+        exclude(group = "net.sf.kxml", module = "kxml2")
+    }
     implementation(libs.kotlinx.serialization.core)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.markdown.renderer.m3)

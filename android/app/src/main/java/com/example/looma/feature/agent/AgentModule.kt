@@ -8,7 +8,8 @@ import com.example.looma.core.vault.VaultRepository
 import com.example.looma.feature.agent.data.AgentProviderRepository
 import com.example.looma.feature.agent.data.AgentProviderStore
 import com.example.looma.feature.agent.data.AdkAgentRuntime
-import com.example.looma.feature.agent.data.provider.KtorModelClient
+import com.example.looma.feature.agent.data.provider.AgentModelFactory
+import com.example.looma.feature.agent.data.provider.ProviderCatalogClient
 import com.example.looma.feature.agent.ui.AgentViewModel
 import com.example.looma.feature.agent.ui.providers.ModelProviderEditViewModel
 import com.example.looma.feature.agent.ui.providers.ModelProvidersViewModel
@@ -23,15 +24,16 @@ class AgentModule(
     private val search: NoteSearch,
     httpClient: HttpClient,
 ) {
-    private val client = KtorModelClient(httpClient)
+    private val catalog = ProviderCatalogClient(httpClient)
+    private val models = AgentModelFactory(httpClient)
     private val repository = AgentProviderRepository(
         store = AgentProviderStore(context.applicationContext),
-        client = client,
+        client = catalog,
     )
 
     fun agentViewModelFactory(): ViewModelProvider.Factory = AgentViewModel.factory(
         repository = repository,
-        runtime = AdkAgentRuntime(notes, noteIndex, vaults, search, client),
+        runtime = AdkAgentRuntime(notes, noteIndex, vaults, search, models),
         vaults = vaults,
         notes = notes,
     )

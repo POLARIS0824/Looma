@@ -29,19 +29,7 @@ object ThinkingCapabilities {
                     "reason" in normalized
             ProviderProtocol.ANTHROPIC_MESSAGES ->
                 isClaudeThinkingModel(normalized) || "thinking" in normalized
-            ProviderProtocol.OPENAI_CHAT ->
-                normalized.startsWith("gpt-5") ||
-                    isOpenAiOSeries(normalized) ||
-                    normalized.startsWith("deepseek") ||
-                    normalized.startsWith("kimi") ||
-                    normalized.startsWith("qwen3") ||
-                    normalized.startsWith("qwq") ||
-                    normalized.startsWith("glm-") ||
-                    isClaudeThinkingModel(normalized) ||
-                    isGeminiThinkingModel(normalized) ||
-                    "thinking" in normalized ||
-                    "reasoner" in normalized ||
-                    "-r1" in normalized
+            ProviderProtocol.OPENAI_CHAT -> false
         }
     }
 
@@ -72,17 +60,6 @@ object ThinkingCapabilities {
         }
     }
 
-    fun openAiOffReasoningEffort(modelId: String): String {
-        val normalized = normalize(modelId)
-        return when {
-            isOpenAiOSeries(normalized) -> "low"
-            normalized == "gpt-5" || normalized.startsWith("gpt-5-") -> "minimal"
-            normalized.startsWith("gemini-3") || normalized.startsWith("gemini-4") -> "low"
-            normalized.startsWith("deepseek") -> "none"
-            else -> "none"
-        }
-    }
-
     private fun normalize(modelId: String): String =
         modelId.trim().lowercase().substringAfterLast('/').removePrefix("models/")
 
@@ -100,7 +77,4 @@ object ThinkingCapabilities {
         val minor = match.groupValues[2].toIntOrNull() ?: 0
         return major >= 4 || (major == 3 && minor >= 7)
     }
-
-    private fun isOpenAiOSeries(normalized: String): Boolean =
-        normalized.length >= 2 && normalized[0] == 'o' && normalized[1].isDigit()
 }

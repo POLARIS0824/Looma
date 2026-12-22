@@ -5,8 +5,7 @@ import com.example.looma.core.model.VaultId
 import com.example.looma.core.note.NoteStore
 import com.example.looma.core.vault.VaultRepository
 import com.example.looma.feature.agent.data.provider.AgentModelBinding
-import com.example.looma.feature.agent.data.provider.KtorModelClient
-import com.example.looma.feature.agent.data.provider.ProviderAdkModel
+import com.example.looma.feature.agent.data.provider.AgentModelFactory
 import com.example.looma.feature.agent.domain.AgentFailure
 import com.example.looma.feature.agent.domain.ModelRequestException
 import com.example.looma.feature.agent.domain.ProviderConnection
@@ -18,8 +17,10 @@ import com.google.adk.kt.agents.RunConfig
 import com.google.adk.kt.agents.StreamingMode
 import com.google.adk.kt.agents.ToolExecutionMode
 import com.google.adk.kt.events.Event
+import com.google.adk.kt.models.openai.ChatCompletionsApiException
 import com.google.adk.kt.runners.InMemoryRunner
 import com.google.adk.kt.types.Content
+import com.google.adk.kt.types.FinishReason
 import com.google.adk.kt.types.Part
 import com.google.adk.kt.types.Role
 import io.ktor.client.plugins.HttpRequestTimeoutException
@@ -66,7 +67,7 @@ internal class AdkAgentRuntime(
     private val noteIndex: NoteIndex,
     private val vaults: VaultRepository,
     private val search: NoteSearch,
-    private val modelClient: KtorModelClient,
+    private val models: AgentModelFactory,
 ) : AutoCloseable {
     private var active: ActiveSession? = null
     @Volatile
@@ -94,8 +95,11 @@ internal class AdkAgentRuntime(
                 toolExecutionMode = ToolExecutionMode.SEQUENTIAL,
             ),
         ).collect { event ->
-            event.errorMessage?.let { message ->
-                throw AgentOperationException(AgentFailure.PROVIDER_ERROR)
+            event.errorMessage?.let {
+                val reason = event.finishReason
+                if (reason != FinishReason.MAX_TOKENS && reason != FinishReason.STOP) {
+                    throw AgentOperationException(AgentFailure.PROVIDER_ERROR)
+                }
             }
             if (event.author != AGENT_NAME) return@collect
             if (event.partial) {
@@ -149,7 +153,7 @@ internal class AdkAgentRuntime(
         val agent = LlmAgent(
             name = TEST_AGENT_NAME,
             description = "Connectivity check for the configured model service.",
-            model = ProviderAdkModel(modelClient) { testBinding },
+            model = models.create { testBinding },
             instruction = Instruction("Reply with OK."),
         )
         val runner = InMemoryRunner(agent = agent, appName = TEST_APP_NAME)
@@ -199,7 +203,7 @@ internal class AdkAgentRuntime(
         val agent = LlmAgent(
             name = AGENT_NAME,
             description = "Looma notes assistant with read-only access to local notes and semantic search.",
-            model = ProviderAdkModel(modelClient) { activeBinding },
+            model = models.create { activeBinding },
             instruction = Instruction(SYSTEM_INSTRUCTION),
             tools = loomaAgentTools(
                 vaultId = vault.id,
@@ -284,6 +288,16 @@ private fun Any?.toJsonValue(): JsonElement = when (this) {
 internal fun Throwable.toAgentFailure(): AgentFailure {
     val causes = generateSequence(this) { it.cause }.take(8).toList()
     causes.filterIsInstance<ModelRequestException>().firstOrNull()?.let { return it.failure }
+    causes.filterIsInstance<ChatCompletionsApiException>().firstOrNull()?.let {
+        return when (it.statusCode) {
+            401, 403 -> AgentFailure.AUTHENTICATION
+            408 -> AgentFailure.TIMEOUT
+            429 -> AgentFailure.RATE_LIMITED
+            in 500..599 -> AgentFailure.SERVER_ERROR
+            null -> AgentFailure.PROVIDER_ERROR
+            else -> AgentFailure.REQUEST_REJECTED
+        }
+    }
     causes.filterIsInstance<AgentOperationException>().firstOrNull()?.let { return it.failure }
     if (causes.any { it is HttpRequestTimeoutException || it is SocketTimeoutException }) {
         return AgentFailure.TIMEOUT
