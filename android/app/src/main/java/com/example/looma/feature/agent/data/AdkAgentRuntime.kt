@@ -9,6 +9,8 @@ import com.example.looma.feature.agent.data.provider.AgentModelFactory
 import com.example.looma.feature.agent.domain.AgentFailure
 import com.example.looma.feature.agent.domain.ModelRequestException
 import com.example.looma.feature.agent.domain.ProviderConnection
+import com.example.looma.feature.agent.domain.ProviderProtocol
+import com.example.looma.feature.agent.domain.ThinkingCapabilities
 import com.example.looma.feature.agent.domain.ThinkingEffort
 import com.example.looma.feature.search.api.NoteSearch
 import com.google.adk.kt.agents.Instruction
@@ -191,8 +193,9 @@ internal class AdkAgentRuntime(
         effort: ThinkingEffort,
     ): ActiveSession {
         val vault = vaults.requireCurrentVault()
+        val key = SessionKey.of(connection, modelId, effort)
         val existing = active
-        if (existing != null && existing.vaultId == vault.id) {
+        if (existing != null && existing.vaultId == vault.id && existing.key == key) {
             activeBinding = AgentModelBinding(connection, modelId, effort, existing.sessionId)
             return existing
         }
@@ -219,16 +222,39 @@ internal class AdkAgentRuntime(
             runner = runner,
             sessionId = sessionId,
             vaultId = vault.id,
+            key = key,
         ).also { active = it }
     }
 
     private fun userContent(prompt: String): Content =
         Content(role = Role.USER, parts = listOf(Part(text = prompt)))
 
+    private data class SessionKey(
+        val connectionId: String,
+        val protocol: ProviderProtocol,
+        val baseUrl: String,
+        val modelId: String,
+        val anthropicThinking: Boolean,
+    ) {
+        companion object {
+            fun of(connection: ProviderConnection, modelId: String, effort: ThinkingEffort): SessionKey =
+                SessionKey(
+                    connectionId = connection.id,
+                    protocol = connection.protocol,
+                    baseUrl = connection.effectiveBaseUrl(),
+                    modelId = modelId,
+                    anthropicThinking = connection.protocol == ProviderProtocol.ANTHROPIC_MESSAGES &&
+                        effort != ThinkingEffort.OFF &&
+                        ThinkingCapabilities.supportsThinking(connection.protocol, modelId),
+                )
+        }
+    }
+
     private class ActiveSession(
         val runner: InMemoryRunner,
         val sessionId: String,
         val vaultId: VaultId,
+        val key: SessionKey,
     )
 
     private companion object {
