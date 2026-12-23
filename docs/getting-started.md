@@ -75,6 +75,7 @@ Keyword search finds nothing for that query. Semantic search puts **Cold brew** 
 
 ## Next steps
 
+- [Ask your notes with Agent](guides/agent.md) to add a model provider and chat with your vault.
 - [Share the vault with Obsidian](guides/obsidian.md).
 - [Configure the S3 image bed](guides/sync.md#upload-images-to-s3) to host inserted images in an S3-compatible bucket.
 - Read the [FAQ](faq.md) for permissions, privacy, and file limits.

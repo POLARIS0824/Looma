@@ -8,6 +8,7 @@ Start with the tutorial, then use the guides for specific tasks.
 
 ## Guides
 
+- [Ask your notes with Agent](guides/agent.md) shows how to add a model provider and chat with the vault.
 - [Use Looma with Obsidian](guides/obsidian.md) explains how to share one vault between a computer and a phone.
 
 ## Background
@@ -17,10 +18,10 @@ Start with the tutorial, then use the guides for specific tasks.
 
 ## Legacy guides (v0.2.0 to v0.3.0)
 
-The **Ask** vault agent and two-way S3/R2 vault sync shipped in earlier releases (v0.2.0 to v0.3.0) and are omitted from the current streamlined release. Their guides stay here for reference.
+The original **Ask** vault agent and two-way R2 and S3 vault sync shipped in v0.2.0 to v0.3.0 and were removed in 0.4.0. Their guides stay here for reference. For the current vault assistant, see [Ask your notes with Agent](guides/agent.md).
 
-- [Sync with R2 or S3 (Legacy)](guides/sync.md) documents legacy two-way sync and the still-active **S3 image bed**.
-- [Set up Ask (Legacy)](guides/ask.md) documents the legacy vault agent, model backends, and custom skills.
+- [Sync with R2 or S3 (Legacy)](guides/sync.md) documents legacy two-way sync and the active **S3 image bed**.
+- [Set up Ask (Legacy)](guides/ask.md) documents the original vault agent, model backends, and custom skills.
 
 ## For contributors
 

@@ -10,8 +10,9 @@ On Android 9 and 10, Looma asks for the storage permission instead.
 
 Not by default. Looma has no account system and no analytics. Network traffic happens only when you opt in to one of these actions:
 
-- **Semantic search model download** fetches the EmbeddingGemma 2 model file (~165 MB) once from Hugging Face and verifies its SHA-256 hash. After download, indexing and search run offline on your phone's CPU.
-- **S3 image bed** uploads images you insert to the S3-compatible bucket you configure.
+- **Semantic search model download.** Looma fetches the EmbeddingGemma 2 model file (about 165 MB) once from Hugging Face and verifies its SHA-256 hash. After download, indexing and search run offline on your phone's CPU.
+- **Agent.** When you ask a question with a model provider configured, Looma sends your prompt, related note excerpts, and tool results to that provider. Nothing leaves the device until you ask. Looma stores API keys encrypted on the device.
+- **S3 image bed.** Looma uploads images you insert to the S3-compatible bucket you configure.
 
 ## Which folders can I use as a vault?
 
@@ -33,9 +34,9 @@ Another app or a file sync tool changed a note while you edited it. Looma kept b
 
 The release APK runs on 64-bit ARM phones (`arm64-v8a`) with Android 9.0 or later. That covers almost every phone sold since 2018. For an x86 emulator, Chromebook, or 32-bit phone, build `devRelease` or `debug` from source.
 
-## What happened to Ask and S3/R2 vault sync?
+## What happened to Ask and R2 or S3 vault sync?
 
-The **Ask** vault agent and two-way S3/R2 vault sync shipped in earlier releases (v0.2.0 to v0.3.0). Both features are omitted from the current streamlined release to keep the app smaller, faster, and focused on local-first notes and on-device semantic search. The **S3 image bed** remains available. You can still read the legacy guides for [Ask](guides/ask.md) and [R2 or S3 sync](guides/sync.md).
+The original **Ask** vault agent and two-way R2 and S3 vault sync shipped in v0.2.0 to v0.3.0 and were removed in 0.4.0. The current **Agent** is a separate assistant that uses a model API you configure in **Settings** > **Model providers**. See [Ask your notes with Agent](guides/agent.md). **S3 image bed** still works, and the legacy guides for [Ask](guides/ask.md) and [R2 or S3 sync](guides/sync.md) remain available for reference.
 
 ## Are there limits on file size?
 

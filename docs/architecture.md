@@ -14,7 +14,7 @@ The Android project has two Gradle modules in `android/settings.gradle.kts`.
 
 | Module | Contents |
 |---|---|
-| `:app` | Application code, UI, Markdown parser, storage layer, semantic search, and S3 image bed. |
+| `:app` | Application code, UI, Markdown parser, storage layer, semantic search, vault assistant, and S3 image bed. |
 | `:baselineprofile` | Macrobenchmark profile generator that writes startup and rendering profiles into `app/src/release/generated/baselineProfiles/`. |
 
 ## Package layout and boundaries
@@ -23,17 +23,18 @@ Source code under `android/app/src/main/java/com/example/looma/` splits into `co
 
 ```mermaid
 flowchart TD
-	Nav["navigation/<br/>LoomaRoute, LoomaNavGraph, LoomaNavigationRail"] --> Feature["feature/*<br/>home, note, search, imagebed, settings, vault"]
+	Nav["navigation/<br/>LoomaRoute, LoomaNavGraph, LoomaNavigationRail"] --> Feature["feature/*<br/>home, note, search, agent, imagebed, settings, vault"]
 	Feature --> Core["core/*<br/>note, index, vault, markdown, model, localmodel, s3, security, ui"]
+	Feature --> Provider["Model provider API<br/>configured by the user"]
 	Core --> Files["Vault folder<br/>*.md files and .looma/"]
 	Core --> IndexDb["Room: looma_index.db<br/>notes, tags, links"]
 	Feature --> SearchDb["Room: looma_search.db<br/>search history, weave feedback"]
 	Feature --> Vectors["SQLite: PassageVectorStore<br/>768-dim passage embeddings"]
 ```
 
-- **Boundary rules.** `core/*` cannot import `feature/*`. Features can import another feature only through its `api/` package (for example, `feature/imagebed/api/ImageInserter.kt` and `feature/note/api/NoteWeaveHost.kt`). `core/markdown/` cannot import `android.*` or `androidx.*`, so the parser runs in fast JVM tests. `core/note/` and `core/model/` cannot import `core/index/`.
+- **Boundary rules.** `core/*` cannot import `feature/*`. Features can import another feature only through its `api/` package (for example, `feature/imagebed/api/ImageInserter.kt`, `feature/note/api/NoteWeaveHost.kt`, and `feature/search/api/NoteSearch.kt`). `core/markdown/` cannot import `android.*` or `androidx.*`, so the parser runs in fast JVM tests. `core/note/` and `core/model/` cannot import `core/index/`.
 - **UI.** Each screen in `feature/` has a ViewModel that exposes a single `StateFlow` of UI state. Events go up, and state flows down.
-- **Navigation.** `LoomaRoute` defines `@Serializable` Navigation 3 routes: `VaultSetup`, `Home`, `Trash`, `Settings`, `About`, `ImageBedSettings`, `SemanticSearchSettings`, and `Note`. `LoomaNavigationRail` exposes three top-level destinations: **Notes**, **Trash**, and **Settings**.
+- **Navigation.** `LoomaRoute` defines `@Serializable` Navigation 3 routes: `VaultSetup`, `Home`, `Agent`, `ModelProviders`, `ModelProviderEdit`, `Trash`, `Settings`, `About`, `ImageBedSettings`, `SemanticSearchSettings`, and `Note`. `LoomaNavigationRail` exposes four top-level destinations: **Notes**, **Agent**, **Trash**, and **Settings**.
 - **Dependency injection.** `LoomaApp` wires every core service and feature module with `by lazy`. The project uses manual DI instead of a code-generating framework so the dependency graph stays readable in one file.
 
 ## Safe writes
@@ -60,6 +61,12 @@ Vectors live in `PassageVectorStore`, a separate SQLite database, so a model cha
 
 When **Semantic search** is on, Home ranks notes by passage similarity. **Weave connections** combines keyword and vector signals to suggest related notes and previews a `[[link]]` before inserting it.
 
+## Vault assistant
+
+`feature/agent/` holds the **Agent** chat screen and its model provider settings. `AdkAgentRuntime` runs a Google ADK `LlmAgent` with three read-only tools from `AgentTools.kt`: `search_notes`, `read_note`, and `semantic_search`. The agent has no write tool. **Save as note** in the chat UI creates a new note through `NoteStore`.
+
+`AgentProviderStore` keeps provider connections, models, and the selected model in a Preferences DataStore file named `looma_agent`. Looma encrypts API keys with `CredentialCipher` before saving them. `AgentModelFactory` selects one of three protocol clients behind the ADK `Model` interface: `OpenAiChatModel` for OpenAI Chat Completions, `AnthropicMessagesModel` for Anthropic Messages, and `GeminiContentModel` for Gemini generateContent. All three use `NativeModelClient` in `ProviderHttp.kt` for requests and SSE streams. Conversations stay in `AgentViewModel` memory and are not saved.
+
 ## Images and S3 image bed
 
 `DefaultImageInserter` in `feature/imagebed/` reads inserted images up to 12 MiB, names each file by the first 16 hex characters of its SHA-256 hash, and saves it as a local attachment by default. When **S3 image bed** is configured, `S3ImageBedUploader` compresses the image, signs the upload request with AWS Signature Version 4 (`core/s3/S3RequestSigner.kt`) over Ktor, and inserts a Markdown link to the public URL. `CredentialCipher` in `core/security/` encrypts S3 keys with AES-256-GCM backed by the Android Keystore.
@@ -73,4 +80,4 @@ The UI follows Material 3 Expressive with one primary task per screen. [`android
 
 ## Legacy features
 
-Earlier releases (v0.2.0 to v0.3.0) included an **Ask** vault agent (with Gemma 4, Firebase AI Logic, and external LLM APIs) and two-way S3/R2 vault sync, alongside separate `:markdown-core` and `:embedding` Gradle modules. Those features and extra modules were removed in the current streamlined architecture, and the Markdown parser was folded into `core/markdown/`.
+Earlier releases (v0.2.0 to v0.3.0) included the original **Ask** vault agent (with Gemma 4, Firebase AI Logic, and external LLM APIs) and two-way R2 and S3 vault sync, alongside separate `:markdown-core` and `:embedding` Gradle modules. These features and extra modules were removed in 0.4.0, and the Markdown parser moved into `core/markdown/`. The current **Agent** in `feature/agent/` is a separate implementation added after 0.4.0.

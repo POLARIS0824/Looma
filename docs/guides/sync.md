@@ -1,7 +1,7 @@
 # Sync with R2 or S3 (Legacy)
 
 > [!NOTE]
-> **Legacy feature (v0.2.0 to v0.3.0).** Two-way S3/R2 **Vault sync** shipped in earlier releases and is omitted from the current streamlined release of Looma. This guide is preserved for users running v0.2.0 to v0.3.0 and for historical reference. The **S3 image bed** in [Upload images to S3](#upload-images-to-s3) remains active in the current release.
+> **Legacy feature (v0.2.0 to v0.3.0).** Two-way R2 and S3 **Vault sync** shipped in v0.2.0 to v0.3.0 and was removed in 0.4.0. The **S3 image bed** in [Upload images to S3](#upload-images-to-s3) still works in the current release.
 
 This guide covers configuring the active **S3 image bed**, along with legacy two-way vault sync and Obsidian Remotely Save setup for v0.2.0 to v0.3.0.
 

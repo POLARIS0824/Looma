@@ -1,7 +1,7 @@
 # Set up Ask (Legacy)
 
 > [!NOTE]
-> **Legacy feature (v0.2.0 to v0.3.0).** The **Ask** vault agent shipped in earlier releases and is omitted from the current streamlined release of Looma. This guide is preserved for users running v0.2.0 to v0.3.0 and for historical reference.
+> **Legacy feature (v0.2.0 to v0.3.0).** The original **Ask** vault agent shipped in v0.2.0 to v0.3.0 and was removed in 0.4.0. This guide applies to those releases. For the current assistant, see [Ask your notes with Agent](agent.md).
 
 **Ask this vault** answers questions from your notes. This guide shows how to choose a model, use skills, and write a custom skill in releases that include **Ask**.
 
