@@ -4,12 +4,11 @@ Looma and Obsidian read the same folder of Markdown files. This guide shows how 
 
 ## Pick a way to move files
 
-Looma edits files on your phone. Use another tool to copy those files to your computer.
+Looma edits files on your phone. Pick one method to keep those files in sync with your computer.
 
+- **Built-in R2 or S3 sync.** Use **Settings** > **Vault sync** in Looma with the **Remotely Save** plugin in Obsidian. See [Sync with R2 or S3](sync.md).
 - **A file sync app.** Syncthing or a similar app keeps a phone folder and a computer folder in sync.
 - **Git.** Termux or a Git client commits and pulls the folder on the phone.
-
-If you are running an older release (v0.2.0 to v0.3.0) with built-in R2 or S3 two-way sync, see [Sync with R2 or S3 (Legacy)](sync.md).
 
 ## Connect the vault on the phone
 

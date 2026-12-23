@@ -22,6 +22,13 @@
 <li>Choose a thinking effort and save an answer as a note.</li>
 </ul>
 
+<p><b>Sync without an account</b></p>
+<ul>
+<li>Two-way sync with Cloudflare R2 or any S3-compatible bucket using the Obsidian Remotely Save unencrypted layout.</li>
+<li>First sync previews uploads, downloads, and conflicts and deletes nothing. Remote note deletions move unchanged notes to the vault trash.</li>
+<li>Sync runs in the background with WorkManager and stores S3 keys encrypted in the Android Keystore.</li>
+</ul>
+
 <p><b>Editing and media</b></p>
 <ul>
 <li>Source editing uses sora-editor with a customizable formatting toolbar and automatic saves.</li>
@@ -33,4 +40,4 @@
 <li>Dynamic color, preset palettes, predictive back, and in-app switching between English and Simplified Chinese.</li>
 </ul>
 
-<p>Looma needs all-files access so other apps see the same files. It touches only the folder you connect. Nothing leaves your phone unless you download the semantic search model, turn on the optional S3 image bed, or ask Agent with a provider you configured.</p>
+<p>Looma needs all-files access so other apps see the same files. It touches only the folder you connect. Nothing leaves your phone unless you download the semantic search model, run optional R2 or S3 vault sync, turn on the S3 image bed, or ask Agent with a provider you configured.</p>

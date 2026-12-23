@@ -14,7 +14,7 @@ The Android project has two Gradle modules in `android/settings.gradle.kts`.
 
 | Module | Contents |
 |---|---|
-| `:app` | Application code, UI, Markdown parser, storage layer, semantic search, vault assistant, and S3 image bed. |
+| `:app` | Application code, UI, Markdown parser, storage layer, semantic search, vault assistant, two-way vault sync, and S3 image bed. |
 | `:baselineprofile` | Macrobenchmark profile generator that writes startup and rendering profiles into `app/src/release/generated/baselineProfiles/`. |
 
 ## Package layout and boundaries
@@ -23,18 +23,19 @@ Source code under `android/app/src/main/java/com/example/looma/` splits into `co
 
 ```mermaid
 flowchart TD
-	Nav["navigation/<br/>LoomaRoute, LoomaNavGraph, LoomaNavigationRail"] --> Feature["feature/*<br/>home, note, search, agent, imagebed, settings, vault"]
+	Nav["navigation/<br/>LoomaRoute, LoomaNavGraph, LoomaNavigationRail"] --> Feature["feature/*<br/>home, note, search, agent, sync, imagebed, settings, vault"]
 	Feature --> Core["core/*<br/>note, index, vault, markdown, model, localmodel, s3, security, ui"]
 	Feature --> Provider["Model provider API<br/>configured by the user"]
 	Core --> Files["Vault folder<br/>*.md files and .looma/"]
 	Core --> IndexDb["Room: looma_index.db<br/>notes, tags, links"]
 	Feature --> SearchDb["Room: looma_search.db<br/>search history, weave feedback"]
+	Feature --> SyncDb["Room: looma_sync.db<br/>sync baselines and run state"]
 	Feature --> Vectors["SQLite: PassageVectorStore<br/>768-dim passage embeddings"]
 ```
 
 - **Boundary rules.** `core/*` cannot import `feature/*`. Features can import another feature only through its `api/` package (for example, `feature/imagebed/api/ImageInserter.kt`, `feature/note/api/NoteWeaveHost.kt`, and `feature/search/api/NoteSearch.kt`). `core/markdown/` cannot import `android.*` or `androidx.*`, so the parser runs in fast JVM tests. `core/note/` and `core/model/` cannot import `core/index/`.
 - **UI.** Each screen in `feature/` has a ViewModel that exposes a single `StateFlow` of UI state. Events go up, and state flows down.
-- **Navigation.** `LoomaRoute` defines `@Serializable` Navigation 3 routes: `VaultSetup`, `Home`, `Agent`, `ModelProviders`, `ModelProviderEdit`, `Trash`, `Settings`, `About`, `ImageBedSettings`, `SemanticSearchSettings`, and `Note`. `LoomaNavigationRail` exposes four top-level destinations: **Notes**, **Agent**, **Trash**, and **Settings**.
+- **Navigation.** `LoomaRoute` defines `@Serializable` Navigation 3 routes: `VaultSetup`, `Home`, `Agent`, `ModelProviders`, `ModelProviderEdit`, `Trash`, `Settings`, `About`, `ImageBedSettings`, `SyncSettings`, `SemanticSearchSettings`, and `Note`. `LoomaNavigationRail` exposes four top-level destinations: **Notes**, **Agent**, **Trash**, and **Settings**.
 - **Dependency injection.** `LoomaApp` wires every core service and feature module with `by lazy`. The project uses manual DI instead of a code-generating framework so the dependency graph stays readable in one file.
 
 ## Safe writes
@@ -67,6 +68,12 @@ When **Semantic search** is on, Home ranks notes by passage similarity. **Weave 
 
 `AgentProviderStore` keeps provider connections, models, and the selected model in a Preferences DataStore file named `looma_agent`. Looma encrypts API keys with `CredentialCipher` before saving them. `AgentModelFactory` selects one of three protocol clients behind the ADK `Model` interface: `OpenAiChatModel` for OpenAI Chat Completions, `AnthropicMessagesModel` for Anthropic Messages, and `GeminiContentModel` for Gemini generateContent. All three use `NativeModelClient` in `ProviderHttp.kt` for requests and SSE streams. Conversations stay in `AgentViewModel` memory and are not saved.
 
+## Vault sync
+
+`feature/sync/` implements two-way sync with Cloudflare R2 and S3-compatible buckets. `SyncPlanner` is a pure function that compares local files, remote objects, and the baselines stored in `SyncDatabase` (`looma_sync.db`) to decide uploads, downloads, deletes, and conflicts. First sync never deletes files and requires a preview before running.
+
+`SyncEngine` executes the plan over `core/s3/S3Client` using conditional headers (`If-None-Match: *` and `If-Match`) and `x-amz-meta-mtime` for Obsidian Remotely Save compatibility. All local writes run through `VaultWriteCoordinator`, remote note deletions move unchanged `.md` files to `.looma/trash/` through `NoteStore.trashIf()`, and completed runs notify `NoteStore.applyExternalChanges()` so `NoteIndex` and `SemanticSearchRepository` refresh automatically without cross-feature imports. `SyncWorker` runs sync in the background as a WorkManager `dataSync` foreground service. `SyncPreferences` stores bucket settings in a `vault_sync` DataStore and encrypts S3 keys with `CredentialCipher`.
+
 ## Images and S3 image bed
 
 `DefaultImageInserter` in `feature/imagebed/` reads inserted images up to 12 MiB, names each file by the first 16 hex characters of its SHA-256 hash, and saves it as a local attachment by default. When **S3 image bed** is configured, `S3ImageBedUploader` compresses the image, signs the upload request with AWS Signature Version 4 (`core/s3/S3RequestSigner.kt`) over Ktor, and inserts a Markdown link to the public URL. `CredentialCipher` in `core/security/` encrypts S3 keys with AES-256-GCM backed by the Android Keystore.
@@ -80,4 +87,4 @@ The UI follows Material 3 Expressive with one primary task per screen. [`android
 
 ## Legacy features
 
-Earlier releases (v0.2.0 to v0.3.0) included the original **Ask** vault agent (with Gemma 4, Firebase AI Logic, and external LLM APIs) and two-way R2 and S3 vault sync, alongside separate `:markdown-core` and `:embedding` Gradle modules. These features and extra modules were removed in 0.4.0, and the Markdown parser moved into `core/markdown/`. The current **Agent** in `feature/agent/` is a separate implementation added after 0.4.0.
+Earlier releases (v0.2.0 to v0.3.0) included the original **Ask** vault agent (with Gemma 4, Firebase AI Logic, and external LLM APIs) alongside separate `:markdown-core` and `:embedding` Gradle modules. Those modules and the original Ask implementation were removed in 0.4.0, and the Markdown parser moved into `core/markdown/`. The current **Agent** in `feature/agent/` and **Vault sync** in `feature/sync/` are rebuilt implementations added after 0.4.0.

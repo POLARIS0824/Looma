@@ -11,6 +11,7 @@ Looma 是本地优先的 Android Markdown 笔记应用。应用直接读写本�
 - **关键词与端侧语义检索。** 关键词检索匹配标题、正文和标签，并高亮上下文。语义检索通过 LiteRT-LM 在手机 CPU 上运行 EmbeddingGemma 2，同时驱动 **Weave connections** 相关笔记推荐。
 - **笔记库问答 Agent。** 基于 Google ADK，用 `search_notes`、`read_note`、`semantic_search` 三个只读工具回答关于当前笔记库的问题并流式输出回答。模型服务商在设置中配置，支持 OpenAI Chat Completions、Anthropic Messages、Gemini generateContent 和多个预设。支持思考强度和将回答另存为笔记。API key 由 Android Keystore 以 AES-256-GCM 加密。
 - **双模式编辑与公式渲染。** 源码编辑基于 `sora-editor`，配备可自定义格式工具栏与防抖自动保存。阅读模式使用 `multiplatform-markdown-renderer` 和 RaTeX 渲染 Markdown 与 LaTeX 公式。
+- **R2 与 S3 双向同步。** 支持与 Cloudflare R2 或 S3 兼容存储双向同步，兼容 Obsidian Remotely Save 未加密布局，提供首次同步预览、冲突副本保留、远端删除进入 `.looma/trash/` 与 WorkManager 后台执行。
 - **图片与 S3 图床。** 插入的图片默认保存为本地附件。也可以配置 S3 兼容图床，密钥由 Android Keystore 以 AES-256-GCM 加密。
 - **回收站。** 删除的笔记移入笔记库内的 `.looma/trash/`，支持单篇还原、彻底删除和清空。
 - **Material 3 Expressive 界面。** 支持动态取色、多套预设配色、预测性返回、共享元素过渡，以及应用内切换英文与简体中文。
@@ -21,8 +22,8 @@ Looma 是本地优先的 Android Markdown 笔记应用。应用直接读写本�
 - **界面与导航。** Jetpack Compose，Material 3 Expressive，Navigation 3，`androidx.navigationevent`。
 - **架构与注入。** MVVM 搭配单向数据流（ViewModel 与 StateFlow），在 `LoomaApp` 中手动依赖注入。
 - **文件访问。** 使用 `MANAGE_EXTERNAL_STORAGE` 权限，通过 `java.io.File` 直接读写本地笔记库目录。
-- **数据存储。** Preferences DataStore 保存笔记库配置、应用设置与模型服务配置（`looma_agent`），Room（`looma_index.db` 与 `looma_search.db`）保存索引、搜索历史和 Weave 反馈，独立 SQLite 存储语义检索分段向量。
-- **端侧 AI 与网络。** `litertlm-android` 在 CPU 上运行 EmbeddingGemma 2。WorkManager 调度模型下载和语义索引。Ktor 配合 AWS SigV4 签名实现 S3 图床上传，也承载 Agent 的模型服务请求。Agent 运行时使用 Google ADK。
+- **数据存储。** Preferences DataStore 保存笔记库配置、应用设置、同步配置（`vault_sync`）与模型服务配置（`looma_agent`），Room（`looma_index.db`、`looma_search.db` 与 `looma_sync.db`）保存索引、搜索历史、Weave 反馈和同步基线，独立 SQLite 存储语义检索分段向量。
+- **端侧 AI 与网络。** `litertlm-android` 在 CPU 上运行 EmbeddingGemma 2。WorkManager 调度模型下载、语义索引和笔记库双向同步。Ktor 配合 AWS SigV4 签名实现 S3 图床上传与 R2、S3 双向同步，也承载 Agent 的模型服务请求。Agent 运行时使用 Google ADK。
 
 ## 目录结构
 
@@ -31,7 +32,7 @@ android/
 ├── app/src/main/
 │   ├── java/com/example/looma/
 │   │   ├── core/          # 共享层：model、markdown、note、index、vault、localmodel、s3、security、http、ui
-│   │   ├── feature/       # 功能模块：home（含 trash）、note、search（含 weave）、agent、imagebed、settings、vault
+│   │   ├── feature/       # 功能模块：home（含 trash）、note、search（含 weave）、agent、sync、imagebed、settings、vault
 │   │   ├── navigation/    # Navigation 3 路由定义与导航栏
 │   │   ├── LoomaApp.kt    # 手动依赖注入容器与 Coil ImageLoader 配置
 │   │   └── MainActivity.kt

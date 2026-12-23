@@ -33,6 +33,6 @@ These areas are out of scope:
 
 ## How Looma stores secrets
 
-- Looma encrypts S3 image bed credentials and **Agent** API keys with AES-256-GCM using a key in the Android Keystore.
+- Looma encrypts **Vault sync** credentials, S3 image bed credentials, and **Agent** API keys with AES-256-GCM using separate keys in the Android Keystore.
 - Notes stay plain UTF-8 files in the folder you choose. Looma does not encrypt note files.
 - Debug builds allow cleartext HTTP only to `10.0.2.2` and `localhost` for local testing.

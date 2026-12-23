@@ -9,6 +9,7 @@ This file lists the notable changes in each release. The format follows [Keep a 
 - **Agent.** A vault assistant built on Google ADK that answers with three read-only tools (`search_notes`, `read_note`, `semantic_search`), streams its reply, and saves an answer as a note on demand.
 - Model provider connections for OpenAI Chat Completions, Anthropic Messages, and Gemini generateContent APIs, with presets for OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter, and OpenCode Go. The Android Keystore encrypts API keys.
 - Thinking effort selection for models that support it.
+- **Vault sync.** Two-way Cloudflare R2 and S3-compatible sync in `feature/sync/`, with first-sync preview, conflict copies, Obsidian Remotely Save compatibility, WorkManager foreground execution, list+write+delete connection checks, and `.looma/trash/` recovery for remote note deletions.
 
 ### Fixed
 

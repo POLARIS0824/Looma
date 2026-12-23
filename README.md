@@ -54,11 +54,17 @@ English · [简体中文](README.zh-CN.md)
 - Choose a model and thinking effort, manage the model list for each provider, and save an answer as a note.
 - Looma encrypts API keys with the Android Keystore and keeps them on the device. Related note excerpts go to a provider only when you ask.
 
+**Sync without an account**
+
+- Two-way sync with Cloudflare R2 or any S3-compatible bucket using the same file layout as Obsidian Remotely Save (unencrypted).
+- First sync previews uploads, downloads, and conflicts and deletes nothing. Remote note deletions move unchanged `.md` files into `.looma/trash/`.
+- Sync runs in the background through WorkManager with a foreground progress notification.
+
 **Editing and media**
 
 - Source editing runs on `sora-editor` with a configurable formatting toolbar and automatic debounced saves.
 - Inserted images save next to your notes by default. An optional S3 image bed uploads inserted images to an S3-compatible bucket and links them by URL.
-- The Android Keystore encrypts S3 credentials with AES-256-GCM.
+- The Android Keystore encrypts vault sync and S3 image bed credentials with AES-256-GCM under separate keys.
 
 **Built with Material 3 Expressive**
 
@@ -67,7 +73,7 @@ English · [简体中文](README.zh-CN.md)
 
 ## Legacy features
 
-The original **Ask** vault agent (with Gemma 4, Firebase AI Logic, and agent skills) and two-way R2 and S3 vault sync shipped in v0.2.0 to v0.3.0. Both were removed in 0.4.0. The current **Agent** is a separate assistant that uses a model API connection you configure. For v0.2.0 to v0.3.0 docs, see [Set up Ask (Legacy)](docs/guides/ask.md) and [Sync with R2 or S3 (Legacy)](docs/guides/sync.md). The **S3 image bed** described in the S3 guide still works.
+The original **Ask** vault agent (with Gemma 4, Firebase AI Logic, and agent skills) shipped in v0.2.0 to v0.3.0 and was removed in 0.4.0. The current **Agent** is a separate assistant that uses a model API connection you configure. For v0.2.0 to v0.3.0 Ask docs, see [Set up Ask (Legacy)](docs/guides/ask.md).
 
 ## Get started
 
@@ -98,8 +104,8 @@ The APK is at `android/app/build/outputs/apk/debug/app-debug.apk`. On Windows, u
 | [Use Looma with Obsidian](docs/guides/obsidian.md) | Share one vault between a computer and a phone |
 | [Architecture](docs/architecture.md) | Understand how the packages and data flow fit together |
 | [Ask your notes with Agent](docs/guides/agent.md) | Add a model provider and chat with your vault |
+| [Sync with R2 or S3](docs/guides/sync.md) | Set up two-way vault sync, Obsidian Remotely Save, and the S3 image bed |
 | [FAQ](docs/faq.md) | Find answers about permissions, privacy, and limits |
-| [Sync with R2 or S3 (Legacy)](docs/guides/sync.md) | Configure the active S3 image bed, plus legacy v0.2.0 to v0.3.0 sync docs |
 | [Set up Ask (Legacy)](docs/guides/ask.md) | Legacy v0.2.0 to v0.3.0 vault agent guide |
 
 ## Tech stack

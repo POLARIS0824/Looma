@@ -56,11 +56,17 @@
 - 可以选择模型和思考强度，管理每个服务商的模型列表，并把回答另存为笔记。
 - Looma 使用 Android Keystore 加密保存 API key，密钥不离开本机。只有你提问时，相关笔记片段才会发送给所选服务商。
 
+**无需账号的同步**
+
+- 支持与 Cloudflare R2 或任意 S3 兼容存储双向同步，文件布局兼容 Obsidian Remotely Save（未加密模式）。
+- 首次同步先预览上传、下载和冲突，不删除任何文件。远端删除笔记时，未修改的本地 `.md` 文件会移入 `.looma/trash/` 以便还原。
+- 同步由 WorkManager 配合前台通知在后台持续运行。
+
 **编辑与图片**
 
 - 源码编辑基于 `sora-editor`，配备可自定义顺序的格式工具栏和自动防抖保存。
 - 插入的图片默认保存在笔记库本地。也可以配置 S3 图床，把插入的图片上传到 S3 兼容存储桶并以 URL 链接。
-- S3 密钥由 Android Keystore 以 AES-256-GCM 加密。
+- 笔记库同步密钥与 S3 图床密钥分别由 Android Keystore 以 AES-256-GCM 加密。
 
 **Material 3 Expressive 界面**
 
@@ -69,7 +75,7 @@
 
 ## 历史功能说明
 
-早期的 **Ask** 笔记库问答 Agent（Gemma 4、Firebase AI Logic 与 agent skill）和 R2、S3 双向云同步发布于 v0.2.0 至 v0.3.0，已在 0.4.0 中移除。当前版本的 **助手** 是基于自配模型 API 的新实现。相关文档仍保留供查阅，见 [Set up Ask（历史文档）](docs/guides/ask.md) 与 [Sync with R2 or S3（历史文档）](docs/guides/sync.md)。其中 S3 文档里的 **S3 图床**功能在当前版本中仍然可用。
+早期的 **Ask** 笔记库问答 Agent（Gemma 4、Firebase AI Logic 与 agent skill）发布于 v0.2.0 至 v0.3.0，已在 0.4.0 中移除。当前版本的 **助手** 是基于自配模型 API 的新实现。早期 Ask 说明保留在 [Set up Ask（历史文档）](docs/guides/ask.md)。
 
 ## 开始使用
 
@@ -102,8 +108,8 @@ APK 位于 `android/app/build/outputs/apk/debug/app-debug.apk`。Windows 上用 
 | [Use Looma with Obsidian](docs/guides/obsidian.md) | 电脑和手机共用一个笔记库 |
 | [Architecture](docs/architecture.md) | 了解包结构和数据流 |
 | [Ask your notes with Agent](docs/guides/agent.md) | 配置模型服务商并向笔记库提问 |
+| [Sync with R2 or S3](docs/guides/sync.md) | 配置 R2 或 S3 双向同步、Obsidian Remotely Save 与 S3 图床 |
 | [FAQ](docs/faq.md) | 权限、隐私和限制 |
-| [Sync with R2 or S3（历史文档）](docs/guides/sync.md) | 配置当前可用的 S3 图床，以及 v0.2.0 至 v0.3.0 双向同步说明 |
 | [Set up Ask（历史文档）](docs/guides/ask.md) | v0.2.0 至 v0.3.0 笔记库问答 Agent 说明 |
 
 ## 参与贡献
