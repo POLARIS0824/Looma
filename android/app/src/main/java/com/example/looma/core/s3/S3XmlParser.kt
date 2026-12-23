@@ -119,7 +119,7 @@ object S3XmlParser {
                     }
                     inContents && depth == 2 -> when (name) {
                         "Key" -> currentKey = text.toString()
-                        "ETag" -> currentEtag = text.toString().trim().trim('"')
+                        "ETag" -> currentEtag = normalizeS3Etag(text.toString())
                         "Size" -> currentSize = text.toString().trim().toLongOrNull() ?: 0L
                         "LastModified" -> currentLastModified = parseIsoMillis(text.toString().trim())
                     }
@@ -229,4 +229,14 @@ object S3XmlParser {
             }
         }
     }
+}
+
+internal fun normalizeS3Etag(raw: String?): String {
+    val trimmed = raw?.trim().orEmpty()
+    val withoutWeak = if (trimmed.startsWith("W/", ignoreCase = true)) {
+        trimmed.substring(2).trimStart()
+    } else {
+        trimmed
+    }
+    return withoutWeak.trim('"')
 }

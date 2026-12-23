@@ -589,4 +589,108 @@ class S3ClientTest {
             assertEquals(S3ErrorKind.AuthFailed, e.kind)
         }
     }
+
+    @Test
+    fun headObjectSendsIdentityAcceptEncodingAndStripsWeakEtagPrefix() = runTest {
+        val capturedAcceptEncoding = mutableListOf<String?>()
+        val client = clientWith { request ->
+            capturedAcceptEncoding += request.headers[HttpHeaders.AcceptEncoding]
+            val etagHeader = when {
+                request.url.encodedPath.endsWith("/upper.md") -> "W/\"abc123\""
+                request.url.encodedPath.endsWith("/lower.md") -> "w/\"abc123\""
+                else -> error("Unexpected path ${request.url.encodedPath}")
+            }
+            respond(
+                content = "",
+                status = HttpStatusCode.OK,
+                headers = headersOf(
+                    HttpHeaders.ETag to listOf(etagHeader),
+                    HttpHeaders.ContentLength to listOf("64"),
+                ),
+            )
+        }
+
+        val upper = client.headObject(validConfig, "upper.md")
+        val lower = client.headObject(validConfig, "lower.md")
+
+        assertEquals(listOf("identity", "identity"), capturedAcceptEncoding)
+        assertEquals("abc123", upper?.etag)
+        assertEquals("abc123", lower?.etag)
+    }
+
+    @Test
+    fun deleteObjectWithExpectedEtagAcceptsMatchingWeakEtagAndSendsIdentityHeader() = runTest {
+        val capturedRequests = mutableListOf<Pair<HttpMethod, String?>>()
+        val client = clientWith { request ->
+            capturedRequests += request.method to request.headers[HttpHeaders.AcceptEncoding]
+            when (request.method) {
+                HttpMethod.Head -> respond(
+                    content = "",
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ETag to listOf("W/\"abc123\"")),
+                )
+                HttpMethod.Delete -> respond(content = "", status = HttpStatusCode.NoContent)
+                else -> error("Unexpected method ${request.method}")
+            }
+        }
+
+        client.deleteObject(validConfig, "doc.md", expectedEtag = "abc123")
+        assertEquals(
+            listOf(HttpMethod.Head to "identity", HttpMethod.Delete to "identity"),
+            capturedRequests,
+        )
+    }
+
+    @Test
+    fun deleteObjectRejectsBlankOrWeakEmptyExpectedEtagWithoutDeleting() = runTest {
+        val methods = mutableListOf<HttpMethod>()
+        val client = clientWith { request ->
+            methods += request.method
+            when (request.method) {
+                HttpMethod.Head -> respond(
+                    content = "",
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ETag to listOf("\"\"")),
+                )
+                HttpMethod.Delete -> respond(content = "", status = HttpStatusCode.NoContent)
+                else -> error("Unexpected method ${request.method}")
+            }
+        }
+
+        for (invalidExpectedEtag in listOf("", "W/\"\"", "w/\"\"", "   ")) {
+            methods.clear()
+            try {
+                client.deleteObject(validConfig, "doc.md", expectedEtag = invalidExpectedEtag)
+                fail("Expected PreconditionFailed for expectedEtag=$invalidExpectedEtag")
+            } catch (e: S3Exception) {
+                assertEquals(S3ErrorKind.PreconditionFailed, e.kind)
+            }
+            assertEquals(listOf(HttpMethod.Head), methods)
+        }
+    }
+
+    @Test
+    fun deleteObjectRejectsMismatchedWeakEtagWithoutDeleting() = runTest {
+        val methods = mutableListOf<HttpMethod>()
+        val client = clientWith { request ->
+            methods += request.method
+            when (request.method) {
+                HttpMethod.Head -> respond(
+                    content = "",
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ETag to listOf("W/\"other\"")),
+                )
+                HttpMethod.Delete -> respond(content = "", status = HttpStatusCode.NoContent)
+                else -> error("Unexpected method ${request.method}")
+            }
+        }
+
+        try {
+            client.deleteObject(validConfig, "doc.md", expectedEtag = "abc123")
+            fail("Expected PreconditionFailed")
+        } catch (e: S3Exception) {
+            assertEquals(S3ErrorKind.PreconditionFailed, e.kind)
+        }
+        assertEquals(listOf(HttpMethod.Head), methods)
+    }
 }

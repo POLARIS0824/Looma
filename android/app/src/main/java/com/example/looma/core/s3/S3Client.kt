@@ -166,7 +166,10 @@ class S3Client(
                 payloadSha256 = S3RequestSigner.EMPTY_PAYLOAD_SHA256,
             )
         }
-        executeRequest(signed) { response ->
+        executeRequest(
+            signed = signed,
+            configure = { header(HttpHeaders.AcceptEncoding, "identity") },
+        ) { response ->
             when {
                 response.status == HttpStatusCode.NotFound -> null
                 response.status.value in 200..299 -> S3ObjectHead(
@@ -353,7 +356,7 @@ class S3Client(
         if (expectedEtag != null) {
             val normalizedExpected = normalizeEtag(expectedEtag)
             val current = headObject(config, objectKey) ?: return@withContext
-            if (!current.etag.equals(normalizedExpected, ignoreCase = true)) {
+            if (normalizedExpected.isEmpty() || !current.etag.equals(normalizedExpected, ignoreCase = true)) {
                 throw S3Exception(
                     kind = S3ErrorKind.PreconditionFailed,
                     statusCode = HttpStatusCode.PreconditionFailed.value,
@@ -370,7 +373,10 @@ class S3Client(
                 payloadSha256 = S3RequestSigner.EMPTY_PAYLOAD_SHA256,
             )
         }
-        executeRequest(signed) { response ->
+        executeRequest(
+            signed = signed,
+            configure = { header(HttpHeaders.AcceptEncoding, "identity") },
+        ) { response ->
             if (response.status == HttpStatusCode.NotFound || response.status.value in 200..299) {
                 return@executeRequest
             }
@@ -661,8 +667,7 @@ class S3Client(
         return output.toByteArray().toString(Charsets.UTF_8)
     }
 
-    private fun normalizeEtag(raw: String?): String =
-        raw?.trim()?.trim('"').orEmpty()
+    private fun normalizeEtag(raw: String?): String = normalizeS3Etag(raw)
 
     private fun formatIfMatchHeader(etag: String?): String? {
         val clean = normalizeEtag(etag)

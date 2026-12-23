@@ -8,6 +8,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import org.xml.sax.SAXException
 
 class S3XmlParserTest {
     @Test
@@ -134,5 +135,66 @@ class S3XmlParserTest {
         val messageOnly = S3XmlParser.parseError("<Error><Message>only message</Message></Error>")
         assertNull(messageOnly?.code)
         assertEquals("only message", messageOnly?.message)
+    }
+
+    @Test
+    fun parseListObjectsV2NormalizesWeakEtags() {
+        val xml = """
+            <ListBucketResult>
+              <IsTruncated>false</IsTruncated>
+              <Contents>
+                <Key>upper.md</Key>
+                <ETag>W/&quot;abc123&quot;</ETag>
+                <Size>12</Size>
+              </Contents>
+              <Contents>
+                <Key>lower.md</Key>
+                <ETag>w/"def456"</ETag>
+                <Size>34</Size>
+              </Contents>
+            </ListBucketResult>
+        """.trimIndent()
+
+        val page = S3XmlParser.parseListObjectsV2(xml)
+        assertEquals(2, page.objects.size)
+        assertEquals("abc123", page.objects[0].etag)
+        assertEquals("def456", page.objects[1].etag)
+    }
+
+    @Test
+    fun parseListObjectsV2AndParseErrorRejectDoctypeXxePayloads() {
+        val xxeListXml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <!DOCTYPE ListBucketResult [
+              <!ENTITY xxe SYSTEM "file:///etc/passwd">
+            ]>
+            <ListBucketResult>
+              <IsTruncated>false</IsTruncated>
+              <Contents>
+                <Key>&xxe;</Key>
+                <ETag>"etag"</ETag>
+                <Size>1</Size>
+              </Contents>
+            </ListBucketResult>
+        """.trimIndent()
+
+        try {
+            S3XmlParser.parseListObjectsV2(xxeListXml)
+            fail("Expected SAXException for DOCTYPE/XXE payload")
+        } catch (_: SAXException) {
+        }
+
+        val xxeErrorXml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <!DOCTYPE Error [
+              <!ENTITY xxe SYSTEM "file:///etc/passwd">
+            ]>
+            <Error>
+              <Code>&xxe;</Code>
+              <Message>blocked</Message>
+            </Error>
+        """.trimIndent()
+
+        assertNull(S3XmlParser.parseError(xxeErrorXml))
     }
 }
