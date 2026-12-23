@@ -1,0 +1,4 @@
+- Rebuilt Agent on Google ADK 2.2.0 with on-device LiteRT-LM models (Gemma 4 E2B/E4B and SAF import), cloud providers, per-vault Room chat history, skills, sliding-window compaction, and local AppSearch memory.
+- Rebuilt two-way Cloudflare R2 and S3 vault sync with first-sync preview, conflict copies, Obsidian Remotely Save compatibility, and trash recovery for remote deletions.
+- Fixed Cloudflare R2 weak ETag handling on conditional deletes and preserved SnakeYAML names for R8 release builds.
+- Added full Simplified Chinese documentation and an upgraded bilingual demo vault.

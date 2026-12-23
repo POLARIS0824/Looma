@@ -1,26 +1,30 @@
+English · [简体中文](CHANGELOG.zh-CN.md)
+
 # Changelog
 
 This file lists the notable changes in each release. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.5.0] - 2026-12-23
 
 ### Added
 
-- **Agent.** A vault assistant built on Google ADK 2.2.0 with read-only tools (`search_notes`, `read_note`, `semantic_search`), streamed replies, and one-tap **Save as note**.
-- **On-device LiteRT-LM models.** Download Gemma 4 E2B or E4B with resumable SHA-256 verification, or import local `.litertlm` files in **Settings** > **Models & providers**. Includes GPU-first inference with persisted CPU fallback, Gemma 4 thinking channel and budget support, and low-memory lease coordination with `EmbeddingGemma`.
-- **ADK sessions, compaction, skills, and memory.** Per-vault persistent chat history (`RoomSessionService`), sliding-window context compaction (`EventsCompactionConfig`), built-in and `.looma/skills/` workflow guides (`SkillToolset`), and on-device cross-session recall (`AppSearchMemoryService` and `LoadMemoryTool`).
-- Model provider connections for OpenAI Chat Completions, Anthropic Messages, and Gemini generateContent APIs, with presets for OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter, and OpenCode Go. The Android Keystore encrypts API keys.
-- Thinking effort selection for models that support it.
-- **Vault sync.** Two-way Cloudflare R2 and S3-compatible sync in `feature/sync/`, with first-sync preview, conflict copies, Obsidian Remotely Save compatibility, WorkManager foreground execution, list+write+delete connection checks, and `.looma/trash/` recovery for remote note deletions.
+- **Agent.** Rebuilt the vault assistant on Google ADK 2.2.0 with read-only tools (`search_notes`, `read_note`, `semantic_search`), streamed replies, thinking effort control, and one-tap **Save as note**.
+- **On-device LiteRT-LM models.** Added resumable SHA-256 downloads for Gemma 4 E2B and E4B and SAF import for local `.litertlm` files in **Settings** > **Models & providers**. Includes GPU-first inference with persisted CPU fallback, Gemma 4 thinking channel and budget support, and low-memory lease coordination with `EmbeddingGemma`.
+- **ADK sessions, compaction, skills, and memory.** Added per-vault persistent chat history (`RoomSessionService`), sliding-window context compaction (`EventsCompactionConfig`), built-in and `.looma/skills/` workflow guides (`SkillToolset`), and on-device cross-session recall (`AppSearchMemoryService` and `LoadMemoryTool`).
+- **Cloud model providers.** Added connections for OpenAI Chat Completions, Anthropic Messages, and Gemini generateContent APIs, with presets for OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter, and OpenCode Go. The Android Keystore encrypts API keys.
+- **Vault sync.** Rebuilt two-way Cloudflare R2 and S3-compatible sync in `feature/sync/`, with first-sync preview, conflict copies, Obsidian Remotely Save compatibility, WorkManager foreground execution, list+write+delete connection checks, and `.looma/trash/` recovery for remote note deletions.
+- **Bilingual documentation and demo vault.** Added Simplified Chinese translations for all user and architecture guides and upgraded `docs/sample-vault/` to 14 Chinese demo notes with 2 custom Agent skills.
 
 ### Fixed
 
-- The S3 connection test uploads and deletes a probe object to verify upload permission.
-- Semantic index status reports queued, running, partial, canceled, and failed work accurately, and canceled work stops indexing.
-- Note indexing propagates errors to the caller instead of dropping them.
-- Vault selection accepts folders from the Downloads provider.
-- Agent starts a new session when the model, thinking effort, or vault changes.
-- Replaced note draft buffers release their old editor bindings.
+- Sent `Accept-Encoding: identity` on S3 `HEAD` and `DELETE` requests, stripped RFC 9110 weak ETag prefixes (`W/"..."`) in `S3Client` and `S3XmlParser`, and rejected blank expected ETags before deleting remote objects.
+- Kept SnakeYAML class names in R8 ProGuard rules so ADK `SkillToolset` parses `SKILL.md` frontmatter in release builds.
+- Verified upload and delete permissions in the S3 connection test with a probe object.
+- Reported queued, running, partial, canceled, and failed semantic index work accurately and stopped indexing when canceled.
+- Propagated note indexing errors to callers instead of dropping them.
+- Accepted vault folders picked from the Downloads provider.
+- Started a new Agent session when switching to an incompatible model, protocol, thinking setting, or vault.
+- Released old editor bindings when replacing note draft buffers.
 
 ## [0.4.0] - 2026-12-09
 
@@ -34,7 +38,7 @@ This file lists the notable changes in each release. The format follows [Keep a 
 
 ### Removed
 
-- Omitted the Ask agent and S3/R2 two-way vault sync features from this release. Their guides remain in `docs/guides/` as legacy references, and the S3 image host remains active.
+- Omitted the Ask agent and S3/R2 two-way vault sync features from this release. Their guides stayed in `docs/guides/` as legacy references, and the S3 image host remained active.
 
 ### Fixed
 
@@ -96,7 +100,7 @@ This file lists the notable changes in each release. The format follows [Keep a 
 - Material 3 Expressive theme with dynamic color and preset palettes.
 - English and Simplified Chinese.
 
-[Unreleased]: https://github.com/POLARIS0824/HUST-Software-Engineering-Project/compare/v0.4.0...HEAD
+[0.5.0]: https://github.com/POLARIS0824/HUST-Software-Engineering-Project/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/POLARIS0824/HUST-Software-Engineering-Project/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/POLARIS0824/HUST-Software-Engineering-Project/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/POLARIS0824/HUST-Software-Engineering-Project/compare/v0.1.0...v0.2.0

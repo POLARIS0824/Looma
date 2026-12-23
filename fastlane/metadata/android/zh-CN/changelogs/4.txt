@@ -1,0 +1,4 @@
+- 基于 Google ADK 2.2.0 重建笔记库助手，支持端侧 LiteRT-LM（Gemma 4 E2B/E4B 与 SAF 导入）、云端服务商、按笔记库隔离的对话历史、内置与自定义技能、滑动窗口压缩与端侧跨会话记忆。
+- 重建 Cloudflare R2 与 S3 双向笔记库同步，提供首次同步预览、冲突副本、Obsidian Remotely Save 兼容及远端删除移入回收站保护。
+- 修复 Cloudflare R2 弱 ETag 导致的远端条件删除失败，补充 R8 发布包 SnakeYAML 混淆保留规则。
+- 补齐中英双语文档并升级示例演示笔记库。

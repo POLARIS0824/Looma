@@ -12,14 +12,14 @@
 <ul>
 <li>Keyword search matches titles, bodies, and tags with highlighted context.</li>
 <li>Semantic search runs EmbeddingGemma 2 offline on your device CPU through LiteRT-LM.</li>
-<li>Weave connections suggests related notes and previews a link before inserting it.</li>
+<li>Weave connections suggests unlinked related notes and previews a link before inserting it.</li>
 </ul>
 
 <p><b>Ask your notes</b></p>
 <ul>
-<li>Agent answers questions about your vault with three read-only tools and streams each reply.</li>
-<li>Connect OpenAI-compatible, Anthropic, or Gemini API providers with your own API key. The Android Keystore encrypts API keys.</li>
-<li>Choose a thinking effort and save an answer as a note.</li>
+<li>Agent runs on Google ADK with read-only vault tools, streamed replies, thinking effort control, and one-tap Save as note.</li>
+<li>Run Gemma 4 E2B, Gemma 4 E4B, or an imported <code>.litertlm</code> model offline on your phone through LiteRT-LM, or connect OpenAI-compatible, Anthropic, or Gemini APIs with keys encrypted by the Android Keystore.</li>
+<li>Per-vault chat history, sliding-window context compaction, built-in and custom <code>.looma/skills/</code> guides, and on-device cross-session memory keep multi-turn conversations organized.</li>
 </ul>
 
 <p><b>Sync without an account</b></p>
@@ -40,4 +40,4 @@
 <li>Dynamic color, preset palettes, predictive back, and in-app switching between English and Simplified Chinese.</li>
 </ul>
 
-<p>Looma needs all-files access so other apps see the same files. It touches only the folder you connect. Nothing leaves your phone unless you download the semantic search model, run optional R2 or S3 vault sync, turn on the S3 image bed, or ask Agent with a provider you configured.</p>
+<p>Looma needs all-files access so other apps see the same files. It touches only the folder you connect. Nothing leaves your phone unless you download on-device models, run optional R2 or S3 vault sync, turn on the S3 image bed, or ask Agent with a cloud provider you configured.</p>
