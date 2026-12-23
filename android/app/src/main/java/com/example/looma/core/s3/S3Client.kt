@@ -112,6 +112,18 @@ class S3Client(
         }
     }
 
+    suspend fun testListAccess(
+        config: S3EndpointConfig,
+        prefix: String,
+    ) = withContext(Dispatchers.IO) {
+        listObjectsPage(
+            config = config,
+            prefix = prefix,
+            maxKeys = 1,
+        )
+        Unit
+    }
+
     suspend fun listAllObjects(
         config: S3EndpointConfig,
         prefix: String,

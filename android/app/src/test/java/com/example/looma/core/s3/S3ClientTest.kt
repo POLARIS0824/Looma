@@ -118,6 +118,56 @@ class S3ClientTest {
     }
 
     @Test
+    fun testListAccessRequestsListObjectsV2WithMaxKeysOneAndMapsErrors() = runTest {
+        val capturedMethods = mutableListOf<HttpMethod>()
+        val capturedListType = mutableListOf<String?>()
+        val capturedMaxKeys = mutableListOf<String?>()
+        val capturedPrefix = mutableListOf<String?>()
+        val okClient = clientWith { request ->
+            capturedMethods += request.method
+            capturedListType += request.url.parameters["list-type"]
+            capturedMaxKeys += request.url.parameters["max-keys"]
+            capturedPrefix += request.url.parameters["prefix"]
+            respond(
+                content = "<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>",
+                status = HttpStatusCode.OK,
+            )
+        }
+
+        okClient.testListAccess(validConfig, prefix = "vault/")
+        assertEquals(listOf(HttpMethod.Get), capturedMethods)
+        assertEquals(listOf("2"), capturedListType)
+        assertEquals(listOf("1"), capturedMaxKeys)
+        assertEquals(listOf("vault/"), capturedPrefix)
+
+        val authDeniedClient = clientWith {
+            respond(
+                content = "<Error><Code>AccessDenied</Code></Error>",
+                status = HttpStatusCode.Forbidden,
+            )
+        }
+        try {
+            authDeniedClient.testListAccess(validConfig, prefix = "vault/")
+            fail("Expected AuthFailed")
+        } catch (e: S3Exception) {
+            assertEquals(S3ErrorKind.AuthFailed, e.kind)
+        }
+
+        val missingBucketClient = clientWith {
+            respond(
+                content = "<Error><Code>NoSuchBucket</Code></Error>",
+                status = HttpStatusCode.NotFound,
+            )
+        }
+        try {
+            missingBucketClient.testListAccess(validConfig, prefix = "vault/")
+            fail("Expected BucketNotFound")
+        } catch (e: S3Exception) {
+            assertEquals(S3ErrorKind.BucketNotFound, e.kind)
+        }
+    }
+
+    @Test
     fun listAllObjectsPaginatesAcrossPagesAndRejectsBrokenContinuation() = runTest {
         val seenTokens = mutableListOf<String?>()
         val client = clientWith { request ->
