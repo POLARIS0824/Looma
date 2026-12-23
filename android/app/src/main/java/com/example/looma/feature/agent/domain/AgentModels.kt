@@ -4,6 +4,9 @@ import com.example.looma.core.model.NoteId
 
 enum class AgentFailure {
     INVALID_CONFIGURATION,
+    MODEL_NOT_INSTALLED,
+    LOCAL_MODEL_ERROR,
+    OUT_OF_MEMORY,
     AUTHENTICATION,
     RATE_LIMITED,
     REQUEST_REJECTED,
@@ -53,10 +56,25 @@ data class AgentMessage(
 data class AgentModelSelection(
     val connectionId: String,
     val connectionName: String,
-    val preset: ProviderPreset,
+    val preset: ProviderPreset?,
     val modelId: String,
+    val displayName: String = modelId,
     val effort: ThinkingEffort,
     val efforts: List<ThinkingEffort>,
+    val isLocal: Boolean = connectionId == ON_DEVICE_CONNECTION_ID,
+)
+
+data class AgentSessionSummary(
+    val sessionId: String,
+    val title: String,
+    val updatedAtMillis: Long,
+)
+
+data class AgentSkillInfo(
+    val name: String,
+    val description: String,
+    val isBuiltIn: Boolean,
+    val enabled: Boolean,
 )
 
 data class AgentUiState(
@@ -64,9 +82,14 @@ data class AgentUiState(
     val vaultName: String = "",
     val models: List<AgentModelOption> = emptyList(),
     val selection: AgentModelSelection? = null,
+    val currentSessionId: String? = null,
+    val sessions: List<AgentSessionSummary> = emptyList(),
+    val skills: List<AgentSkillInfo> = emptyList(),
     val messages: List<AgentMessage> = emptyList(),
     val running: Boolean = false,
     val showModelSheet: Boolean = false,
+    val showHistorySheet: Boolean = false,
+    val showSkillsSheet: Boolean = false,
     val savingAnswer: Boolean = false,
     val answerSaveFailure: AgentFailure? = null,
 )
@@ -75,6 +98,10 @@ object AgentToolNames {
     const val SEARCH_NOTES = "search_notes"
     const val READ_NOTE = "read_note"
     const val SEMANTIC_SEARCH = "semantic_search"
+    const val LIST_SKILLS = "list_skills"
+    const val LOAD_SKILL = "load_skill"
+    const val LOAD_SKILL_RESOURCE = "load_skill_resource"
+    const val LOAD_MEMORY = "load_memory"
 }
 
 internal class ModelRequestException(

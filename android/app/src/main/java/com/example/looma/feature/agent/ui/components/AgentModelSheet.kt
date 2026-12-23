@@ -231,7 +231,11 @@ private fun ModelPage(
             ModelWheel(models = models, selection = selection, onSelect = onSelect, onOpenEffort = onOpenEffort)
             if (selection != null) {
                 Text(
-                    text = stringResource(R.string.agent_model_description, selection.connectionName),
+                    text = if (selection.isLocal) {
+                        stringResource(R.string.agent_model_description_local)
+                    } else {
+                        stringResource(R.string.agent_model_description, selection.connectionName)
+                    },
                     modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 12.dp, bottom = 4.dp),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -244,7 +248,7 @@ private fun ModelPage(
             modifier = Modifier.padding(top = 16.dp).align(Alignment.CenterHorizontally),
             shapes = ButtonDefaults.shapes(),
         ) {
-            Text(stringResource(R.string.agent_manage_providers))
+            Text(stringResource(R.string.agent_manage_models))
         }
     }
 }
@@ -328,7 +332,7 @@ private fun ModelWheel(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = model.modelId,
+                            text = model.displayName,
                             modifier = Modifier.weight(1f, fill = false),
                             style = MaterialTheme.typography.titleMedium,
                             color = labelColor,
@@ -336,7 +340,11 @@ private fun ModelWheel(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = stringResource(model.preset.labelRes()),
+                            text = if (model.isLocal || model.preset == null) {
+                                stringResource(R.string.models_on_device_label)
+                            } else {
+                                stringResource(model.preset.labelRes())
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,

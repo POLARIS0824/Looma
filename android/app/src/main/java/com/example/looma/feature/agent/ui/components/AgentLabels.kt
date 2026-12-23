@@ -65,6 +65,10 @@ internal fun agentToolLabel(toolName: String): String = when (toolName.trim().lo
     AgentToolNames.SEARCH_NOTES -> stringResource(R.string.agent_tool_search_notes)
     AgentToolNames.READ_NOTE -> stringResource(R.string.agent_tool_read_note)
     AgentToolNames.SEMANTIC_SEARCH -> stringResource(R.string.agent_tool_semantic_search)
+    AgentToolNames.LIST_SKILLS -> stringResource(R.string.agent_tool_list_skills)
+    AgentToolNames.LOAD_SKILL -> stringResource(R.string.agent_tool_load_skill)
+    AgentToolNames.LOAD_SKILL_RESOURCE -> stringResource(R.string.agent_tool_load_skill_resource)
+    AgentToolNames.LOAD_MEMORY -> stringResource(R.string.agent_tool_load_memory)
     else -> toolName
 }
 
@@ -89,6 +93,9 @@ internal fun extractToolPreview(argumentsJson: String): String {
 internal fun agentFailureText(failure: AgentFailure): String = stringResource(
     when (failure) {
         AgentFailure.INVALID_CONFIGURATION -> R.string.agent_failure_invalid_config
+        AgentFailure.MODEL_NOT_INSTALLED -> R.string.agent_failure_model_not_installed
+        AgentFailure.LOCAL_MODEL_ERROR -> R.string.agent_failure_local_model
+        AgentFailure.OUT_OF_MEMORY -> R.string.agent_failure_oom
         AgentFailure.AUTHENTICATION -> R.string.agent_failure_authentication
         AgentFailure.RATE_LIMITED -> R.string.agent_failure_rate_limited
         AgentFailure.REQUEST_REJECTED -> R.string.agent_failure_request_rejected

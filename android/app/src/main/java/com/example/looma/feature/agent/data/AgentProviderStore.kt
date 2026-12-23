@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.looma.core.security.CredentialCipher
 import com.example.looma.feature.agent.domain.AgentConfigValidator
@@ -31,6 +32,7 @@ private val Context.agentDataStore: DataStore<Preferences> by preferencesDataSto
 internal data class StoredAgentState(
     val connections: List<ProviderConnection>,
     val selection: AgentModelChoice?,
+    val disabledSkills: Set<String> = emptySet(),
 )
 
 internal class AgentProviderStore(context: Context) {
@@ -75,6 +77,16 @@ internal class AgentProviderStore(context: Context) {
                 preferences.remove(KEY_SELECTION_JSON)
             } else {
                 preferences[KEY_SELECTION_JSON] = encodeSelection(selection)
+            }
+        }
+    }
+
+    suspend fun saveDisabledSkills(disabledSkills: Set<String>) = withContext(Dispatchers.IO) {
+        dataStore.edit { preferences ->
+            if (disabledSkills.isEmpty()) {
+                preferences.remove(KEY_DISABLED_SKILLS)
+            } else {
+                preferences[KEY_DISABLED_SKILLS] = disabledSkills
             }
         }
     }
@@ -146,7 +158,12 @@ internal class AgentProviderStore(context: Context) {
         val keys = decodeKeys(preferences[KEY_KEYS_ENCRYPTED])
         val connections = decodeConnections(rawConnections, keys)
         val selection = decodeSelection(preferences[KEY_SELECTION_JSON])
-        return StoredAgentState(connections = connections, selection = selection)
+        val disabledSkills = preferences[KEY_DISABLED_SKILLS].orEmpty()
+        return StoredAgentState(
+            connections = connections,
+            selection = selection,
+            disabledSkills = disabledSkills,
+        )
     }
 
     private fun encodeConnections(connections: List<ProviderConnection>): String {
@@ -267,6 +284,7 @@ internal class AgentProviderStore(context: Context) {
         val KEY_CONNECTIONS_JSON = stringPreferencesKey("provider_connections_json")
         val KEY_KEYS_ENCRYPTED = stringPreferencesKey("provider_keys_encrypted")
         val KEY_SELECTION_JSON = stringPreferencesKey("selected_model_json")
+        val KEY_DISABLED_SKILLS = stringSetPreferencesKey("disabled_skills")
 
         val LEGACY_BASE_URL = stringPreferencesKey("base_url")
         val LEGACY_MODEL = stringPreferencesKey("model")

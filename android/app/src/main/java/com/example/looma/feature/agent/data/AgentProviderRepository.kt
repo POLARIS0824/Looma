@@ -32,10 +32,14 @@ internal class AgentProviderRepository(
     private val mutableLoaded = MutableStateFlow(false)
     val loaded: StateFlow<Boolean> = mutableLoaded.asStateFlow()
 
+    private val mutableDisabledSkills = MutableStateFlow<Set<String>>(emptySet())
+    val disabledSkills: StateFlow<Set<String>> = mutableDisabledSkills.asStateFlow()
+
     init {
         scope.launch {
             val stored = runCatching { store.load() }.getOrElse { StoredAgentState(emptyList(), null) }
             mutableConnections.value = stored.connections.map { it.copy(status = ConnectionStatus.UNCHECKED) }
+            mutableDisabledSkills.value = stored.disabledSkills
             val pruned = pruneSelection(stored.selection, mutableConnections.value)
             mutableSelection.value = pruned
             if (pruned != stored.selection) {
@@ -109,6 +113,21 @@ internal class AgentProviderRepository(
         }
     }
 
+    fun setSkillEnabled(name: String, enabled: Boolean) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        val next = if (enabled) {
+            mutableDisabledSkills.value - trimmed
+        } else {
+            mutableDisabledSkills.value + trimmed
+        }
+        if (next == mutableDisabledSkills.value) return
+        mutableDisabledSkills.value = next
+        scope.launch {
+            runCatching { store.saveDisabledSkills(next) }
+        }
+    }
+
     fun testConnection(id: String) {
         connectionJobs.remove(id)?.cancel()
         val connection = connectionById(id) ?: return
@@ -174,6 +193,7 @@ internal class AgentProviderRepository(
         connections: List<ProviderConnection>,
     ): AgentModelChoice? {
         if (choice == null) return null
+        if (choice.isLocal) return choice
         val connection = connections.firstOrNull { it.id == choice.connectionId } ?: return null
         val enabled = connection.models.any { it.id == choice.modelId && it.enabled }
         if (!enabled) return null

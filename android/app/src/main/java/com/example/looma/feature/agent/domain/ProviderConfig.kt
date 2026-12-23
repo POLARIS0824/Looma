@@ -62,18 +62,24 @@ data class ProviderConnection(
         "ProviderConnection(id=$id, name=$name, preset=$preset, baseUrl=${effectiveBaseUrl()}, apiKey=redacted)"
 }
 
+const val ON_DEVICE_CONNECTION_ID = "on_device"
+
 data class AgentModelChoice(
     val connectionId: String,
     val modelId: String,
     val effort: ThinkingEffort = ThinkingEffort.OFF,
-)
+) {
+    val isLocal: Boolean get() = connectionId == ON_DEVICE_CONNECTION_ID
+}
 
 data class AgentModelOption(
     val connectionId: String,
     val connectionName: String,
-    val preset: ProviderPreset,
+    val preset: ProviderPreset?,
     val modelId: String,
+    val displayName: String = modelId,
     val efforts: List<ThinkingEffort>,
+    val isLocal: Boolean = connectionId == ON_DEVICE_CONNECTION_ID,
 ) {
     val key: String get() = "$connectionId/$modelId"
 }

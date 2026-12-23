@@ -15,11 +15,15 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenuGroup
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenuPopup
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -55,9 +59,11 @@ import com.example.looma.feature.agent.domain.AgentUiState
 import com.example.looma.feature.agent.domain.ThinkingEffort
 import com.example.looma.feature.agent.ui.components.AgentComposer
 import com.example.looma.feature.agent.ui.components.AgentConversation
+import com.example.looma.feature.agent.ui.components.AgentHistorySheet
 import com.example.looma.feature.agent.ui.components.AgentModelSheet
 import com.example.looma.feature.agent.ui.components.AgentQuestionLimit
 import com.example.looma.feature.agent.ui.components.AgentSaveDialog
+import com.example.looma.feature.agent.ui.components.AgentSkillsSheet
 
 @Composable
 internal fun AgentRoute(
@@ -71,6 +77,13 @@ internal fun AgentRoute(
         state = state,
         onOpenModelSheet = viewModel::openModelSheet,
         onDismissModelSheet = viewModel::dismissModelSheet,
+        onOpenHistorySheet = viewModel::openHistorySheet,
+        onDismissHistorySheet = viewModel::dismissHistorySheet,
+        onSelectSession = viewModel::selectSession,
+        onDeleteSession = viewModel::deleteSession,
+        onOpenSkillsSheet = viewModel::openSkillsSheet,
+        onDismissSkillsSheet = viewModel::dismissSkillsSheet,
+        onToggleSkill = viewModel::toggleSkill,
         onSelectModel = viewModel::selectModel,
         onSetEffort = viewModel::setEffort,
         onManageProviders = onManageProviders,
@@ -89,6 +102,13 @@ internal fun AgentScreen(
     state: AgentUiState,
     onOpenModelSheet: () -> Unit,
     onDismissModelSheet: () -> Unit,
+    onOpenHistorySheet: () -> Unit,
+    onDismissHistorySheet: () -> Unit,
+    onSelectSession: (String) -> Unit,
+    onDeleteSession: (String) -> Unit,
+    onOpenSkillsSheet: () -> Unit,
+    onDismissSkillsSheet: () -> Unit,
+    onToggleSkill: (String, Boolean) -> Unit,
     onSelectModel: (AgentModelOption) -> Unit,
     onSetEffort: (ThinkingEffort) -> Unit,
     onManageProviders: () -> Unit,
@@ -102,22 +122,33 @@ internal fun AgentScreen(
 ) {
     val input = rememberTextFieldState()
     var saveTarget by rememberSaveable { mutableStateOf<Long?>(null) }
+    var menuExpanded by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val configured = state.selection != null
-    val modelName = state.selection?.modelId.orEmpty()
+    val modelName = state.selection?.displayName.orEmpty()
     val busy = state.running || state.savingAnswer
     val firstUserMessage = state.messages.firstOrNull { it.role == AgentMessageRole.USER }?.text
     val topBarTitle = firstUserMessage?.replace('\n', ' ') ?: stringResource(R.string.agent_title)
-    val openModels = {
+    val dismissKeyboard = {
         focus.clearFocus(force = true)
         keyboard?.hide()
+    }
+    val openModels = {
+        dismissKeyboard()
         onOpenModelSheet()
     }
     val openProviders = {
-        focus.clearFocus(force = true)
-        keyboard?.hide()
+        dismissKeyboard()
         onManageProviders()
+    }
+    val openHistory = {
+        dismissKeyboard()
+        onOpenHistorySheet()
+    }
+    val openSkills = {
+        dismissKeyboard()
+        onOpenSkillsSheet()
     }
 
     if (state.showModelSheet) {
@@ -134,6 +165,26 @@ internal fun AgentScreen(
         )
     }
 
+    if (state.showHistorySheet) {
+        AgentHistorySheet(
+            sessions = state.sessions,
+            currentSessionId = state.currentSessionId,
+            busy = busy,
+            onSelect = onSelectSession,
+            onDelete = onDeleteSession,
+            onDismiss = onDismissHistorySheet,
+        )
+    }
+
+    if (state.showSkillsSheet) {
+        AgentSkillsSheet(
+            skills = state.skills,
+            busy = busy,
+            onToggle = onToggleSkill,
+            onDismiss = onDismissSkillsSheet,
+        )
+    }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = LoomaTokens.colors.page,
@@ -146,13 +197,13 @@ internal fun AgentScreen(
                 ),
                 actions = {
                     IconButton(
-                        onClick = openModels,
+                        onClick = openHistory,
                         enabled = !busy,
                         shapes = IconButtonDefaults.shapes(),
                     ) {
                         Icon(
-                            painter = painterResource(R.drawable.ic_settings),
-                            contentDescription = stringResource(R.string.agent_open_config),
+                            painter = painterResource(R.drawable.ic_history),
+                            contentDescription = stringResource(R.string.agent_history_title),
                         )
                     }
                     if (state.messages.isNotEmpty() && !busy) {
@@ -161,6 +212,51 @@ internal fun AgentScreen(
                                 painter = painterResource(R.drawable.ic_new_chat),
                                 contentDescription = stringResource(R.string.agent_new_chat),
                             )
+                        }
+                    }
+                    Box {
+                        IconButton(
+                            onClick = { menuExpanded = true },
+                            enabled = !busy,
+                            shapes = IconButtonDefaults.shapes(),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_more_vert),
+                                contentDescription = stringResource(R.string.provider_edit_more),
+                            )
+                        }
+                        DropdownMenuPopup(
+                            expanded = menuExpanded,
+                            onDismissRequest = { menuExpanded = false },
+                        ) {
+                            DropdownMenuGroup(shapes = MenuDefaults.groupShape(0, 1)) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.agent_skills_title)) },
+                                    leadingIcon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_sparkle),
+                                            contentDescription = null,
+                                        )
+                                    },
+                                    onClick = {
+                                        menuExpanded = false
+                                        openSkills()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.agent_open_config)) },
+                                    leadingIcon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_neurology),
+                                            contentDescription = null,
+                                        )
+                                    },
+                                    onClick = {
+                                        menuExpanded = false
+                                        openProviders()
+                                    },
+                                )
+                            }
                         }
                     }
                 },

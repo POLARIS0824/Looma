@@ -1,16 +1,22 @@
 package com.example.looma.feature.agent.ui
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.looma.R
+import com.example.looma.core.model.Vault
 import com.example.looma.core.model.VaultId
 import com.example.looma.core.note.NoteStore
 import com.example.looma.core.vault.VaultRepository
 import com.example.looma.feature.agent.data.AdkAgentRuntime
 import com.example.looma.feature.agent.data.AgentProviderRepository
 import com.example.looma.feature.agent.data.AgentRunUpdate
+import com.example.looma.feature.agent.data.local.InstalledLocalModel
+import com.example.looma.feature.agent.data.local.LocalModelEngineManager
+import com.example.looma.feature.agent.data.local.LocalModelRepository
 import com.example.looma.feature.agent.data.toAgentFailure
 import com.example.looma.feature.agent.domain.AgentFailure
 import com.example.looma.feature.agent.domain.AgentMessage
@@ -22,11 +28,13 @@ import com.example.looma.feature.agent.domain.AgentToolCall
 import com.example.looma.feature.agent.domain.AgentToolStatus
 import com.example.looma.feature.agent.domain.AgentUiState
 import com.example.looma.feature.agent.domain.ModelRequestException
+import com.example.looma.feature.agent.domain.ON_DEVICE_CONNECTION_ID
 import com.example.looma.feature.agent.domain.ProviderConnection
 import com.example.looma.feature.agent.domain.ThinkingCapabilities
 import com.example.looma.feature.agent.domain.ThinkingEffort
 import java.io.File
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -34,9 +42,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal class AgentViewModel(
+    private val context: Context,
     private val repository: AgentProviderRepository,
+    private val localModels: LocalModelRepository,
+    private val localEngine: LocalModelEngineManager,
     private val runtime: AdkAgentRuntime,
     private val vaults: VaultRepository,
     private val notes: NoteStore,
@@ -46,39 +58,108 @@ internal class AgentViewModel(
 
     private var runJob: Job? = null
     private var nextMessageId = 1L
-    private var activeVaultId: VaultId? = null
+    private var activeVault: Vault? = null
 
     init {
         viewModelScope.launch {
-            combine(repository.connections, repository.selection, repository.loaded) { connections, choice, loaded ->
-                Triple(connections, choice, loaded)
-            }.collect { (connections, choice, loaded) ->
-                applyRepository(connections, choice, loaded)
+            combine(
+                repository.connections,
+                localModels.installed,
+                repository.selection,
+                repository.loaded,
+            ) { connections, installedLocal, choice, loaded ->
+                ModelInputs(connections, installedLocal, choice, loaded)
+            }.collect { inputs ->
+                applyModels(inputs)
             }
         }
         viewModelScope.launch {
             var initialized = false
             vaults.currentVault.collect { vault ->
-                val currentVaultId = vault?.id
+                val changed = initialized && activeVault?.id != vault?.id
+                activeVault = vault
+                initialized = true
                 _uiState.update { current ->
                     current.copy(vaultName = vault?.let { File(it.rootPath).name }.orEmpty())
                 }
-                if (initialized && activeVaultId != currentVaultId) {
+                if (changed) {
                     invalidateConversation()
                 }
-                activeVaultId = currentVaultId
-                initialized = true
+                refreshSessions(vault?.id)
+                refreshSkills(vault)
+            }
+        }
+        viewModelScope.launch {
+            repository.disabledSkills.collect {
+                refreshSkills(activeVault)
             }
         }
     }
 
     fun openModelSheet() {
         if (_uiState.value.running) return
-        _uiState.update { it.copy(showModelSheet = true) }
+        _uiState.update { it.copy(showModelSheet = true, showHistorySheet = false, showSkillsSheet = false) }
     }
 
     fun dismissModelSheet() {
         _uiState.update { it.copy(showModelSheet = false) }
+    }
+
+    fun openHistorySheet() {
+        if (_uiState.value.running) return
+        _uiState.update { it.copy(showHistorySheet = true, showModelSheet = false, showSkillsSheet = false) }
+        viewModelScope.launch { refreshSessions(activeVault?.id) }
+    }
+
+    fun dismissHistorySheet() {
+        _uiState.update { it.copy(showHistorySheet = false) }
+    }
+
+    fun openSkillsSheet() {
+        if (_uiState.value.running) return
+        _uiState.update { it.copy(showSkillsSheet = true, showModelSheet = false, showHistorySheet = false) }
+        viewModelScope.launch { refreshSkills(activeVault) }
+    }
+
+    fun dismissSkillsSheet() {
+        _uiState.update { it.copy(showSkillsSheet = false) }
+    }
+
+    fun toggleSkill(name: String, enabled: Boolean) {
+        if (_uiState.value.running) return
+        repository.setSkillEnabled(name, enabled)
+    }
+
+    fun selectSession(sessionId: String) {
+        val vaultId = activeVault?.id ?: return
+        if (_uiState.value.running) return
+        _uiState.update { it.copy(showHistorySheet = false) }
+        if (_uiState.value.currentSessionId == sessionId) return
+        viewModelScope.launch {
+            val loaded = withContext(Dispatchers.IO) { runtime.loadSession(vaultId, sessionId) }
+            nextMessageId = (loaded.maxOfOrNull { it.id } ?: 0L) + 1L
+            _uiState.update {
+                it.copy(
+                    currentSessionId = sessionId,
+                    messages = loaded,
+                    answerSaveFailure = null,
+                )
+            }
+        }
+    }
+
+    fun deleteSession(sessionId: String) {
+        val vaultId = activeVault?.id ?: return
+        if (_uiState.value.running) return
+        viewModelScope.launch {
+            val deletingActive = _uiState.value.currentSessionId == sessionId
+            withContext(Dispatchers.IO) { runtime.deleteSession(vaultId, sessionId) }
+            if (deletingActive) {
+                nextMessageId = 1L
+                _uiState.update { it.copy(currentSessionId = null, messages = emptyList()) }
+            }
+            refreshSessions(vaultId)
+        }
     }
 
     fun selectModel(option: AgentModelOption) {
@@ -148,9 +229,13 @@ internal class AgentViewModel(
 
         runJob = viewModelScope.launch {
             try {
-                val connection = repository.connectionById(selection.connectionId)
-                    ?: throw ModelRequestException(AgentFailure.INVALID_CONFIGURATION)
-                runtime.run(
+                val connection = if (selection.isLocal) {
+                    null
+                } else {
+                    repository.connectionById(selection.connectionId)
+                        ?: throw ModelRequestException(AgentFailure.INVALID_CONFIGURATION)
+                }
+                val sessionId = runtime.run(
                     prompt = text,
                     connection = connection,
                     modelId = selection.modelId,
@@ -166,6 +251,7 @@ internal class AgentViewModel(
                 )
                 _uiState.update { current ->
                     current.copy(
+                        currentSessionId = sessionId,
                         messages = current.messages.map { message ->
                             if (message.id != assistantId) {
                                 message
@@ -184,6 +270,7 @@ internal class AgentViewModel(
                         },
                     )
                 }
+                refreshSessions(activeVault?.id)
             } catch (cancel: CancellationException) {
                 _uiState.update { current ->
                     current.copy(
@@ -228,6 +315,7 @@ internal class AgentViewModel(
     }
 
     fun cancelResponse() {
+        runtime.cancelActiveLocal()
         runJob?.cancel()
     }
 
@@ -268,31 +356,60 @@ internal class AgentViewModel(
         cancelActiveRun()
         runtime.reset()
         nextMessageId = 1
-        _uiState.update { it.copy(messages = emptyList(), running = false, showModelSheet = false) }
+        _uiState.update {
+            it.copy(
+                currentSessionId = null,
+                messages = emptyList(),
+                running = false,
+                showModelSheet = false,
+                showHistorySheet = false,
+                showSkillsSheet = false,
+            )
+        }
     }
 
     override fun onCleared() {
+        runtime.cancelActiveLocal()
         runJob?.cancel()
         runtime.close()
     }
 
-    private fun applyRepository(
-        connections: List<ProviderConnection>,
-        choice: AgentModelChoice?,
-        loaded: Boolean,
-    ) {
-        val models = connections.flatMap { connection ->
+    private suspend fun applyModels(inputs: ModelInputs) {
+        val onDeviceLabel = context.getString(R.string.models_on_device_label)
+        val importedName = context.getString(R.string.models_imported_name)
+        val localOptions = withContext(Dispatchers.IO) {
+            inputs.installedLocal.map { installed ->
+                val efforts = if (localEngine.supportsThinking(installed)) {
+                    ThinkingEffort.entries
+                } else {
+                    listOf(ThinkingEffort.OFF)
+                }
+                AgentModelOption(
+                    connectionId = ON_DEVICE_CONNECTION_ID,
+                    connectionName = onDeviceLabel,
+                    preset = null,
+                    modelId = installed.id,
+                    displayName = installed.name?.takeIf { it.isNotBlank() } ?: importedName,
+                    efforts = efforts,
+                    isLocal = true,
+                )
+            }
+        }
+        val remoteOptions = inputs.connections.flatMap { connection ->
             connection.enabledModels.map { model ->
                 AgentModelOption(
                     connectionId = connection.id,
                     connectionName = connection.name,
                     preset = connection.preset,
                     modelId = model.id,
+                    displayName = model.id,
                     efforts = ThinkingCapabilities.effortsFor(connection.protocol, model.id),
+                    isLocal = false,
                 )
             }
         }
-        val option = choice?.let { selected ->
+        val models = localOptions + remoteOptions
+        val option = inputs.choice?.let { selected ->
             models.firstOrNull {
                 it.connectionId == selected.connectionId && it.modelId == selected.modelId
             }
@@ -303,27 +420,53 @@ internal class AgentViewModel(
                 connectionName = matched.connectionName,
                 preset = matched.preset,
                 modelId = matched.modelId,
-                effort = ThinkingCapabilities.clampEffort(choice?.effort, matched.efforts),
+                displayName = matched.displayName,
+                effort = ThinkingCapabilities.clampEffort(inputs.choice.effort, matched.efforts),
                 efforts = matched.efforts,
+                isLocal = matched.isLocal,
             )
         }
         _uiState.update { current ->
             current.copy(
-                loaded = loaded,
+                loaded = inputs.loaded,
                 models = models,
                 selection = selection,
             )
         }
     }
 
+    private suspend fun refreshSessions(vaultId: VaultId?) {
+        val sessions = if (vaultId == null) {
+            emptyList()
+        } else {
+            withContext(Dispatchers.IO) { runtime.listSessions(vaultId) }
+        }
+        _uiState.update { it.copy(sessions = sessions) }
+    }
+
+    private suspend fun refreshSkills(vault: Vault?) {
+        val skills = withContext(Dispatchers.IO) { runtime.listSkills(vault) }
+        _uiState.update { it.copy(skills = skills) }
+    }
+
     private fun invalidateConversation() {
         cancelActiveRun()
         runtime.reset()
         nextMessageId = 1
-        _uiState.update { it.copy(messages = emptyList(), running = false, showModelSheet = false) }
+        _uiState.update {
+            it.copy(
+                currentSessionId = null,
+                messages = emptyList(),
+                running = false,
+                showModelSheet = false,
+                showHistorySheet = false,
+                showSkillsSheet = false,
+            )
+        }
     }
 
     private fun cancelActiveRun() {
+        runtime.cancelActiveLocal()
         runJob?.cancel()
         runJob = null
     }
@@ -406,14 +549,24 @@ internal class AgentViewModel(
         }
     }
 
+    private data class ModelInputs(
+        val connections: List<ProviderConnection>,
+        val installedLocal: List<InstalledLocalModel>,
+        val choice: AgentModelChoice?,
+        val loaded: Boolean,
+    )
+
     companion object {
         fun factory(
+            context: Context,
             repository: AgentProviderRepository,
+            localModels: LocalModelRepository,
+            localEngine: LocalModelEngineManager,
             runtime: AdkAgentRuntime,
             vaults: VaultRepository,
             notes: NoteStore,
         ): ViewModelProvider.Factory = viewModelFactory {
-            initializer { AgentViewModel(repository, runtime, vaults, notes) }
+            initializer { AgentViewModel(context, repository, localModels, localEngine, runtime, vaults, notes) }
         }
     }
 }

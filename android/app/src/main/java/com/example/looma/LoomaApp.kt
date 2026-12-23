@@ -64,7 +64,9 @@ class LoomaApp : Application(), SingletonImageLoader.Factory {
             noteIndex = noteIndex,
             vaults = vaults,
             search = search.noteSearch,
+            localModels = localModels,
             httpClient = httpClient,
+            appScope = appScope,
         )
     }
 
