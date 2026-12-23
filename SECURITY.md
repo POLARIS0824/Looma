@@ -22,7 +22,7 @@ You receive a reply within 7 days. After a fix ships, the advisory is published 
 These areas are in scope:
 
 - Access to files outside the connected vault folder.
-- Leaks of S3 credentials or note content to logs, backups, or other apps.
+- Leaks of S3 credentials, model provider API keys, or note content to logs, backups, or other apps.
 - Weak encryption of stored credentials.
 - Path traversal in file rename, move, attachment import, or trash restore.
 
@@ -33,6 +33,6 @@ These areas are out of scope:
 
 ## How Looma stores secrets
 
-- S3 image bed credentials are encrypted with AES-256-GCM using a key stored in the Android Keystore.
-- Notes are plain UTF-8 files in the folder you choose. Looma does not encrypt note files.
+- Looma encrypts S3 image bed credentials and **Agent** API keys with AES-256-GCM using a key in the Android Keystore.
+- Notes stay plain UTF-8 files in the folder you choose. Looma does not encrypt note files.
 - Debug builds allow cleartext HTTP only to `10.0.2.2` and `localhost` for local testing.

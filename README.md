@@ -47,6 +47,13 @@ English · [简体中文](README.zh-CN.md)
 - Semantic search embeds passages with EmbeddingGemma 2 on the device CPU through LiteRT-LM. The query "drink to make at home" finds the cold brew recipe.
 - **Weave connections** suggests related notes and inserts a `[[link]]` after you preview it.
 
+**Ask your notes**
+
+- **Agent** answers questions about the open vault with streamed replies and three read-only tools: `search_notes`, `read_note`, and `semantic_search`.
+- Connect model providers in **Settings** > **Model providers**. Looma supports the OpenAI Chat Completions, Anthropic Messages, and Gemini generateContent APIs, with presets for OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter, OpenCode Go, and custom endpoints.
+- Choose a model and thinking effort, manage the model list for each provider, and save an answer as a note.
+- Looma encrypts API keys with the Android Keystore and keeps them on the device. Related note excerpts go to a provider only when you ask.
+
 **Editing and media**
 
 - Source editing runs on `sora-editor` with a configurable formatting toolbar and automatic debounced saves.
@@ -60,7 +67,7 @@ English · [简体中文](README.zh-CN.md)
 
 ## Legacy features
 
-The **Ask** vault agent and two-way S3/R2 vault sync shipped in earlier releases (v0.2.0 to v0.3.0). Both features are omitted from the current streamlined release. Their documentation remains available for reference in [Set up Ask (Legacy)](docs/guides/ask.md) and [Sync with R2 or S3 (Legacy)](docs/guides/sync.md). The **S3 image bed** described in the S3 guide remains available in the current release.
+The original **Ask** vault agent (with Gemma 4, Firebase AI Logic, and agent skills) and two-way R2 and S3 vault sync shipped in v0.2.0 to v0.3.0. Both were removed in 0.4.0. The current **Agent** is a separate assistant that uses a model API connection you configure. For v0.2.0 to v0.3.0 docs, see [Set up Ask (Legacy)](docs/guides/ask.md) and [Sync with R2 or S3 (Legacy)](docs/guides/sync.md). The **S3 image bed** described in the S3 guide still works.
 
 ## Get started
 
@@ -90,13 +97,14 @@ The APK is at `android/app/build/outputs/apk/debug/app-debug.apk`. On Windows, u
 | [Getting started](docs/getting-started.md) | Connect a vault, write a note, and run your first search |
 | [Use Looma with Obsidian](docs/guides/obsidian.md) | Share one vault between a computer and a phone |
 | [Architecture](docs/architecture.md) | Understand how the packages and data flow fit together |
+| [Ask your notes with Agent](docs/guides/agent.md) | Add a model provider and chat with your vault |
 | [FAQ](docs/faq.md) | Find answers about permissions, privacy, and limits |
 | [Sync with R2 or S3 (Legacy)](docs/guides/sync.md) | Configure the active S3 image bed, plus legacy v0.2.0 to v0.3.0 sync docs |
 | [Set up Ask (Legacy)](docs/guides/ask.md) | Legacy v0.2.0 to v0.3.0 vault agent guide |
 
 ## Tech stack
 
-Kotlin 2.4, Jetpack Compose, Material 3 Expressive, Navigation 3, Room, DataStore, WorkManager, Ktor, [sora-editor](https://github.com/Rosemoe/sora-editor), [multiplatform-markdown-renderer](https://github.com/mikepenz/multiplatform-markdown-renderer), RaTeX, Coil 3, and LiteRT-LM.
+Kotlin 2.4, Jetpack Compose, Material 3 Expressive, Navigation 3, Room, DataStore, WorkManager, Ktor, Google ADK, [sora-editor](https://github.com/Rosemoe/sora-editor), [multiplatform-markdown-renderer](https://github.com/mikepenz/multiplatform-markdown-renderer), RaTeX, Coil 3, and LiteRT-LM.
 
 ## Repository layout
 

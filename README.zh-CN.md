@@ -49,6 +49,13 @@
 - 语义搜索通过 LiteRT-LM 在手机 CPU 上运行 EmbeddingGemma 2 生成向量。搜 "drink to make at home" 能找到冷萃咖啡的配方。
 - **Weave connections** 推荐相关笔记，预览后插入 `[[链接]]`。
 
+**向笔记库提问**
+
+- **助手**（Agent）用三个只读工具（`search_notes`、`read_note`、`semantic_search`）回答关于当前笔记库的问题，并流式输出回答。
+- 在 **设置** > **模型服务商** 中连接模型 API。Looma 支持 OpenAI Chat Completions、Anthropic Messages 和 Gemini generateContent，内置 OpenAI、Anthropic、Gemini、DeepSeek、OpenRouter、OpenCode Go 和自定义预设。
+- 可以选择模型和思考强度，管理每个服务商的模型列表，并把回答另存为笔记。
+- Looma 使用 Android Keystore 加密保存 API key，密钥不离开本机。只有你提问时，相关笔记片段才会发送给所选服务商。
+
 **编辑与图片**
 
 - 源码编辑基于 `sora-editor`，配备可自定义顺序的格式工具栏和自动防抖保存。
@@ -62,7 +69,7 @@
 
 ## 历史功能说明
 
-**Ask** 笔记库问答 Agent 与 S3/R2 双向云同步曾发布于早期版本（v0.2.0 至 v0.3.0）。当前精简版不包含这两项功能。相关文档仍保留供查阅，见 [Set up Ask（历史文档）](docs/guides/ask.md) 与 [Sync with R2 or S3（历史文档）](docs/guides/sync.md)。其中 S3 文档里的 **S3 图床**功能在当前版本中仍然可用。
+早期的 **Ask** 笔记库问答 Agent（Gemma 4、Firebase AI Logic 与 agent skill）和 R2、S3 双向云同步发布于 v0.2.0 至 v0.3.0，已在 0.4.0 中移除。当前版本的 **助手** 是基于自配模型 API 的新实现。相关文档仍保留供查阅，见 [Set up Ask（历史文档）](docs/guides/ask.md) 与 [Sync with R2 or S3（历史文档）](docs/guides/sync.md)。其中 S3 文档里的 **S3 图床**功能在当前版本中仍然可用。
 
 ## 开始使用
 
@@ -94,6 +101,7 @@ APK 位于 `android/app/build/outputs/apk/debug/app-debug.apk`。Windows 上用 
 | [Getting started](docs/getting-started.md) | 连接笔记库、写第一篇笔记、第一次搜索 |
 | [Use Looma with Obsidian](docs/guides/obsidian.md) | 电脑和手机共用一个笔记库 |
 | [Architecture](docs/architecture.md) | 了解包结构和数据流 |
+| [Ask your notes with Agent](docs/guides/agent.md) | 配置模型服务商并向笔记库提问 |
 | [FAQ](docs/faq.md) | 权限、隐私和限制 |
 | [Sync with R2 or S3（历史文档）](docs/guides/sync.md) | 配置当前可用的 S3 图床，以及 v0.2.0 至 v0.3.0 双向同步说明 |
 | [Set up Ask（历史文档）](docs/guides/ask.md) | v0.2.0 至 v0.3.0 笔记库问答 Agent 说明 |

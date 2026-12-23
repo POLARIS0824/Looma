@@ -15,6 +15,13 @@
 <li>Weave connections suggests related notes and previews a link before inserting it.</li>
 </ul>
 
+<p><b>Ask your notes</b></p>
+<ul>
+<li>Agent answers questions about your vault with three read-only tools and streams each reply.</li>
+<li>Connect OpenAI-compatible, Anthropic, or Gemini API providers with your own API key. The Android Keystore encrypts API keys.</li>
+<li>Choose a thinking effort and save an answer as a note.</li>
+</ul>
+
 <p><b>Editing and media</b></p>
 <ul>
 <li>Source editing uses sora-editor with a customizable formatting toolbar and automatic saves.</li>
@@ -26,4 +33,4 @@
 <li>Dynamic color, preset palettes, predictive back, and in-app switching between English and Simplified Chinese.</li>
 </ul>
 
-<p>Looma needs all-files access so other apps see the same files. It touches only the folder you connect. Nothing leaves your phone unless you download the semantic search model or turn on the optional S3 image bed.</p>
+<p>Looma needs all-files access so other apps see the same files. It touches only the folder you connect. Nothing leaves your phone unless you download the semantic search model, turn on the optional S3 image bed, or ask Agent with a provider you configured.</p>

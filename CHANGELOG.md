@@ -4,6 +4,21 @@ This file lists the notable changes in each release. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+
+- **Agent.** A vault assistant built on Google ADK that answers with three read-only tools (`search_notes`, `read_note`, `semantic_search`), streams its reply, and saves an answer as a note on demand.
+- Model provider connections for OpenAI Chat Completions, Anthropic Messages, and Gemini generateContent APIs, with presets for OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter, and OpenCode Go. The Android Keystore encrypts API keys.
+- Thinking effort selection for models that support it.
+
+### Fixed
+
+- The S3 connection test uploads and deletes a probe object to verify upload permission.
+- Semantic index status reports queued, running, partial, canceled, and failed work accurately, and canceled work stops indexing.
+- Note indexing propagates errors to the caller instead of dropping them.
+- Vault selection accepts folders from the Downloads provider.
+- Agent starts a new session when the model, thinking effort, or vault changes.
+- Replaced note draft buffers release their old editor bindings.
+
 ## [0.4.0] - 2026-12-09
 
 ### Changed
