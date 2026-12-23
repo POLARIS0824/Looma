@@ -50,7 +50,7 @@ Expressive 不是让所有元素都更醒目。先确定页面的主任务，再
 - 自定义样式必须从一个 M3 角色派生。可以改行高、字重、`fontFeatureSettings` 和字体族，不改字号。
 - 会变化的数字加 `tnum`，例如计数和卡片元数据。
 - 所有界面文字使用 sentence case。
-- `verifyTypography` 任务在 `ui/theme/` 和 `ui/markdown/` 之外发现 `fontSize =`、`fontWeight =` 或 `TextStyle(` 时让构建失败。
+- `verifyTypography` 任务在 `core/ui/theme/` 和 `core/ui/markdown/` 之外发现 `fontSize =`、`fontWeight =` 或 `TextStyle(` 时让构建失败。
 
 ## Token
 
@@ -125,7 +125,7 @@ M3 Expressive 的圆角刻度如下。加粗的是 1.5.0 新增的级别。
 ## 组件
 
 - 优先直接使用 M3 组件。只是重复设置几个参数时，不包一层 wrapper。
-- 只有语义、行为和样式都已经稳定一致时，才把一个 UI 提取成共享组件，放进 `ui/components/`。一个 UI 出现在两个页面不是提取的理由。
+- 只有语义、行为和样式都已经稳定一致时，才把一个 UI 提取成共享组件，放进 `core/ui/components/`。一个 UI 出现在两个页面不是提取的理由。
 - 共享组件封装的是重复的逻辑或 Looma 特有的结构，不是 M3 组件的外观。
 - 顶栏最多放一到两个关键操作。其余操作放进溢出菜单。
 - 顶栏标题默认靠起始边对齐。返回上一层级用向上箭头图标。
@@ -218,5 +218,5 @@ Looma 决定如下：
 
 ## 现有代码的偏差
 
-下表列出现有代码中违反本文的位置。修好一项，就删掉一行。
+当前无未解决偏差。后续发现违反本文的位置时记录在此，修好一项删掉一项。
 

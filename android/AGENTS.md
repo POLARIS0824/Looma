@@ -18,11 +18,12 @@
 - **架构与状态管理。** `core/*` 与 `feature/*` 分层，由 Gradle 任务 `verifyFeatureBoundaries` 强制校验依赖边界。页面采用 MVVM、ViewModel 与 `StateFlow` 单向数据流。
 - **依赖注入。** 在 `LoomaApp` 中通过 `by lazy` 手动装配，不引入 DI 框架。
 - **文件存储与访问。** Local-first，Markdown 文件是唯一内容数据源。通过 `MANAGE_EXTERNAL_STORAGE` 权限与 `java.io.File` 直接读写本地笔记库。
-- **配置与密钥。** Preferences DataStore 保存笔记库路径与应用设置。S3 图床密钥由 `core/security/CredentialCipher.kt` 通过 Android Keystore AES-256-GCM 加密后存储。
+- **配置与密钥。** Preferences DataStore 保存笔记库路径、应用设置与模型服务配置（`looma_agent`）。S3 图床密钥与模型服务 API key 由 `core/security/CredentialCipher.kt` 通过 Android Keystore AES-256-GCM 加密后存储。
 - **导航。** Navigation 3（`navigation3-runtime`、`navigation3-ui`）与 `androidx.navigationevent`。
 - **数据库。** Room `2.8.4` 维护两个数据库：`looma_index.db`（`IndexDatabase`，3 张表：笔记、标签、链接）和 `looma_search.db`（`SearchDatabase`，2 张表：搜索历史、Weave 反馈），均不存笔记正文。`PassageVectorStore` 使用独立 SQLite 数据库保存语义检索分段向量。
 - **端侧语义检索。** `litertlm-android` 在 CPU（`Backend.CPU()`）上运行 `embeddinggemma-2-text-270m.litertlm`（768 维，约 165 MB，SHA-256 校验）。`LocalModelSession` 管理模型生命周期并在低内存或后台时释放。不包含 Firebase、MediaPipe 或 ONNX Runtime。
 - **后台任务与网络。** WorkManager 调度模型下载与语义索引更新。Ktor（`ktor-client-okhttp`）配合 AWS SigV4 签名实现 S3 图床上传。
+- **笔记库问答 Agent。** `feature/agent/` 基于 Google ADK（`google-adk-kotlin-core`、`integrations-openai`）运行只读工具，通过自实现的 ADK `Model` 适配 OpenAI Chat Completions、Anthropic Messages 与 Gemini generateContent 协议。对话不持久化，回答可由用户另存为笔记。
 
 ## 项目结构
 
@@ -35,9 +36,9 @@ Android 工程包含两个 Gradle 模块，定义在 `settings.gradle.kts` 中�
 
 - **入口文件。** `LoomaApp.kt`（手动 DI 容器与 Coil `SingletonImageLoader.Factory`）、`MainActivity.kt`（`AppCompatActivity`，支持应用内切换语言）、`LaunchGate.kt`。
 - **`navigation/`。**
-  - `LoomaRoute.kt`：定义 `@Serializable` `NavKey`，包括 `VaultSetup`、`Home`、`Trash`、`Settings`、`About`、`ImageBedSettings`、`SemanticSearchSettings` 和 `Note`。
+  - `LoomaRoute.kt`：定义 `@Serializable` `NavKey`，包括 `VaultSetup`、`Home`、`Agent`、`ModelProviders`、`ModelProviderEdit`、`Trash`、`Settings`、`About`、`ImageBedSettings`、`SemanticSearchSettings` 和 `Note`。
   - `LoomaNavGraph.kt`：管理返回栈与 ViewModel 生命周期，在笔记库不可用时重置回 `VaultSetup`。
-  - `LoomaNavigationRail.kt`：提供 `Notes`、`Trash`、`Settings` 三个主导航入口，紧凑屏使用 `ModalWideNavigationRail`，宽屏使用 `WideNavigationRail`。
+  - `LoomaNavigationRail.kt`：提供 `Notes`、`Agent`、`Trash`、`Settings` 四个主导航入口，紧凑屏使用 `ModalWideNavigationRail`，宽屏使用 `WideNavigationRail`。
 - **`core/`。** 共享基础设施，禁止依赖 `feature/*`（由 `verifyFeatureBoundaries` 检查）。
   - `core/model/`：`Vault`、`NoteId`、`NotePath`、`FolderPath`、`NoteRevision`、`PassageAnchor`、`ImageSource` 与 `model/wiki/`（`WikiGraph`、`LocalNoteLink`）。禁止依赖 `core/index/`。
   - `core/markdown/`：纯 Kotlin Markdown 解析（`Frontmatter`、`LoomaMarkdownFlavour`、`MarkdownIndex`、`MarkdownMath`、`MarkdownOutline`、`MarkdownTextScan`、`WikiLinks`）。禁止导入 `android.*` 与 `androidx.*`。
@@ -53,6 +54,7 @@ Android 工程包含两个 Gradle 模块，定义在 `settings.gradle.kts` 中�
   - `feature/home/`：首页笔记列表、文件夹浏览、多选移动与删除，以及 `trash/` 回收站页面。
   - `feature/note/`：笔记阅读与编辑模式、`sora-editor` 封装、格式工具栏与排序设置、反向链接、大纲导航，`api/NoteWeaveHost.kt` 供 Weave 接入。
   - `feature/search/`：关键词检索、`SearchDatabase`（`looma_search.db`）、语义检索（`EmbeddingModelCatalog`、`PassageVectorStore`、`SemanticSearchRepository`、`SemanticSearchWorkers`）、首页搜索浮层、语义检索设置页，以及 `weave/` 相关笔记推荐。
+  - `feature/agent/`：笔记库问答 Agent，包括 `AdkAgentRuntime`、三个只读工具（`search_notes`、`read_note`、`semantic_search`）、模型服务商连接与加密存储、三个协议适配器，以及模型与模型服务商设置页面。
   - `feature/imagebed/`：本地附件与 S3 图床上传实现、`api/ImageInserter.kt` 接口与设置页。
   - `feature/settings/`：外观、语言、笔记库切换与关于页面。
   - `feature/vault/`：首次连接笔记库的引导页与文件夹选择器。
@@ -76,8 +78,8 @@ Android 工程包含两个 Gradle 模块，定义在 `settings.gradle.kts` 中�
 - 运行仪器测试（需连接设备或模拟器，CI 不执行）：`./gradlew connectedDebugAndroidTest`
 - 新增 Material Symbols 图标：在 `tools/fetch_material_symbols.py` 的 `ICONS` 列表中加入图标名，再在 `android/` 下运行 `python tools/fetch_material_symbols.py <名字>`
 
-CI（`.github/workflows/android-ci.yml`，Ubuntu + Temurin JDK 25）在 `android/**` 或该 workflow 变更时触发，依次执行 `:app:assembleDebug`、`:app:testDebugUnitTest` 和 `:app:lintDebug`。
+CI（`.github/workflows/android-ci.yml`，Ubuntu + Temurin JDK 25）在 `android/**` 或该 workflow 变更时触发，依次执行 `:app:assembleDebug`、`:app:testDebugUnitTest` 以及 `:app:lintDebug`、`:app:verifyTypography`、`:app:verifyFeatureBoundaries`。
 
 ## 历史架构说明（Legacy）
 
-早期版本（v0.2.0 至 v0.3.0，原 `dev` 分支）曾包含五个 Gradle 模块（`:app`、`:markdown-core`、`:embedding`、`:markdown-benchmark`、`:embedding-benchmark`），以及 Ask 笔记库问答 Agent（Gemma 4、Firebase AI Logic、外部 API 模型）和 S3/R2 双向云同步。当前代码已精简并重组为上述 `:app`（`core/*` + `feature/*`）与 `:baselineprofile` 结构，旧的 `data/`、`domain/` 目录与 Ask、双向同步路由已移除。
+早期版本（v0.2.0 至 v0.3.0，原 `dev` 分支）曾包含五个 Gradle 模块（`:app`、`:markdown-core`、`:embedding`、`:markdown-benchmark`、`:embedding-benchmark`），以及旧的 Ask 笔记库问答 Agent（Gemma 4、Firebase AI Logic、外部 API 模型）和 R2、S3 双向云同步。当前代码已精简并重组为上述 `:app`（`core/*` + `feature/*`）与 `:baselineprofile` 结构，旧的 `data/`、`domain/` 目录与旧 Ask、双向同步路由已移除。之后新增的 `feature/agent/` 是另一个基于 Google ADK 和用户自配 API 模型的助手。
