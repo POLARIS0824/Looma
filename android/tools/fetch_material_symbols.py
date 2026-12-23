@@ -55,6 +55,7 @@ ICONS = {
     "edit_square": "ic_new_chat",
     "note_add": "ic_note_add",
     "neurology": "ic_neurology",
+    "memory": "ic_memory",
     "key": "ic_key",
     "download": "ic_download",
     "chevron_right": "ic_chevron_right",

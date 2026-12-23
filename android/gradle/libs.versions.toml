@@ -32,7 +32,7 @@ baselineProfile = "1.5.0"
 benchmarkMacro = "1.5.0"
 profileinstaller = "1.4.1"
 uiautomator = "2.4.0"
-googleAdkKotlin = "2.1.0"
+googleAdkKotlin = "2.2.0"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
