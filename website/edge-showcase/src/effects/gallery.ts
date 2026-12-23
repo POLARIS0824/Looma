@@ -2,6 +2,7 @@ import {
   $,
   $$,
   clamp,
+  escapeHtml,
   hasFinePointer,
   lerp,
   LifecycleRegistry,
@@ -9,7 +10,7 @@ import {
   prefersReducedMotion,
   svgUse,
 } from '../core/runtime';
-import { VideoChapter } from '../data/content';
+import { Lang, VideoReel } from '../data/content';
 
 export function initIndexHover(reg: LifecycleRegistry): void {
   if (!hasFinePointer()) return;
@@ -309,22 +310,76 @@ export function initGalleryPhysics(reg: LifecycleRegistry): void {
   });
 }
 
-export function initGalleryVideo(chapters: VideoChapter[], reg: LifecycleRegistry): void {
+export function initGalleryVideo(reels: VideoReel[], lang: Lang, reg: LifecycleRegistry): void {
   const card = $<HTMLElement>('#gVideo');
   const video = $<HTMLVideoElement>('#gVideo video');
+  const source = $<HTMLSourceElement>('#gVideo video source');
   const playBtn = $<HTMLButtonElement>('#gVideoBtn');
-  const chBtns = $$<HTMLButtonElement>('.g-chapter-btn');
-  if (!card || !video || !playBtn) return;
+  const speedBtn = $<HTMLButtonElement>('#gVideoSpeed');
+  const reelBtns = $$<HTMLButtonElement>('.g-reel-btn');
+  const badgeEl = $<HTMLElement>('#gVideoBadge');
+  const titleEl = $<HTMLElement>('#gVideoTitle');
+  const descEl = $<HTMLElement>('#gVideoDesc');
+  const chaptersHost = $<HTMLElement>('#gVideoChapters');
+  if (!card || !video || !playBtn || !reels.length) return;
 
   let manualPause = false;
+  let activeReelIdx = 0;
+  let speeds = [1, 1.5, 2];
+  let speedIdx = 0;
   const RM = prefersReducedMotion();
+
+  const renderChapters = (reel: VideoReel) => {
+    if (!chaptersHost) return;
+    chaptersHost.innerHTML = reel.chapters
+      .map(
+        (ch, i) =>
+          `<button class="g-chapter-btn ${i === 0 ? 'is-active' : ''}" type="button" data-time="${ch.time}">${escapeHtml(ch.label[lang])}</button>`,
+      )
+      .join('');
+    $$<HTMLButtonElement>('.g-chapter-btn', chaptersHost).forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const targetTime = Number(btn.dataset.time ?? '0');
+        if (Number.isFinite(targetTime)) {
+          video.currentTime = targetTime;
+          manualPause = false;
+          video.play?.()?.catch?.(() => undefined);
+          $$<HTMLButtonElement>('.g-chapter-btn', chaptersHost).forEach((b) =>
+            b.classList.toggle('is-active', b === btn),
+          );
+        }
+      });
+    });
+  };
+
+  const selectReel = (idx: number, autoPlay: boolean) => {
+    const reel = reels[idx] ?? reels[0];
+    activeReelIdx = idx;
+    reelBtns.forEach((b, i) => b.classList.toggle('is-active', i === idx));
+    if (badgeEl) badgeEl.textContent = reel.badge[lang];
+    if (titleEl) titleEl.textContent = reel.title[lang];
+    if (descEl) descEl.textContent = reel.desc[lang];
+    video.poster = reel.poster;
+    if (source) {
+      source.src = reel.src;
+      video.load?.();
+    } else {
+      video.src = reel.src;
+    }
+    video.playbackRate = speeds[speedIdx];
+    renderChapters(reel);
+    if (autoPlay && !RM) {
+      manualPause = false;
+      video.play?.()?.catch?.(() => undefined);
+    }
+  };
 
   if (typeof IntersectionObserver !== 'undefined') {
     const io = new IntersectionObserver(
       ([entry]) => {
         if (entry?.isIntersecting) {
           if (!manualPause && !RM) {
-            video.play?.().catch(() => undefined);
+            video.play?.()?.catch?.(() => undefined);
           }
         } else {
           video.pause?.();
@@ -345,33 +400,38 @@ export function initGalleryVideo(chapters: VideoChapter[], reg: LifecycleRegistr
   playBtn.addEventListener('click', () => {
     if (video.paused) {
       manualPause = false;
-      video.play?.().catch(() => undefined);
+      video.play?.()?.catch?.(() => undefined);
     } else {
       manualPause = true;
       video.pause?.();
     }
   });
 
-  chBtns.forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const targetTime = Number(btn.dataset.time ?? '0');
-      if (Number.isFinite(targetTime)) {
-        video.currentTime = targetTime;
-        manualPause = false;
-        video.play?.().catch(() => undefined);
-        chBtns.forEach((b) => b.classList.toggle('is-active', b === btn));
-      }
-    });
+  speedBtn?.addEventListener('click', () => {
+    speedIdx = (speedIdx + 1) % speeds.length;
+    const rate = speeds[speedIdx];
+    video.playbackRate = rate;
+    speedBtn.textContent = `${rate}×`;
+  });
+
+  reelBtns.forEach((btn, i) => {
+    btn.addEventListener('click', () => selectReel(i, true));
   });
 
   video.addEventListener('timeupdate', () => {
+    const reel = reels[activeReelIdx];
+    if (!reel || !chaptersHost) return;
     const t = video.currentTime;
-    let activeIdx = 0;
-    for (let i = 0; i < chapters.length; i++) {
-      if (t >= chapters[i].time) activeIdx = i;
+    let activeCh = 0;
+    for (let i = 0; i < reel.chapters.length; i++) {
+      if (t >= reel.chapters[i].time) activeCh = i;
     }
-    chBtns.forEach((b, i) => b.classList.toggle('is-active', i === activeIdx));
+    $$<HTMLButtonElement>('.g-chapter-btn', chaptersHost).forEach((b, i) =>
+      b.classList.toggle('is-active', i === activeCh),
+    );
   });
+
+  renderChapters(reels[0]);
 }
 
 export function initGalleryFeatures(reg: LifecycleRegistry): void {

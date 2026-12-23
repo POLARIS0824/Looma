@@ -4,6 +4,7 @@ import {
   clamp,
   devicePixelRatioClamped,
   easeIO,
+  escapeHtml,
   gauss,
   hasFinePointer,
   lerp,
@@ -32,8 +33,8 @@ export function initEmbedding(lang: Lang, reg: LifecycleRegistry): void {
 
   const CONCEPTS =
     lang === 'zh'
-      ? ['冷萃咖啡配方', 'Git 离线同步', '余弦向量相似度', '卡片写作法', '安全原子写入', 'M3 深色模式']
-      : ['Cold brew recipe', 'Git offline sync', 'Cosine similarity', 'Zettelkasten cards', 'Safe Writes SHA', 'Dark M3 theme'];
+      ? ['冷萃咖啡配方', 'R2 双向同步', '余弦向量相似度', '卡片盒笔记法', '安全原子写入', 'ADK 只读助手']
+      : ['Cold brew recipe', 'R2 two-way sync', 'Cosine similarity', 'Zettelkasten cards', 'Safe Writes SHA', 'ADK vault agent'];
 
   const cents = CONCEPTS.map((_, i) => {
     const a = (i / CONCEPTS.length) * Math.PI * 2;
@@ -104,13 +105,13 @@ export function initEmbedding(lang: Lang, reg: LifecycleRegistry): void {
     (t, dt) => {
       const r = pin.getBoundingClientRect();
       const p = clamp(-r.top / Math.max(pin.offsetHeight - window.innerHeight, 1), 0, 1);
-      mix = lerp(mix, smooth(0.16, 0.6, p), RM ? 1 : 0.08);
-      sec.classList.toggle('is-merged', mix > 0.5);
+      mix = lerp(mix, smooth(0.08, 0.45, p), RM ? 1 : 0.1);
+      sec.classList.toggle('is-merged', mix > 0.45);
 
       const wide = W > 860;
-      const cx = wide ? W * 0.66 : W * 0.5;
-      const cy = wide ? H * 0.5 : H * 0.3;
-      const R = Math.min(W * (wide ? 0.25 : 0.38), H * (wide ? 0.36 : 0.22));
+      const cx = wide ? W * 0.72 : W * 0.5;
+      const cy = wide ? H * 0.5 : H * 0.28;
+      const R = Math.min(W * (wide ? 0.21 : 0.34), H * (wide ? 0.31 : 0.2));
       yaw += dt * (0.08 + 0.22 * mix);
 
       const yw = lerp(
@@ -249,14 +250,14 @@ export function initGemmaProbe(lang: Lang): void {
     note.textContent = probe.explanation[lang];
 
     if (probe.keywordHits === 0) {
-      kwBox.innerHTML = `<div class="probe-empty">${GEMMA_COPY.emptyKeyword[lang]}</div>`;
+      kwBox.innerHTML = `<div class="probe-empty">${escapeHtml(GEMMA_COPY.emptyKeyword[lang])}</div>`;
     } else {
-      const first = probe.semanticHits[0];
+      const sample = probe.keywordSample ?? probe.semanticHits[0];
       kwBox.innerHTML = `
         <div class="probe-hit">
           <div>
-            <strong>${first.path}</strong>
-            <span>${first.reason[lang]}</span>
+            <strong>${escapeHtml(sample.path)}</strong>
+            <span>${escapeHtml(sample.reason[lang])}</span>
           </div>
           <span class="probe-score">${lang === 'zh' ? '精确词命中' : '1 keyword'}</span>
         </div>`;
@@ -267,10 +268,10 @@ export function initGemmaProbe(lang: Lang): void {
         (h) => `
         <div class="probe-hit">
           <div>
-            <strong>${h.path}</strong>
-            <span>${h.reason[lang]}</span>
+            <strong>${escapeHtml(h.path)}</strong>
+            <span>${escapeHtml(h.reason[lang])}</span>
           </div>
-          <span class="probe-score">${h.score}</span>
+          <span class="probe-score">${escapeHtml(h.score)}</span>
         </div>`,
       )
       .join('');

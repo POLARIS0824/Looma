@@ -52,6 +52,21 @@ export function renderSymbolsSprite(): string {
     <symbol id="i-menu" viewBox="0 0 24 24">
       <path fill="currentColor" d="M4 7h16v2H4V7Zm0 8h16v2H4v-2Z"/>
     </symbol>
+    <symbol id="i-sync" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46A7.93 7.93 0 0 0 20 12c0-4.42-3.58-8-8-8Zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74A7.93 7.93 0 0 0 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3Z"/>
+    </symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M12 2 4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3Zm-1 14.5-3.5-3.5 1.41-1.41L11 13.67l4.59-4.59L17 10.5l-6 6Z"/>
+    </symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24">
+      <path fill="currentColor" d="m12 2 9 5-9 5-9-5 9-5Zm0 11.4 6.5-3.6L21 11l-9 5-9-5 2.5-1.2L12 13.4Zm0 4.2 6.5-3.6L21 15.2l-9 5-9-5 2.5-1.2 6.5 3.6Z"/>
+    </symbol>
+    <symbol id="i-bot" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M11 2h2v3h4a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3h4V2Zm-4 5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1H7Zm2.5 4a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Zm5 0a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Z"/>
+    </symbol>
+    <symbol id="i-check" viewBox="0 0 24 24">
+      <path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="m5 12 4.5 4.5L19 7"/>
+    </symbol>
   </defs>
 </svg>
 `;

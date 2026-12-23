@@ -1,8 +1,11 @@
 import { escapeHtml } from '../core/runtime';
 import {
+  AGENT_COPY,
   BiText,
+  CHAPTER_RAIL_ITEMS,
   CHROME_COPY,
   CRAFT_COPY,
+  EVOLUTION_COPY,
   FAQ_COPY,
   FOOTER_COPY,
   GALLERY_COPY,
@@ -13,6 +16,8 @@ import {
   INDEX_COPY,
   Lang,
   RELEASES_URL,
+  SYNC_SIM_COPY,
+  VIDEO_REELS,
   WEAVE_COPY,
   WHY_COPY,
 } from '../data/content';
@@ -24,15 +29,23 @@ function iconUse(id: string): string {
   return `<svg aria-hidden="true"><use href="#${id}"/></svg>`;
 }
 
-function renderMatrixIcon(kind: 'gallery' | 'edit' | 'cpu' | 'obsidian'): string {
+function renderMatrixIcon(kind: 'gallery' | 'edit' | 'cpu' | 'sync'): string {
   if (kind === 'gallery') return iconUse('g-logo');
   if (kind === 'edit') return iconUse('i-code');
   if (kind === 'cpu') return iconUse('i-cpu');
-  return iconUse('i-obsidian');
+  return iconUse('i-sync');
+}
+
+function renderFaqIcon(kind: 'gallery' | 'bot' | 'cpu' | 'sync'): string {
+  if (kind === 'gallery') return iconUse('g-logo');
+  if (kind === 'bot') return iconUse('i-bot');
+  if (kind === 'cpu') return iconUse('i-cpu');
+  return iconUse('i-sync');
 }
 
 export function renderAppMarkup(lang: Lang): string {
   const nlText = (text: BiText) => escapeHtml(text[lang]).replaceAll('\n', '<br />');
+  const firstReel = VIDEO_REELS[0];
 
   return `
 ${renderSymbolsSprite()}
@@ -89,7 +102,14 @@ ${renderSymbolsSprite()}
     .map((n) => `<a href="${n.href}" data-nav="${n.id}">${t(n.label, lang)}</a>`)
     .join('')}
   <a href="#get">${t(CHROME_COPY.cta, lang)}</a>
+  <a href="#faq">${lang === 'zh' ? '答辩问答' : 'FAQ'}</a>
 </div>
+
+<nav class="chapter-rail" aria-label="${lang === 'zh' ? '答辩章节快速跳转' : 'Chapter quick jump'}">
+  ${CHAPTER_RAIL_ITEMS.map(
+    (item) => `<a href="#${item.id}" data-rail="${item.id}" aria-label="${t(item.label, lang)}"><span>${t(item.label, lang)}</span></a>`,
+  ).join('')}
+</nav>
 
 <div class="cursor" aria-hidden="true"><i></i></div>
 
@@ -100,10 +120,12 @@ ${renderSymbolsSprite()}
   <section class="hero" id="top" data-bg="#0a0b0d" data-theme="dark">
     <canvas class="hero__canvas" id="heroCanvas" aria-hidden="true"></canvas>
     <div class="hero__device" id="heroDevice" aria-hidden="true">
-      <div class="readout readout--a"><span>${t(HERO_COPY.readouts.aLabel, lang)}</span><b>${t(HERO_COPY.readouts.aVal, lang)}</b></div>
-      <div class="readout readout--b"><span>${t(HERO_COPY.readouts.bLabel, lang)}</span><b><em>0</em> ${t(HERO_COPY.readouts.bVal, lang)}</b></div>
-      <div class="readout readout--c"><span>${t(HERO_COPY.readouts.cLabel, lang)}</span><b id="roTokens">768-dim</b></div>
-      <div class="readout readout--d"><span>${t(HERO_COPY.readouts.dLabel, lang)}</span><b>${t(HERO_COPY.readouts.dVal, lang)}</b></div>
+      <div class="hero__readouts">
+        <div class="readout"><span>${t(HERO_COPY.readouts.aLabel, lang)}</span><b>${t(HERO_COPY.readouts.aVal, lang)}</b></div>
+        <div class="readout"><span>${t(HERO_COPY.readouts.bLabel, lang)}</span><b><em>0</em> ${t(HERO_COPY.readouts.bVal, lang)}</b></div>
+        <div class="readout"><span>${t(HERO_COPY.readouts.cLabel, lang)}</span><b id="roTokens">768-dim</b></div>
+        <div class="readout"><span>${t(HERO_COPY.readouts.dLabel, lang)}</span><b>${t(HERO_COPY.readouts.dVal, lang)}</b></div>
+      </div>
     </div>
 
     <div class="hero__inner">
@@ -127,7 +149,7 @@ ${renderSymbolsSprite()}
             (chip, i) => `
           <a href="${chip.href}" class="app-chip">
             <span class="app-chip__logo" style="background: rgba(255,255,255,0.08); color: ${chip.accent};">
-              ${i === 0 ? '<svg width="18" height="18"><use href="#g-logo"/></svg>' : i === 1 ? '<svg width="16" height="16"><use href="#i-code"/></svg>' : i === 2 ? '<svg width="16" height="16"><use href="#i-spark"/></svg>' : '<svg width="16" height="16"><use href="#i-cpu"/></svg>'}
+              ${i === 0 ? '<svg width="18" height="18"><use href="#g-logo"/></svg>' : i === 1 ? '<svg width="16" height="16"><use href="#i-bot"/></svg>' : i === 2 ? '<svg width="16" height="16"><use href="#i-sync"/></svg>' : '<svg width="16" height="16"><use href="#i-layers"/></svg>'}
             </span>
             <span>${t(chip.label, lang)}</span>
           </a>`,
@@ -219,8 +241,8 @@ ${renderSymbolsSprite()}
               <circle class="loop" cx="58" cy="122" r="26"/>
               <circle r="3.2" class="pk-slow"><animateMotion dur="4.8s" repeatCount="indefinite" keyPoints="0;1;0" keyTimes="0;.5;1" calcMode="linear"><mpath href="#cloudPath"/></animateMotion></circle>
               <circle r="3.2" class="pk-fast"><animateMotion dur=".9s" repeatCount="indefinite" path="M58 96 a26 26 0 1 1 -0.1 0"/></circle>
-              <text x="186" y="74" text-anchor="middle" class="lbl">${lang === 'zh' ? '云端往返' : 'cloud trip'}</text>
-              <text x="104" y="132" class="lbl lbl--hi">${lang === 'zh' ? '端侧 CPU' : 'on-device'}</text>
+              <text x="186" y="74" text-anchor="middle" class="lbl">${lang === 'zh' ? '按需云端' : 'optional cloud'}</text>
+              <text x="104" y="132" class="lbl lbl--hi">${lang === 'zh' ? '端侧直连' : 'on-device'}</text>
             </svg>
           </div>
           <span class="pillar__num">${WHY_COPY.pillars[2].num}</span>
@@ -249,7 +271,7 @@ ${renderSymbolsSprite()}
   </section>
 
   <!-- ===================================================================
-       CAPABILITIES INDEX
+       DEFENSE WALKTHROUGH INDEX
        =================================================================== -->
   <section class="index" id="apps" data-bg="#0a0b0d" data-theme="dark">
     <div class="wrap">
@@ -282,7 +304,7 @@ ${renderSymbolsSprite()}
   </section>
 
   <!-- ===================================================================
-       CHAPTER 01 — LOOMA GALLERY (Ice Slate #eef2f8)
+       CHAPTER 01 — LOOMA GALLERY & 3 RECORDINGS (#gallery — Ice Slate)
        =================================================================== -->
   <section class="ch ch--gallery" id="gallery" data-bg="#eef2f8" data-theme="light">
     <div class="g-play" id="gPlay">
@@ -303,8 +325,8 @@ ${renderSymbolsSprite()}
             ${iconUse('i-github')}
             <span>${t(GALLERY_COPY.ctaSecondary, lang)}</span>
           </a>
-          <a class="btn btn--notify" href="#gemma">
-            ${iconUse('i-cpu')}
+          <a class="btn btn--notify" href="#evolution">
+            ${iconUse('i-layers')}
             <span>${t(GALLERY_COPY.ctaTertiary, lang)}</span>
           </a>
         </div>
@@ -318,25 +340,28 @@ ${renderSymbolsSprite()}
     <div class="wrap">
       <div class="g-video reveal" id="gVideo" data-video>
         <div class="g-video__phone">
-          <video muted loop playsinline preload="metadata" poster="assets/demo.gif" data-autoplay>
-            <source src="assets/demo.mp4" type="video/mp4" />
+          <video muted loop playsinline preload="metadata" poster="${firstReel.poster}" data-autoplay>
+            <source src="${firstReel.src}" type="video/mp4" />
           </video>
           <button class="g-video__btn" id="gVideoBtn" data-video-play type="button" aria-label="Pause video">
             <span class="ico-pause"></span>
           </button>
         </div>
         <div class="g-video__meta">
-          <span class="kicker kicker--dark">Looma v0.4.0 · Android Screen Capture</span>
-          <h3>${t(GALLERY_COPY.videoHeading, lang)}</h3>
-          <p>${t(GALLERY_COPY.videoSub, lang)}</p>
-          <div class="g-chapters">
-            ${GALLERY_COPY.chapters
-              .map(
-                (ch, i) =>
-                  `<button class="g-chapter-btn ${i === 0 ? 'is-active' : ''}" type="button" data-time="${ch.time}">${t(ch.label, lang)}</button>`,
-              )
-              .join('')}
+          <div class="g-video__reels" role="tablist" aria-label="${lang === 'zh' ? '选择实机录屏' : 'Select recording'}">
+            ${VIDEO_REELS.map(
+              (r, idx) =>
+                `<button class="g-reel-btn ${idx === 0 ? 'is-active' : ''}" type="button" role="tab" data-reel="${r.id}">${t(r.tab, lang)}</button>`,
+            ).join('')}
           </div>
+          <span class="kicker kicker--dark" id="gVideoBadge">${t(firstReel.badge, lang)}</span>
+          <h3 id="gVideoTitle">${t(firstReel.title, lang)}</h3>
+          <p id="gVideoDesc">${t(firstReel.desc, lang)}</p>
+          <div class="g-video__toolbar">
+            <div class="g-chapters" id="gVideoChapters"></div>
+            <button class="g-speed-btn" id="gVideoSpeed" type="button" aria-label="${lang === 'zh' ? '切换倍速' : 'Playback speed'}">1×</button>
+          </div>
+          <p class="g-video__note">${t(GALLERY_COPY.videoNote, lang)}</p>
         </div>
       </div>
 
@@ -369,7 +394,7 @@ ${renderSymbolsSprite()}
                 <div class="uc" style="--i:${idx}">
                   <span class="uc__ico">
                     <svg class="uc__shape"><use href="#${['g-red', 'g-green', 'g-blue', 'g-yellow'][idx]}"/></svg>
-                    <svg class="uc__glyph"><use href="#${['i-obsidian', 'i-code', 'i-cpu', 'i-spark'][idx]}"/></svg>
+                    <svg class="uc__glyph"><use href="#${['i-obsidian', 'i-code', 'i-shield', 'i-bot'][idx]}"/></svg>
                   </span>
                   <small>${t(c.small, lang)}</small>
                   <b>${t(c.title, lang)}</b>
@@ -381,19 +406,19 @@ ${renderSymbolsSprite()}
 
             <div class="g-layer g-layer--editor" data-layer="1">
               <div class="g-math-card">
-                <span class="badge">${lang === 'zh' ? 'sora-editor + RaTeX 实时预览' : 'sora-editor + RaTeX Preview'}</span>
-                <pre># Embedding notes
-$$ \operatorname{sim}(q, p) = \frac{q \cdot p}{\|q\|\,\|p\|} $$
-- [x] $5 stays plain text
-- [[Zettelkasten method]]</pre>
-                <div class="g-math-formula">sim(q, p) = (q · p) / (‖q‖ ‖p‖)</div>
+                <span class="badge">${lang === 'zh' ? 'sora-editor + RaTeX 数学公式' : 'sora-editor + RaTeX Preview'}</span>
+                <pre># 端侧语义检索架构
+$$ \\cos(\\theta) = \\frac{\\mathbf{q}\\cdot\\mathbf{p}}{\\|\\mathbf{q}\\|\\|\\mathbf{p}\\|} = \\sum_{i=1}^{768} q_i p_i $$
+- [[研究/端侧向量检索评测记录]]
+- $5 stays plain text</pre>
+                <div class="g-math-formula">cos(θ) = (q · p) / (‖q‖ ‖p‖)</div>
               </div>
               <span class="g-sheen" aria-hidden="true"></span>
             </div>
 
             <div class="g-layer g-layer--img" data-layer="2">
+              <img src="assets/screenshots/sync-preview.png" alt="Looma R2 First Sync Preview" loading="lazy" />
               <img src="assets/screenshots/home.png" alt="Looma Vault Home" loading="lazy" />
-              <img src="assets/screenshots/vault-gate.png" alt="Looma Safe Vault Access" loading="lazy" />
             </div>
 
             <div class="g-tile__dots"><i></i><i></i><i></i></div>
@@ -413,7 +438,7 @@ $$ \operatorname{sim}(q, p) = \frac{q \cdot p}{\|q\|\,\|p\|} $$
             .map(
               (shot) => `
             <div class="phone-card">
-              <img src="${shot.src}" alt="${t(shot.caption, lang)}" width="1080" height="2424" loading="lazy" draggable="false" />
+              <img src="${shot.src}" alt="${t(shot.caption, lang)}" width="540" height="1188" loading="lazy" draggable="false" />
               <span class="phone-card__cap">${t(shot.caption, lang)}</span>
             </div>`,
             )
@@ -442,8 +467,8 @@ $$ \operatorname{sim}(q, p) = \frac{q \cdot p}{\|q\|\,\|p\|} $$
       <div class="e-wave" id="eWave" aria-hidden="true"></div>
       <p class="ch__sub">${t(CRAFT_COPY.sub, lang)}</p>
       <div class="ctas">
-        <a class="btn btn--dark" href="#weave">${iconUse('i-code')}<span>${t(CRAFT_COPY.btnPrimary, lang)}</span></a>
-        <a class="btn btn--ghost" href="#gemma">${iconUse('i-spark')}<span>${t(CRAFT_COPY.btnSecondary, lang)}</span></a>
+        <a class="btn btn--dark" href="#agent">${iconUse('i-bot')}<span>${t(CRAFT_COPY.btnPrimary, lang)}</span></a>
+        <a class="btn btn--ghost" href="#weave">${iconUse('i-sync')}<span>${t(CRAFT_COPY.btnSecondary, lang)}</span></a>
       </div>
     </div>
 
@@ -504,7 +529,129 @@ $$ \operatorname{sim}(q, p) = \frac{q \cdot p}{\|q\|\,\|p\|} $$
   </section>
 
   <!-- ===================================================================
-       CHAPTER 03 — WEAVE & SAFE ARCHITECTURE (#weave — Deep Teal #00303a)
+       CHAPTER 03 — GOOGLE ADK 2.2.0 AGENT (#agent — Soft M3 Ice Lavender)
+       =================================================================== -->
+  <section class="ch ch--agent" id="agent" data-bg="#f3f6fc" data-theme="light">
+    <div class="wrap">
+      <div class="agent-hero">
+        <div class="agent-hero__copy">
+          <div class="ch__tag">
+            ${iconUse('i-bot')}
+            <span>${t(AGENT_COPY.tag, lang)}</span>
+          </div>
+          <h2 class="ch__title split">${nlText(AGENT_COPY.title)}</h2>
+          <p class="ch__sub">${t(AGENT_COPY.sub, lang)}</p>
+          <div class="agent-pills">
+            ${AGENT_COPY.pills
+              .map((p) => `<span class="agent-pill ${p.cls}">${t(p.text, lang)}</span>`)
+              .join('')}
+          </div>
+          <div class="ctas">
+            <a class="btn btn--dark" href="#agentTrace">${iconUse('i-spark')}<span>${lang === 'zh' ? '回放 19 次工具调用' : 'Replay 19-call trace'}</span></a>
+            <a class="btn btn--ghost" href="#gallery">${iconUse('i-android')}<span>${lang === 'zh' ? '查看实录 03' : 'Watch Recording 03'}</span></a>
+          </div>
+        </div>
+
+        <div class="agent-fan reveal">
+          <figure class="agent-phone agent-phone--left">
+            <img src="assets/screenshots/skills.png" alt="${t(AGENT_COPY.fanCaptions.left, lang)}" loading="lazy" />
+            <figcaption>${t(AGENT_COPY.fanCaptions.left, lang)}</figcaption>
+          </figure>
+          <figure class="agent-phone agent-phone--center">
+            <img src="assets/screenshots/agent.png" alt="${t(AGENT_COPY.fanCaptions.center, lang)}" loading="lazy" />
+            <figcaption>${t(AGENT_COPY.fanCaptions.center, lang)}</figcaption>
+          </figure>
+          <figure class="agent-phone agent-phone--right">
+            <img src="assets/screenshots/models.png" alt="${t(AGENT_COPY.fanCaptions.right, lang)}" loading="lazy" />
+            <figcaption>${t(AGENT_COPY.fanCaptions.right, lang)}</figcaption>
+          </figure>
+        </div>
+      </div>
+
+      <!-- Interactive multi-hop tool-call trace replay -->
+      <div class="trace-card reveal" id="agentTrace">
+        <div class="trace-card__head">
+          <div>
+            <span class="kicker kicker--dark">${t(AGENT_COPY.traceKicker, lang)}</span>
+            <h3>${t(AGENT_COPY.traceTitle, lang)}</h3>
+            <p>${t(AGENT_COPY.traceSub, lang)}</p>
+          </div>
+          <div class="trace-controls">
+            <button class="trace-btn trace-btn--primary" id="tracePlayBtn" type="button">${t(AGENT_COPY.traceControls.play, lang)}</button>
+            <button class="trace-btn" id="traceNextBtn" type="button">${t(AGENT_COPY.traceControls.next, lang)}</button>
+            <button class="trace-btn" id="traceAllBtn" type="button">${t(AGENT_COPY.traceControls.all, lang)}</button>
+            <button class="trace-btn" id="traceResetBtn" type="button">${t(AGENT_COPY.traceControls.reset, lang)}</button>
+          </div>
+        </div>
+
+        <div class="trace-prompt">
+          <span><strong>${t(AGENT_COPY.tracePromptLabel, lang)}</strong> <code>${escapeHtml(AGENT_COPY.tracePrompt)}</code></span>
+          <span class="trace-readonly">${t(AGENT_COPY.traceReadonlyBadge, lang)}</span>
+        </div>
+
+        <div class="trace-grid">
+          <ol class="trace-steps">
+            ${AGENT_COPY.traceSteps
+              .map(
+                (st) => `
+              <li class="trace-step" data-step="${st.num}">
+                <span class="trace-step__n">${st.num}</span>
+                <div>
+                  <strong>${t(st.title, lang)}</strong>
+                  <span>${t(st.detail, lang)}</span>
+                </div>
+                <code>${escapeHtml(st.tool)}</code>
+              </li>`,
+              )
+              .join('')}
+          </ol>
+          <div class="trace-output">
+            <div class="trace-output__head">
+              <span>${t(AGENT_COPY.traceOutputHead, lang)}</span>
+              <span>Google ADK 2.2.0</span>
+            </div>
+            <div id="traceOutputBody"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="agent-cards">
+        ${AGENT_COPY.cards
+          .map(
+            (card) => `
+          <article class="agent-card reveal">
+            <div class="agent-card__icon" style="--ac-bg:${card.bg};--ac-fg:${card.fg}">
+              ${iconUse(card.icon)}
+            </div>
+            <h4>${t(card.title, lang)}</h4>
+            <p>${t(card.body, lang)}</p>
+            <div class="agent-card__tags">
+              ${card.tags.map((tg) => `<code>${escapeHtml(tg)}</code>`).join('')}
+            </div>
+          </article>`,
+          )
+          .join('')}
+      </div>
+
+      <div class="agent-models-strip">
+        ${AGENT_COPY.strips
+          .map(
+            (s) => `
+          <div class="agent-shot-card reveal">
+            <img src="${s.src}" alt="${t(s.title, lang)}" loading="lazy" />
+            <div>
+              <h5>${t(s.title, lang)}</h5>
+              <p>${t(s.body, lang)}</p>
+            </div>
+          </div>`,
+          )
+          .join('')}
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================================
+       CHAPTER 04 — WEAVE, R2/S3 SYNC & SAFE WRITES (#weave — Deep Teal)
        =================================================================== -->
   <section class="ch ch--weave" id="weave" data-bg="#00303a" data-theme="dark">
     <div class="f-hero">
@@ -521,13 +668,33 @@ $$ \operatorname{sim}(q, p) = \frac{q \cdot p}{\|q\|\,\|p\|} $$
         <p class="f-sub">${t(WEAVE_COPY.sub, lang)}</p>
         <div class="ctas">
           <a class="btn btn--mint" href="#gemma">${iconUse('i-spark')}<span>${t(WEAVE_COPY.ctaPrimary, lang)}</span></a>
-          <a class="btn btn--notify" href="#get">${iconUse('i-arrow')}<span>${t(WEAVE_COPY.ctaSecondary, lang)}</span></a>
+          <a class="btn btn--notify" href="#evolution">${iconUse('i-layers')}<span>${t(WEAVE_COPY.ctaSecondary, lang)}</span></a>
         </div>
       </div>
     </div>
 
     <div class="wrap">
       <p class="g-desc f-desc words" data-words>${t(WEAVE_COPY.statement, lang)}</p>
+
+      <!-- Interactive SyncPlanner three-way simulator -->
+      <div class="sync-sim reveal" id="syncSim">
+        <div class="sync-sim__head">
+          <div>
+            <span class="kicker">${t(SYNC_SIM_COPY.kicker, lang)}</span>
+            <h3>${t(SYNC_SIM_COPY.title, lang)}</h3>
+          </div>
+          <div class="sync-tabs" role="tablist">
+            ${SYNC_SIM_COPY.scenarios
+              .map(
+                (sc, idx) =>
+                  `<button class="sync-tab ${idx === 0 ? 'is-active' : ''}" type="button" role="tab" data-sync="${sc.id}">${t(sc.tab, lang)}</button>`,
+              )
+              .join('')}
+          </div>
+        </div>
+        <div class="sync-grid" id="syncSimGrid"></div>
+        <p class="sync-note" id="syncSimNote"></p>
+      </div>
     </div>
 
     <div class="wrap f-stack">
@@ -553,7 +720,7 @@ $$ \operatorname{sim}(q, p) = \frac{q \cdot p}{\|q\|\,\|p\|} $$
   </section>
 
   <!-- ===================================================================
-       CHAPTER 04 — EMBEDDINGGEMMA 2 (#gemma — Obsidian #06070a)
+       CHAPTER 05 — EMBEDDINGGEMMA 2 (#gemma — Obsidian #06070a)
        =================================================================== -->
   <section class="gemma" id="gemma" data-bg="#06070a" data-theme="dark">
     <div class="gemma__pin" id="gemmaPin">
@@ -619,7 +786,110 @@ $$ \operatorname{sim}(q, p) = \frac{q \cdot p}{\|q\|\,\|p\|} $$
   </section>
 
   <!-- ===================================================================
-       GET LOOMA & BUILD MATRIX (#get)
+       CHAPTER 06 — DEFENSE ARCHITECTURE, EVOLUTION & GATES (#evolution)
+       =================================================================== -->
+  <section class="evolution" id="evolution" data-bg="#0b1018" data-theme="dark">
+    <div class="wrap">
+      <div class="evo-head">
+        <div>
+          <span class="kicker">${t(EVOLUTION_COPY.kicker, lang)}</span>
+          <h2 class="split">${nlText(EVOLUTION_COPY.title)}</h2>
+        </div>
+        <p>${t(EVOLUTION_COPY.sub, lang)}</p>
+      </div>
+
+      <div class="kpi-grid">
+        ${EVOLUTION_COPY.kpis
+          .map(
+            (k) => `
+          <div class="kpi-tile reveal" style="--kpi-c:${k.c}">
+            <span class="kpi-tile__val">${escapeHtml(k.val)}</span>
+            <span class="kpi-tile__lbl">${t(k.lbl, lang)}</span>
+            <span class="kpi-tile__sub">${t(k.sub, lang)}</span>
+          </div>`,
+          )
+          .join('')}
+      </div>
+
+      <!-- Interactive architecture layer & boundary inspector -->
+      <div class="arch-panel reveal" id="archMap">
+        <div class="arch-panel__head">
+          <div>
+            <span class="kicker">verifyFeatureBoundaries · verifyTypography</span>
+            <h3>${t(EVOLUTION_COPY.archTitle, lang)}</h3>
+          </div>
+          <p>${t(EVOLUTION_COPY.archSub, lang)}</p>
+        </div>
+
+        <div class="arch-layout">
+          <div class="arch-stack">
+            ${EVOLUTION_COPY.archLayers
+              .map(
+                (layer, idx) => `
+              ${idx > 0 ? `<div class="arch-arrow-row">↓ ${lang === 'zh' ? '仅允许单向依赖' : 'strict one-way dependency'} ↓</div>` : ''}
+              <button class="arch-layer" type="button" data-layer="${layer.id}">
+                <div class="arch-layer__top">
+                  <strong>${escapeHtml(layer.label)}</strong>
+                  <span class="arch-layer__count">${t(layer.count, lang)}</span>
+                </div>
+                <div class="arch-layer__pkgs">
+                  ${layer.packages.map((p) => `<span>${escapeHtml(p)}</span>`).join('')}
+                </div>
+              </button>`,
+              )
+              .join('')}
+          </div>
+
+          <div class="arch-detail" id="archDetail"></div>
+        </div>
+      </div>
+
+      <!-- v0.3.0 -> v0.4.0 -> v0.5.0 evolution table -->
+      <div class="evo-table-wrap reveal">
+        <table class="evo-table">
+          <thead>
+            <tr>
+              ${EVOLUTION_COPY.evoTableHead
+                .map((h, i) => `<th class="${i === 3 ? 'is-v5' : ''}">${t(h, lang)}</th>`)
+                .join('')}
+            </tr>
+          </thead>
+          <tbody>
+            ${EVOLUTION_COPY.evoRows
+              .map(
+                (row) => `
+              <tr>
+                ${row.map((cell, i) => `<td class="${i === 3 ? 'is-v5' : ''}">${t(cell, lang)}</td>`).join('')}
+              </tr>`,
+              )
+              .join('')}
+          </tbody>
+        </table>
+      </div>
+
+      <h3 class="reveal" style="margin:0 0 16px;font-size:clamp(22px,2.2vw,30px);font-weight:500">${t(EVOLUTION_COPY.fixesTitle, lang)}</h3>
+      <div class="fix-grid">
+        ${EVOLUTION_COPY.fixes
+          .map(
+            (fx) => `
+          <article class="fix-card reveal">
+            <div class="fix-card__meta">
+              <span class="fix-card__sha">commit ${escapeHtml(fx.sha)}</span>
+              <span class="kicker">${t(fx.tag, lang)}</span>
+            </div>
+            <h4>${t(fx.title, lang)}</h4>
+            <p>${fx.body[lang]}</p>
+          </article>`,
+          )
+          .join('')}
+      </div>
+
+      <div class="evo-honesty reveal">${t(EVOLUTION_COPY.honestyNote, lang)}</div>
+    </div>
+  </section>
+
+  <!-- ===================================================================
+       GET LOOMA, BUILD SPECS & CI PIPELINE (#get)
        =================================================================== -->
   <section class="get" id="get" data-bg="#06070a" data-theme="dark">
     <div class="wrap">
@@ -663,6 +933,18 @@ $$ \operatorname{sim}(q, p) = \frac{q \cdot p}{\|q\|\,\|p\|} $$
           <span>${t(GET_COPY.copyLabel, lang)}</span>
         </button>
       </div>
+
+      <div class="ci-strip">
+        ${GET_COPY.ciSteps
+          .map(
+            (step) => `
+          <div class="ci-step">
+            <strong>${escapeHtml(step.cmd)}</strong>
+            <span>${t(step.desc, lang)}</span>
+          </div>`,
+          )
+          .join('')}
+      </div>
     </div>
   </section>
 
@@ -681,7 +963,7 @@ $$ \operatorname{sim}(q, p) = \frac{q \cdot p}{\|q\|\,\|p\|} $$
           (g) => `
         <div class="faq__group" id="${g.id}" style="--c:${g.accent}">
           <h3 class="faq__app">
-            ${g.icon === 'gallery' ? iconUse('g-logo') : g.icon === 'cpu' ? iconUse('i-cpu') : '<img src="assets/logo.svg" alt="" />'}
+            ${renderFaqIcon(g.icon)}
             <span>${t(g.title, lang)}<small>${t(g.sub, lang)}</small></span>
           </h3>
           <div class="faq__list">
@@ -707,7 +989,7 @@ $$ \operatorname{sim}(q, p) = \frac{q \cdot p}{\|q\|\,\|p\|} $$
     <div class="foot__intro">
       <div class="foot__brand">
         <img src="assets/logo.svg" alt="" />
-        <span>Looma v0.4.0</span>
+        <span>Looma v0.5.0</span>
       </div>
       <p>${t(FOOTER_COPY.intro, lang)}</p>
     </div>
@@ -715,7 +997,12 @@ $$ \operatorname{sim}(q, p) = \frac{q \cdot p}{\|q\|\,\|p\|} $$
     <nav class="foot__col" aria-labelledby="footArch">
       <h3 id="footArch">${t(FOOTER_COPY.colArch, lang)}</h3>
       <ul class="foot__list foot__list--2">
-        ${FOOTER_COPY.linksArch.map((l) => `<li><a href="${l.href}">${t(l.label, lang)}</a></li>`).join('')}
+        ${FOOTER_COPY.linksArch
+          .map(
+            (l) =>
+              `<li><a href="${l.href}" ${l.external ? 'target="_blank" rel="noopener"' : ''}>${t(l.label, lang)}</a></li>`,
+          )
+          .join('')}
       </ul>
     </nav>
 
@@ -734,7 +1021,7 @@ $$ \operatorname{sim}(q, p) = \frac{q \cdot p}{\|q\|\,\|p\|} $$
 
   <div class="wrap foot__legal">
     <span>${t(FOOTER_COPY.copyright, lang)}</span>
-    <a href="../labs-showcase/dist/looma-website/browser/index.html" target="_blank" rel="noopener">${lang === 'zh' ? 'Labs 风格历史版本' : 'Labs Edition'}</a>
+    <a href="#evolution">${lang === 'zh' ? '工程总览与数据说明' : 'Engineering Metrics'}</a>
     <a href="#top">${lang === 'zh' ? '回到顶部' : 'Back to top'}</a>
   </div>
 

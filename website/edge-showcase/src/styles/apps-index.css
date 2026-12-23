@@ -136,9 +136,9 @@
   top: 0;
   z-index: 35;
   pointer-events: none;
-  width: 148px;
-  height: 300px;
-  margin: -150px 0 0 -74px;
+  width: 152px;
+  height: 334px;
+  margin: -167px 0 0 -76px;
   opacity: 0;
   transform: scale(0.72) rotate(-3deg);
   transition: opacity 0.3s, transform 0.45s var(--ease-out);

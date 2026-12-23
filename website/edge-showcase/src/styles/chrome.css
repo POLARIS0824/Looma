@@ -152,8 +152,8 @@ body[data-theme='light'] .nav__tag {
 .nav__links a {
   position: relative;
   text-decoration: none;
-  font-size: 14px;
-  padding: 8px 13px;
+  font-size: 13.5px;
+  padding: 8px 11px;
   border-radius: 99px;
   opacity: 0.75;
   white-space: nowrap;
@@ -266,10 +266,14 @@ body[data-theme='light'] .nav__cta {
   justify-content: center;
   width: 36px;
   height: 36px;
+  padding: 0;
+  flex: none;
+  color: inherit;
   border-radius: 99px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   background: rgba(255, 255, 255, 0.08);
   cursor: pointer;
+  overflow: hidden;
 }
 
 body[data-theme='light'] .nav__menu-btn {
@@ -361,8 +365,8 @@ body[data-theme='light'] .mobile-drawer {
   background: #fff;
 }
 
-@media (pointer: coarse) {
+@media (pointer: coarse), (max-width: 860px) {
   .cursor {
-    display: none;
+    display: none !important;
   }
 }

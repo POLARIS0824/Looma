@@ -4,20 +4,29 @@
   .nav__links { display: none; }
   .nav__menu-btn { display: inline-flex; }
   .pillars { grid-template-columns: repeat(2, 1fr); }
-  .hero__device { right: 4vw; opacity: 0.55; }
+  .hero__device { right: 4vw; opacity: 0.48; }
+  .hero__readouts { display: none; }
+  .hero__title,
+  html[lang='zh-CN'] .hero__title { max-width: 92vw; }
   .readout { display: none; }
   .index__list a { grid-template-columns: 50px 1fr 36px; }
   .ix-desc,
   .ix-plat { display: none; }
   .g-video { grid-template-columns: 1fr; justify-items: center; }
   .g-video__meta { text-align: center; align-items: center; }
+  .g-video__reels,
+  .g-video__toolbar,
   .g-chapters { justify-content: center; }
+  .agent-hero { grid-template-columns: 1fr; }
+  .kpi-grid { grid-template-columns: repeat(3, 1fr); }
+  .sync-grid { grid-template-columns: repeat(2, 1fr); }
 }
 
 @media (max-width: 860px) {
   .hero__device { right: 50%; transform: translate(50%, -46%); opacity: 0.4; }
   .index__head,
-  .g-comm__head { grid-template-columns: 1fr; }
+  .g-comm__head,
+  .evo-head { grid-template-columns: 1fr; }
   .index__head p,
   .g-comm__head p { justify-self: start; }
   .g-feat { grid-template-columns: 1fr; }
@@ -32,6 +41,13 @@
   .g-play__hint { display: none; }
   .g-tile { max-width: 340px; margin: 0 auto; }
   .g-step { min-height: 54vh; }
+  .trace-grid,
+  .agent-cards,
+  .agent-models-strip,
+  .arch-layout,
+  .fix-grid,
+  .ci-strip { grid-template-columns: 1fr; }
+  .evo-table-wrap { overflow-x: auto; }
   .f-hero { grid-template-columns: 1fr; }
   .f-hero__viz {
     order: 0;
@@ -69,6 +85,12 @@
 @media (max-width: 560px) {
   .pillars { grid-template-columns: 1fr; }
   .pillar { min-height: 0; }
+  .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+  .sync-grid { grid-template-columns: 1fr; }
+  .agent-fan { grid-template-columns: 1fr 1.1fr 1fr; gap: 6px; }
+  .agent-phone { padding: 6px 6px 8px; border-radius: 18px; }
+  .agent-phone img { border-radius: 12px; }
+  .agent-shot-card { grid-template-columns: 88px 1fr; }
   .polish__head { flex-direction: column; align-items: flex-start; }
   .gemma__desc { font-size: 14px; line-height: 1.45; }
   .f-card__media { grid-template-columns: 1fr; }

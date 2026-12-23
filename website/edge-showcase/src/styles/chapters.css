@@ -18,6 +18,10 @@
   background: #ffffff;
 }
 
+.ch--agent {
+  background: #f3f6fc;
+}
+
 .ch--weave {
   background: #00303a;
 }
@@ -26,6 +30,11 @@
 .get,
 .foot {
   background: #06070a;
+  position: relative;
+}
+
+.evolution {
+  background: #0b1018;
   position: relative;
 }
 

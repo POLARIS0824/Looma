@@ -4,9 +4,10 @@ import {
   ensureGlobalPointerListener,
   LifecycleRegistry,
 } from './core/runtime';
-import { Lang, WHY_COPY } from './data/content';
+import { Lang, VIDEO_REELS, WHY_COPY } from './data/content';
 import { initFooterWord, initMagnetic, initCursor, initThemesAndNav, runPreloader } from './effects/chrome';
 import { initHorizontal, initPolishDemo, initWaveform } from './effects/craft';
+import { initAgentTrace, initArchInspector, initChapterRail, initSyncSimulator } from './effects/defense';
 import {
   initGalleryFeatures,
   initGalleryPhysics,
@@ -18,14 +19,13 @@ import { initCopyBuildCommand, initEmbedding, initGemmaProbe } from './effects/g
 import { initHeroCanvas, initHeroFade } from './effects/hero';
 import { initReveals, initScrollWords, splitHero, splitWords } from './effects/text';
 import { initConstellation, initStackCards } from './effects/weave';
-import { GALLERY_COPY } from './data/content';
 import { renderAppMarkup } from './render/sections';
 
 const STORAGE_KEY = 'looma-edge-lang';
 
 export class LoomaEdgeApp {
   private registry = new LifecycleRegistry();
-  private lang: Lang = 'en';
+  private lang: Lang = 'zh';
 
   constructor(private readonly root: HTMLElement, initialLang?: Lang) {
     ensureGlobalPointerListener();
@@ -39,7 +39,7 @@ export class LoomaEdgeApp {
     } catch {
       // Ignore storage access restriction.
     }
-    return 'en';
+    return 'zh';
   }
 
   getLang(): Lang {
@@ -83,6 +83,10 @@ export class LoomaEdgeApp {
 
   private renderAndHydrate(): void {
     document.documentElement.lang = this.lang === 'zh' ? 'zh-CN' : 'en';
+    document.title =
+      this.lang === 'zh'
+        ? 'Looma v0.5.0 — 本地优先 Markdown 笔记、端侧语义检索与 ADK 助手（项目答辩展示）'
+        : 'Looma v0.5.0 — Local-First Markdown Notes, Semantic Search & ADK Agent (Defense Showcase)';
     this.root.innerHTML = renderAppMarkup(this.lang);
 
     const reg = this.registry;
@@ -93,6 +97,7 @@ export class LoomaEdgeApp {
 
     // 2. Global chrome & reveal observers
     initThemesAndNav(reg);
+    initChapterRail(reg);
     initReveals(reg);
     initScrollWords($('#manifesto', this.root), WHY_COPY.manifesto[this.lang].keys, reg);
     $$('.g-desc', this.root).forEach((el) => initScrollWords(el, [], reg));
@@ -102,20 +107,23 @@ export class LoomaEdgeApp {
     initHeroFade(reg);
     initIndexHover(reg);
     initGalleryPhysics(reg);
-    initGalleryVideo(GALLERY_COPY.chapters, reg);
+    initGalleryVideo(VIDEO_REELS, this.lang, reg);
     initGalleryFeatures(reg);
     initMarquee(reg);
 
-    // 4. Craft & Weave chapters
+    // 4. Craft, ADK Agent & Weave/Sync chapters
     initWaveform(reg);
     initPolishDemo(this.lang, reg);
     initHorizontal(reg);
+    initAgentTrace(this.lang, reg);
+    initSyncSimulator(this.lang);
     initConstellation(reg);
     initStackCards(reg);
 
-    // 5. EmbeddingGemma 2 + Interactive controls + Footer
+    // 5. EmbeddingGemma 2 + Architecture Inspector + Interactive controls + Footer
     initEmbedding(this.lang, reg);
     initGemmaProbe(this.lang);
+    initArchInspector(this.lang);
     initCopyBuildCommand(this.lang);
     initFooterWord(reg);
     initCursor(reg);
