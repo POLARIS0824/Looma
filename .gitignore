@@ -16,3 +16,8 @@ android/.idea/
 !docs/assets/demo.mp4
 weave-test-vault/
 google-services.json
+
+# 本地设计元数据和构建产物，不入库
+.stitch.json
+.stitch/
+apks/
