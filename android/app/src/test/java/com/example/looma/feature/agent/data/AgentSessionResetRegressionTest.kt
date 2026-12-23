@@ -4,14 +4,18 @@ import android.app.Application
 import android.os.Environment
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import androidx.work.testing.WorkManagerTestInitHelper
 import com.example.looma.core.http.createLoomaHttpClient
 import com.example.looma.core.index.IndexStore
 import com.example.looma.core.index.NoteIndex
 import com.example.looma.core.index.db.IndexDatabase
+import com.example.looma.core.localmodel.LocalModelSession
 import com.example.looma.core.note.NoteFiles
 import com.example.looma.core.note.NoteStore
 import com.example.looma.core.vault.VaultRepository
 import com.example.looma.core.vault.VaultStorageAccess
+import com.example.looma.feature.agent.data.local.LocalModelEngineManager
+import com.example.looma.feature.agent.data.local.LocalModelRepository
 import com.example.looma.feature.agent.data.provider.AgentModelFactory
 import com.example.looma.feature.agent.domain.ProviderConnection
 import com.example.looma.feature.agent.domain.ProviderPreset
@@ -20,6 +24,8 @@ import com.example.looma.feature.agent.domain.ThinkingCapabilities
 import com.example.looma.feature.agent.domain.ThinkingEffort
 import com.example.looma.feature.search.api.NoteSearch
 import com.example.looma.feature.search.api.NoteSearchOutcome
+import com.google.adk.kt.memory.InMemoryMemoryService
+import com.google.adk.kt.sessions.InMemorySessionService
 import io.ktor.client.HttpClient
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -88,9 +94,23 @@ class AgentSessionResetRegressionTest {
         val indexStore = IndexStore(db, files)
         val noteStore = NoteStore(vaults, indexStore)
         val noteIndex = NoteIndex(indexStore, files, vaults, noteStore, scope)
+        WorkManagerTestInitHelper.initializeTestWorkManager(app)
+        val localRepo = LocalModelRepository(app, scope)
+        val localEngine = LocalModelEngineManager(app, LocalModelSession { false }, localRepo)
         server = FakeAnthropicServer()
         client = createLoomaHttpClient()
-        runtime = AdkAgentRuntime(noteStore, noteIndex, vaults, EmptyNoteSearch(), AgentModelFactory(client))
+        runtime = AdkAgentRuntime(
+            context = app,
+            notes = noteStore,
+            noteIndex = noteIndex,
+            vaults = vaults,
+            search = EmptyNoteSearch(),
+            models = AgentModelFactory(client, localEngine),
+            localEngine = localEngine,
+            disabledSkills = { emptySet() },
+            sessionService = InMemorySessionService(),
+            memoryService = InMemoryMemoryService(),
+        )
     }
 
     @After
