@@ -79,6 +79,8 @@
 
 Weave 会列出尚未显式链接的相关笔记及对应段落。点击任意卡片上的**插入链接**，即可把 `[[双链]]` 写入当前笔记。
 
+<img src="assets/screenshots/weave.png" width="240" alt="Weave 关联面板推荐尚未链接的相关笔记">
+
 ## 下一步
 
 - [使用助手向笔记库提问](guides/agent.zh-CN.md)：配置端侧 Gemma 4 或云端模型服务商。

@@ -25,6 +25,10 @@
 
 7. 确认无误后点**开始同步**。
 
+| 首次同步预览 | 同步完成状态 |
+|:---:|:---:|
+| <img src="../assets/screenshots/sync-preview.png" width="240" alt="首次同步预览面板"> | <img src="../assets/screenshots/sync.png" width="240" alt="完成 15 个文件同步后的状态页"> |
+
 首次同步完成后，随时可以点**立即同步**执行增量同步。同步通过 WorkManager 前台服务在后台运行，切出应用也不会中断。如果远端删除了某篇笔记，Looma 会把本地未修改的 `.md` 文件移入 `.looma/trash/`，方便随时还原。
 
 ## 与电脑端 Obsidian 互通

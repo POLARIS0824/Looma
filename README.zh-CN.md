@@ -29,9 +29,11 @@
 
 | 首页 | 阅读模式 | 语义搜索 | Weave 关联 |
 |:---:|:---:|:---:|:---:|
-| <img src="docs/assets/screenshots/home.png" width="200" alt="首页"> | <img src="docs/assets/screenshots/note-read.png" width="200" alt="公式、代码块与反向链接"> | <img src="docs/assets/screenshots/semantic-search.png" width="200" alt="语义搜索结果"> | <img src="docs/assets/screenshots/weave.png" width="200" alt="Weave 推荐相关笔记"> |
-| **任务与表格** | **源码编辑** | **深色主题** | **深色阅读模式** |
-| <img src="docs/assets/screenshots/note-tasks.png" width="200" alt="任务列表与表格"> | <img src="docs/assets/screenshots/note-edit.png" width="200" alt="编辑模式与格式工具栏"> | <img src="docs/assets/screenshots/dark-home.png" width="200" alt="深色首页"> | <img src="docs/assets/screenshots/dark-read.png" width="200" alt="深色阅读模式"> |
+| <img src="docs/assets/screenshots/home.png" width="200" alt="首页"> | <img src="docs/assets/screenshots/note-read.png" width="200" alt="阅读模式中的公式与行内代码"> | <img src="docs/assets/screenshots/semantic-search.png" width="200" alt="跨语言语义搜索结果"> | <img src="docs/assets/screenshots/weave.png" width="200" alt="Weave 推荐相关笔记与命中段落"> |
+| **ADK 助手** | **自定义技能** | **模型与服务商** | **首次同步预览** |
+| <img src="docs/assets/screenshots/agent.png" width="200" alt="Google ADK 助手多跳工具调用与路径引用"> | <img src="docs/assets/screenshots/skills.png" width="200" alt="内置技能与笔记库自定义 SKILL.md 开关"> | <img src="docs/assets/screenshots/models.png" width="200" alt="端侧 Gemma 4 LiteRT-LM 模型与云端服务商"> | <img src="docs/assets/screenshots/sync-preview.png" width="200" alt="Cloudflare R2 首次同步安全预览"> |
+| **任务清单** | **源码编辑** | **深色主题** | **深色阅读模式** |
+| <img src="docs/assets/screenshots/note-tasks.png" width="200" alt="任务复选框与笔记排版"> | <img src="docs/assets/screenshots/note-edit.png" width="200" alt="编辑模式与格式工具栏"> | <img src="docs/assets/screenshots/dark-home.png" width="200" alt="深色首页"> | <img src="docs/assets/screenshots/dark-read.png" width="200" alt="深色阅读模式"> |
 
 ## 功能
 

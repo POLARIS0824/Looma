@@ -27,9 +27,11 @@ English · [简体中文](README.zh-CN.md)
 
 | Home | Reading mode | Semantic search | Weave connections |
 |:---:|:---:|:---:|:---:|
-| <img src="docs/assets/screenshots/home.png" width="200" alt="Home screen with recent notes, folders, and note cards"> | <img src="docs/assets/screenshots/note-read.png" width="200" alt="A note with rendered LaTeX, a code block, and backlinks"> | <img src="docs/assets/screenshots/semantic-search.png" width="200" alt="Semantic search results for a query with no keyword match"> | <img src="docs/assets/screenshots/weave.png" width="200" alt="Weave sheet that suggests related notes with a similarity score"> |
-| **Tasks and tables** | **Source editing** | **Dark theme** | **Dark reading mode** |
-| <img src="docs/assets/screenshots/note-tasks.png" width="200" alt="Reading mode with checkboxes, a table, and backlinks"> | <img src="docs/assets/screenshots/note-edit.png" width="200" alt="Edit mode with raw Markdown and the format toolbar"> | <img src="docs/assets/screenshots/dark-home.png" width="200" alt="Home in the dark theme"> | <img src="docs/assets/screenshots/dark-read.png" width="200" alt="Reading mode in the dark theme"> |
+| <img src="docs/assets/screenshots/home.png" width="200" alt="Home screen with recent notes, folders, and note cards"> | <img src="docs/assets/screenshots/note-read.png" width="200" alt="A note with rendered LaTeX formula and inline code"> | <img src="docs/assets/screenshots/semantic-search.png" width="200" alt="Cross-lingual semantic search results for a query with no keyword match"> | <img src="docs/assets/screenshots/weave.png" width="200" alt="Weave sheet suggesting related notes with matching passages"> |
+| **ADK Agent** | **Custom skills** | **Models & providers** | **Vault sync preview** |
+| <img src="docs/assets/screenshots/agent.png" width="200" alt="Google ADK agent answer with multi-step tool calls and vault citations"> | <img src="docs/assets/screenshots/skills.png" width="200" alt="Built-in and custom vault SKILL.md toggles"> | <img src="docs/assets/screenshots/models.png" width="200" alt="On-device Gemma 4 LiteRT-LM models and connected cloud provider"> | <img src="docs/assets/screenshots/sync-preview.png" width="200" alt="First sync preview listing files to upload to Cloudflare R2"> |
+| **Tasks and checklists** | **Source editing** | **Dark theme** | **Dark reading mode** |
+| <img src="docs/assets/screenshots/note-tasks.png" width="200" alt="Reading mode with interactive checkboxes and inline code"> | <img src="docs/assets/screenshots/note-edit.png" width="200" alt="Edit mode with raw Markdown and the format toolbar"> | <img src="docs/assets/screenshots/dark-home.png" width="200" alt="Home in the dark theme"> | <img src="docs/assets/screenshots/dark-read.png" width="200" alt="Reading mode in the dark theme"> |
 
 ## Features
 

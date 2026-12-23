@@ -15,6 +15,10 @@ On-device models run offline after download and keep your notes on the phone.
 
 Looma runs on-device generation on the GPU first and falls back to the CPU if the GPU backend fails. The fallback choice is saved per model file so later sessions start on the working backend. On devices with less than 6 GB of RAM, semantic search pauses while an on-device model is answering and the agent falls back to keyword search.
 
+| On-device models | Cloud connections |
+|:---:|:---:|
+| <img src="../assets/screenshots/local-models.png" width="240" alt="On-device LiteRT-LM model list with Gemma 4 and imported model"> | <img src="../assets/screenshots/models.png" width="240" alt="Models screen showing Gemma 4 options and connected cloud provider"> |
+
 ## Add a cloud model provider
 
 1. Open **Settings** > **Models & providers**, then tap **Add provider**.
@@ -33,6 +37,10 @@ Looma encrypts API keys with AES-256-GCM in the Android Keystore and keeps them 
 3. If the model supports thinking (including Gemma 4 catalog models and supported cloud models), open **Thinking effort** and choose **Off**, **Low**, **Medium**, or **High**. Higher effort gives the model a larger thinking budget before it answers. For imported `.litertlm` files, thinking options appear when LiteRT-LM reports thinking support in the file metadata.
 4. Enter a question of up to 1,000 characters, then tap **Send**. Tool calls and thinking blocks appear as the agent runs. To cancel the run, tap **Stop**.
 5. To keep an answer as a note, tap **Save as note**, enter a **File name**, and tap **Save**. Tap **Open saved note** to open it.
+
+| Agent response | Skills |
+|:---:|:---:|
+| <img src="../assets/screenshots/agent.png" width="240" alt="Agent reply showing tool call summary and note citations"> | <img src="../assets/screenshots/skills.png" width="240" alt="Skills sheet listing built-in and vault skills"> |
 
 ## Chat history, memory, and skills
 

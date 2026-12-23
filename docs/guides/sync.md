@@ -25,6 +25,10 @@ The preview lists the files to upload, the files to download, and the conflicts.
 
 7. Tap **Start sync**.
 
+| First sync preview | Sync status |
+|:---:|:---:|
+| <img src="../assets/screenshots/sync-preview.png" width="240" alt="First sync preview listing files to upload"> | <img src="../assets/screenshots/sync.png" width="240" alt="Vault sync status after syncing 15 files"> |
+
 After the first sync, tap **Sync now** whenever you want to sync. Sync runs as a WorkManager job with a foreground notification, so it continues if you leave the app. If a note is deleted on the remote bucket, Looma moves your unchanged local `.md` copy to `.looma/trash/` so you can restore it.
 
 ## Sync with Obsidian on a computer

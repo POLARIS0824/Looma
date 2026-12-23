@@ -79,6 +79,8 @@ Keyword search finds nothing for that query. Semantic search puts **Cold brew** 
 
 Weave suggests unlinked related notes with matching passages. Tap **Insert link** on any card to add a `[[wiki link]]`.
 
+<img src="assets/screenshots/weave.png" width="240" alt="Weave connections sheet suggesting unlinked related notes">
+
 ## Next steps
 
 - [Ask your notes with Agent](guides/agent.md) to set up Gemma 4 on device or connect a cloud model provider.
