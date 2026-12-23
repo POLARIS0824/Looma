@@ -1,3 +1,5 @@
+English · [简体中文](getting-started.zh-CN.md)
+
 # Getting started with Looma
 
 In this tutorial, you connect a vault, write a linked note, and find it by meaning. The walkthrough takes about ten minutes. You need an Android 9.0 or later phone and about 200 MB of free space.
@@ -31,7 +33,7 @@ Home opens and lists the notes and folders in your vault. Looma reads files in p
 3. Type this text in the body:
 
 	```markdown
-	Try a cold brew this weekend. See [[Cold brew]].
+	Try a cold brew this weekend. See [[冷萃咖啡]].
 
 	- [ ] Buy coarse ground coffee
 	#recipe
@@ -39,14 +41,14 @@ Home opens and lists the notes and folders in your vault. Looma reads files in p
 
 4. Tap the eye icon to switch to Read mode.
 
-The `[[Cold brew]]` text becomes a link, and the task becomes a checkbox. Looma saves the file 2 seconds after you stop typing. You can find `Coffee ideas.md` inside your vault folder.
+The `[[冷萃咖啡]]` text becomes a link, and the task becomes a checkbox. Looma saves the file 2 seconds after you stop typing. You can find `Coffee ideas.md` inside your vault folder.
 
 ## Follow a link and see the backlink
 
-1. In Read mode, tap **[[Cold brew]]**.
-2. Scroll to the end of the **Cold brew** note.
+1. In Read mode, tap **[[冷萃咖啡]]**.
+2. Scroll to the end of the **冷萃咖啡** note.
 
-The **Backlinks** panel lists `Coffee ideas`. If you rename `Cold brew` later, Looma rewrites the link in `Coffee ideas.md` for you.
+The **Backlinks** panel lists `Coffee ideas`. If you rename `冷萃咖啡` later, Looma rewrites the link in `Coffee ideas.md` for you.
 
 ## Search by keyword
 
@@ -55,9 +57,9 @@ The **Backlinks** panel lists `Coffee ideas`. If you rename `Cold brew` later, L
 
 Every note that contains "coffee" appears with the match highlighted.
 
-## Search by meaning
+## Search by meaning and try Weave
 
-Semantic search finds notes that share an idea even when the words differ. It uses the EmbeddingGemma 2 model (about 165 MB), which runs on your phone's CPU.
+Semantic search finds notes that share an idea even when the words or languages differ. It uses the EmbeddingGemma 2 model (about 165 MB), which runs on your phone's CPU.
 
 1. Open **Settings** > **Semantic search**.
 2. Tap **Download model**, then tap **Build index**.
@@ -73,9 +75,13 @@ Keyword search finds nothing for that query. Semantic search puts **Cold brew** 
 |:---:|:---:|
 | <img src="assets/screenshots/keyword-search.png" width="240" alt="Keyword search with no matching notes"> | <img src="assets/screenshots/semantic-search.png" width="240" alt="Semantic search results with Cold brew first"> |
 
+5. Open `研究/端侧语义检索架构.md` in the sample vault and tap the sparkle icon (**Weave connections**) in the top bar.
+
+Weave suggests unlinked related notes with matching passages. Tap **Insert link** on any card to add a `[[wiki link]]`.
+
 ## Next steps
 
-- [Ask your notes with Agent](guides/agent.md) to add a model provider and chat with your vault.
+- [Ask your notes with Agent](guides/agent.md) to set up Gemma 4 on device or connect a cloud model provider.
 - [Sync with R2 or S3](guides/sync.md) to set up two-way vault sync or the S3 image bed.
 - [Share the vault with Obsidian](guides/obsidian.md).
 - Read the [FAQ](faq.md) for permissions, privacy, and file limits.

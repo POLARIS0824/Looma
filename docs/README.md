@@ -1,3 +1,5 @@
+English · [简体中文](README.zh-CN.md)
+
 # Looma documentation
 
 Start with the tutorial, then use the guides for specific tasks.
@@ -8,20 +10,15 @@ Start with the tutorial, then use the guides for specific tasks.
 
 ## Guides
 
-- [Ask your notes with Agent](guides/agent.md) shows how to add a model provider and chat with the vault.
+- [Ask your notes with Agent](guides/agent.md) shows how to run on-device Gemma 4 or cloud API providers, manage skills, and chat with the vault.
 - [Sync with R2 or S3](guides/sync.md) explains how to set up two-way vault sync, Obsidian Remotely Save compatibility, and the S3 image bed.
 - [Use Looma with Obsidian](guides/obsidian.md) explains how to share one vault between a computer and a phone.
 
 ## Background
 
-- [Architecture](architecture.md) explains the package layout, data flow, and design decisions.
+- [Architecture](architecture.md) explains the package layout, module boundaries, data flow, and design decisions.
 - [FAQ](faq.md) answers questions about permissions, privacy, limits, and supported devices.
-
-## Legacy guides (v0.2.0 to v0.3.0)
-
-The original **Ask** vault agent shipped in v0.2.0 to v0.3.0 and was removed in 0.4.0. Its guide stays here for reference. For the current vault assistant, see [Ask your notes with Agent](guides/agent.md).
-
-- [Set up Ask (Legacy)](guides/ask.md) documents the original vault agent, model backends, and custom skills.
+- [Changelog](../CHANGELOG.md) lists changes by release.
 
 ## For contributors
 
@@ -31,4 +28,4 @@ The original **Ask** vault agent shipped in v0.2.0 to v0.3.0 and was removed in 
 
 ## Sample vault
 
-[`sample-vault/`](sample-vault) contains eight notes that use links, tags, tasks, tables, math, and code. Copy it to `Documents/` on a phone to try Looma.
+[`sample-vault/`](sample-vault) contains 14 Chinese demo notes and 2 custom Agent skills (`.looma/skills/`). The notes use wiki links, tags, tasks, tables, LaTeX math, code blocks, and an embedded image, and include unlinked related pairs for trying **Weave connections** and **Agent**. Copy the folder to `Documents/` on a phone to try Looma.

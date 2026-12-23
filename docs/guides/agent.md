@@ -1,17 +1,19 @@
+English · [简体中文](agent.zh-CN.md)
+
 # Ask your notes with Agent
 
-**Agent** answers questions about the open vault. It runs a Google ADK agent backed by either an on-device LiteRT-LM model or a cloud API provider you configure. It streams each reply, keeps per-vault chat history, and lets you save an answer as a note.
+**Agent** answers questions about the open vault. It runs a Google ADK 2.2.0 agent backed by either an on-device LiteRT-LM model or a cloud API provider you configure. It streams each reply, keeps per-vault chat history, and lets you save an answer as a note.
 
 ## Set up an on-device model
 
 On-device models run offline after download and keep your notes on the phone.
 
 1. Open **Settings** > **Models & providers**.
-2. Under **On-device models**, tap the download icon next to **Gemma 4 E2B** (about 2.6 GB, requires at least 6 GB RAM) or **Gemma 4 E4B** (about 3.7 GB, requires at least 8 GB RAM). Looma downloads the file in the background and verifies its SHA-256 hash.
-3. To use your own `.litertlm` file instead, tap **Import .litertlm** and pick the file. Looma verifies the file before saving it.
+2. Under **On-device models**, tap the download icon next to **Gemma 4 E2B** (about 2.6 GB, requires at least 6 GB of RAM) or **Gemma 4 E4B** (about 3.7 GB, requires at least 8 GB of RAM). Looma downloads the file in the background and verifies its SHA-256 hash.
+3. To use your own `.litertlm` file instead, tap **Import .litertlm** and pick the file. Looma validates the file with LiteRT-LM before saving it.
 4. Tap a downloaded or imported model to select it as the active model.
 
-Looma runs on-device generation on the GPU first and falls back to the CPU if the GPU backend fails. On devices with less than 6 GB of RAM, semantic search pauses while an on-device model is answering and the agent falls back to keyword search.
+Looma runs on-device generation on the GPU first and falls back to the CPU if the GPU backend fails. The fallback choice is saved per model file so later sessions start on the working backend. On devices with less than 6 GB of RAM, semantic search pauses while an on-device model is answering and the agent falls back to keyword search.
 
 ## Add a cloud model provider
 
@@ -28,16 +30,35 @@ Looma encrypts API keys with AES-256-GCM in the Android Keystore and keeps them 
 
 1. Open **Agent** from the navigation menu.
 2. In the message bar, tap **Choose model** or the current model name, then pick an on-device or cloud model.
-3. If the model supports thinking (including Gemma 4 on-device models and supported cloud models), open **Thinking effort** and choose **Off**, **Low**, **Medium**, or **High**. Higher effort gives the model a larger thinking budget before it answers.
+3. If the model supports thinking (including Gemma 4 catalog models and supported cloud models), open **Thinking effort** and choose **Off**, **Low**, **Medium**, or **High**. Higher effort gives the model a larger thinking budget before it answers. For imported `.litertlm` files, thinking options appear when LiteRT-LM reports thinking support in the file metadata.
 4. Enter a question of up to 1,000 characters, then tap **Send**. Tool calls and thinking blocks appear as the agent runs. To cancel the run, tap **Stop**.
 5. To keep an answer as a note, tap **Save as note**, enter a **File name**, and tap **Save**. Tap **Open saved note** to open it.
 
 ## Chat history, memory, and skills
 
 - **Chat history.** Looma saves conversations per vault in local Room storage. Tap the history icon in the top bar to switch to an earlier chat or delete one, or tap **New chat** to start fresh. Switching vaults loads only that vault's sessions.
-- **Context compaction.** Long conversations are summarized automatically with a sliding window so multi-turn chats stay within the model's context limit.
+- **Context compaction.** Long conversations summarize automatically with a sliding window so multi-turn chats stay within the model's context limit.
 - **Cross-session memory.** Completed turns are indexed locally in AndroidX AppSearch per vault. The agent can call `load_memory` when you refer to earlier conversations.
-- **Skills.** Open the overflow menu in the top bar and tap **Skills** to enable or disable workflow guides. Looma ships three built-in skills (`vault-briefing`, `note-organizer`, and `wiki-linker`) and also loads custom `SKILL.md` folders from `.looma/skills/` inside your vault.
+- **Skills.** Open the overflow menu in the top bar and tap **Skills** to enable or disable workflow guides. Looma ships three built-in skills (`vault-briefing`, `note-organizer`, and `wiki-linker`) and loads custom `SKILL.md` folders from `.looma/skills/` inside your vault.
+
+## Write a custom skill
+
+1. In your vault, create a folder under `.looma/skills/`, such as `.looma/skills/meeting-notes/`.
+2. Create `SKILL.md` saved as UTF-8 without a BOM:
+
+	```markdown
+	---
+	name: meeting-notes
+	description: Turn rough meeting notes into decisions and action items.
+	---
+	When the user asks to summarize a meeting note:
+	1. Find and read the note with `search_notes` and `read_note`.
+	2. List the decisions first, then the action items with owners.
+	```
+
+3. Open **Agent**, tap the overflow menu, and tap **Skills**. Confirm that `meeting-notes` appears under **Vault**.
+
+Both `name` and `description` are required in YAML frontmatter. Do not save `SKILL.md` with a UTF-8 BOM, because the frontmatter parser expects `---` at the first byte.
 
 ## Tools
 

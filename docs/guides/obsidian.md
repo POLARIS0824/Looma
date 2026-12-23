@@ -1,3 +1,5 @@
+English · [简体中文](obsidian.zh-CN.md)
+
 # Use Looma with Obsidian
 
 Looma and Obsidian read the same folder of Markdown files. This guide shows how to share one vault between Obsidian on a computer and Looma on Android.
@@ -33,7 +35,7 @@ Looma indexes the folder without modifying your files.
 
 ## What Looma ignores
 
-- Folders whose names start with `.`, such as `.obsidian/` and `.trash/`. Looma does not read or index them.
+- Folders whose names start with `.`, such as `.obsidian/` and `.trash/`. Looma does not read or index them as notes.
 - Obsidian plugins, Canvas files, and Dataview queries. Looma renders Dataview blocks as plain code blocks.
 
 ## Where Looma keeps its own data
@@ -43,6 +45,7 @@ Looma stores its internal state in `.looma/` inside the vault.
 | Path | Contents |
 |---|---|
 | `.looma/trash/` | Deleted notes. Restore them from **Trash**. |
+| `.looma/skills/` | Optional custom Agent skills (`<skill-name>/SKILL.md`). |
 | `.looma/conflicts/` | Backups saved before you overwrite a changed file. |
 | `.looma/operations/` | A journal that finishes an interrupted rename or move. |
 | `.looma/abandoned-operations/` | Journals from interrupted moves that you chose to abandon. |

@@ -1,3 +1,5 @@
+English · [简体中文](architecture.zh-CN.md)
+
 # Architecture
 
 This page explains how Looma is built and why. It is for contributors who want a map before they read the code. For build and test commands, see the [Android README](../android/README.md).
@@ -61,11 +63,11 @@ Looma splits each note into passages and embeds them with `EmbeddingGemma` (`emb
 
 Vectors live in `PassageVectorStore`, a separate SQLite database, so a model change can drop and rebuild vectors without a Room migration. WorkManager jobs (`SemanticSearchWorkers`) update vectors after notes change. `LocalModelSession` manages model lifetime and releases the engine when the app goes to the background or memory is tight (`LoomaApp.onTrimMemory`).
 
-When **Semantic search** is on, Home ranks notes by passage similarity. **Weave connections** combines keyword and vector signals to suggest related notes and previews a `[[link]]` before inserting it.
+When **Semantic search** is on, Home ranks notes by passage similarity. **Weave connections** combines keyword and vector signals to suggest unlinked related notes and previews a `[[link]]` before inserting it.
 
 ## Vault assistant
 
-`feature/agent/` holds the **Agent** chat screen, history and skills sheets, and unified model settings. `AdkAgentRuntime` runs a Google ADK `LlmAgent` wrapped in an ADK `App` and `InMemoryRunner` with read-only vault tools (`search_notes`, `read_note`, `semantic_search`), ADK's `LoadMemoryTool`, and `SkillToolset`. The agent has no write tool. **Save as note** in the chat UI creates a new note through `NoteStore`.
+`feature/agent/` holds the **Agent** chat screen, history and skills sheets, and unified model settings. `AdkAgentRuntime` runs a Google ADK 2.2.0 `LlmAgent` wrapped in an ADK `App` and `InMemoryRunner` with read-only vault tools (`search_notes`, `read_note`, `semantic_search`), ADK's `LoadMemoryTool`, and `SkillToolset`. The agent has no write tool. **Save as note** in the chat UI creates a new note through `NoteStore`.
 
 - **On-device LiteRT-LM models.** `GenerationModelCatalog` reads `assets/models/generation.json` (Gemma 4 E2B and E4B). `LocalModelRepository` and `GenerationModelDownloadWorker` reuse `core/localmodel/ModelFileDownloader` for resumable SHA-256 downloads and support SAF `.litertlm` imports. `LocalModelEngineManager` initializes `Backend.GPU()` first with persisted fallback to `Backend.CPU()`, coordinates memory with `EmbeddingGemma` through `LocalModelSession.leaseGeneration`, and caches incremental KV conversations. `LiteRtLmAdkModel` implements the ADK `Model` interface with Gemma 4 `channels["thought"]` streaming, `ThinkingConfig` budgets, and constrained tool decoding.
 - **Cloud providers.** `AgentProviderStore` keeps provider connections, models, disabled skill names, and the selected model in a Preferences DataStore file named `looma_agent`. Looma encrypts API keys with `CredentialCipher`. `AgentModelFactory` routes remote targets to `OpenAiChatModel`, `AnthropicMessagesModel`, or `GeminiContentModel` over `NativeModelClient` in `ProviderHttp.kt`.
@@ -75,7 +77,7 @@ When **Semantic search** is on, Home ranks notes by passage similarity. **Weave 
 
 `feature/sync/` implements two-way sync with Cloudflare R2 and S3-compatible buckets. `SyncPlanner` is a pure function that compares local files, remote objects, and the baselines stored in `SyncDatabase` (`looma_sync.db`) to decide uploads, downloads, deletes, and conflicts. First sync never deletes files and requires a preview before running.
 
-`SyncEngine` executes the plan over `core/s3/S3Client` using conditional headers (`If-None-Match: *` and `If-Match`) and `x-amz-meta-mtime` for Obsidian Remotely Save compatibility. All local writes run through `VaultWriteCoordinator`, remote note deletions move unchanged `.md` files to `.looma/trash/` through `NoteStore.trashIf()`, and completed runs notify `NoteStore.applyExternalChanges()` so `NoteIndex` and `SemanticSearchRepository` refresh automatically without cross-feature imports. `SyncWorker` runs sync in the background as a WorkManager `dataSync` foreground service. `SyncPreferences` stores bucket settings in a `vault_sync` DataStore and encrypts S3 keys with `CredentialCipher`.
+`SyncEngine` executes the plan over `core/s3/S3Client` using conditional headers (`If-None-Match: *` and `If-Match`) and `x-amz-meta-mtime` for Obsidian Remotely Save compatibility. `S3Client` sends `Accept-Encoding: identity` on object metadata and delete requests, normalizes RFC 9110 weak ETags (`W/"..."`), and rejects blank expected ETags before deleting remote objects. All local writes run through `VaultWriteCoordinator`, remote note deletions move unchanged `.md` files to `.looma/trash/` through `NoteStore.trashIf()`, and completed runs notify `NoteStore.applyExternalChanges()` so `NoteIndex` and `SemanticSearchRepository` refresh automatically without cross-feature imports. `SyncWorker` runs sync in the background as a WorkManager `dataSync` foreground service. `SyncPreferences` stores bucket settings in a `vault_sync` DataStore and encrypts S3 keys with `CredentialCipher`.
 
 ## Images and S3 image bed
 
@@ -88,6 +90,6 @@ The UI follows Material 3 Expressive with one primary task per screen. [`android
 - `verifyTypography` fails the build if Kotlin code outside `core/ui/theme/` and `core/ui/markdown/` hardcodes a font style.
 - `verifyFeatureBoundaries` fails the build if any file violates the `core/` and `feature/` import rules.
 
-## Legacy features
+## Evolution from v0.3.0 to v0.5.0
 
-Earlier releases (v0.2.0 to v0.3.0) included the original **Ask** vault agent (with Firebase AI Logic and a custom agent loop) alongside separate `:markdown-core` and `:embedding` Gradle modules. Those modules and the original Ask implementation were removed in 0.4.0, and the Markdown parser moved into `core/markdown/`. The current **Agent** in `feature/agent/` (built on Google ADK with both on-device LiteRT-LM and cloud providers) and **Vault sync** in `feature/sync/` are rebuilt implementations added after 0.4.0.
+Releases v0.2.0 and v0.3.0 used five Gradle modules (`:app`, `:markdown-core`, `:embedding`, `:markdown-benchmark`, and `:embedding-benchmark`) and shipped a custom **Ask** agent loop with Firebase AI Logic. Release 0.4.0 reorganized the codebase into `:app` (`core/*` and `feature/*`) plus `:baselineprofile` and simplified embeddings to CPU-only LiteRT-LM. Release 0.5.0 restored full functional parity on the new architecture by rebuilding **Agent** on Google ADK 2.2.0 (with on-device LiteRT-LM Gemma 4 and cloud APIs) and rebuilding **Vault sync** in `feature/sync/`.

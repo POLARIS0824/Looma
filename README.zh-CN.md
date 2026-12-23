@@ -4,7 +4,7 @@
 
 # Looma
 
-**本地优先的 Android Markdown 笔记，内置端侧语义搜索。**
+**本地优先的 Android Markdown 笔记，内置端侧语义搜索与 ADK 笔记库助手。**
 
 笔记就是你选定文件夹里的 `.md` 文件。用 Obsidian 打开同一个文件夹，内容完全一致。
 
@@ -47,12 +47,12 @@
 
 - 关键词搜索匹配标题、正文和标签，并高亮上下文。
 - 语义搜索通过 LiteRT-LM 在手机 CPU 上运行 EmbeddingGemma 2 生成向量。搜 "drink to make at home" 能找到冷萃咖啡的配方。
-- **Weave connections** 推荐相关笔记，预览后插入 `[[链接]]`。
+- **Weave connections** 跨语言推荐尚未链接的相关笔记，预览后再插入 `[[链接]]`。
 
 **向笔记库提问**
 
-- **助手**（Agent）基于 Google ADK，使用只读工具（`search_notes`、`read_note`、`semantic_search`）检索笔记库并流式输出回答，支持调节思考强度和将回答另存为笔记。
-- 在 **设置** > **模型与服务商** 中，可下载 **Gemma 4 E2B** / **Gemma 4 E4B** 或导入本地 `.litertlm` 文件通过 LiteRT-LM 离线运行，也可连接 OpenAI Chat Completions、Anthropic Messages 和 Gemini generateContent 云端 API。
+- **助手**（Agent）基于 Google ADK 2.2.0，使用只读工具（`search_notes`、`read_note`、`semantic_search`）检索笔记库并流式输出回答，支持调节思考强度和一键将回答另存为笔记。
+- 在 **设置** > **模型与服务商** 中，可下载 **Gemma 4 E2B** 或 **Gemma 4 E4B**，或导入本地 `.litertlm` 文件通过 LiteRT-LM 离线运行；也可连接 OpenAI Chat Completions、Anthropic Messages 和 Gemini generateContent 云端 API。
 - 内置按笔记库隔离的 Room 对话历史、滑动窗口上下文压缩、端侧 AppSearch 跨会话记忆，以及支持内置与 `.looma/skills/` 自定义技能的 `SkillToolset`。
 - Looma 使用 Android Keystore 加密保存 API key，密钥不离开本机。使用端侧模型时数据完全不出设备；仅在调用云端模型时才发送相关笔记片段。
 
@@ -73,18 +73,14 @@
 - 动态取色、预设配色、形状变形、预测性返回和共享元素过渡。
 - 支持英文和简体中文，可在应用内切换。
 
-## 历史功能说明
-
-早期的 **Ask** 笔记库问答 Agent（自研循环与 Firebase AI Logic）发布于 v0.2.0 至 v0.3.0，已在 0.4.0 中移除。当前版本的 **助手** 基于 Google ADK 重建，已支持端侧 LiteRT-LM 模型、云端 API、技能、对话历史与端侧记忆。早期 Ask 说明保留在 [Set up Ask（历史文档）](docs/guides/ask.md)。
-
 ## 开始使用
 
 1. 从 [Releases](https://github.com/POLARIS0824/HUST-Software-Engineering-Project/releases) 下载 APK，或[从源码构建](#从源码构建)。
-2. 打开 Looma，点 **Choose folder**。
+2. 打开 Looma，点 **选择文件夹**（**Choose folder**）。
 3. 授予所有文件访问权限，然后在 `Documents` 中选一个文件夹。现有的 Obsidian 笔记库也可以。
-4. 点 **Connect**。
+4. 点 **连接**（**Connect**）。
 
-想先用示例笔记试试，把 [`docs/sample-vault/`](docs/sample-vault) 复制到手机上再选它。[入门教程](docs/getting-started.md)带你走完前十分钟。
+想先用示例笔记试试，把 [`docs/sample-vault/`](docs/sample-vault) 复制到手机上再选它。里面包含 14 篇中文演示笔记和 2 个自定义助手技能。[入门教程](docs/getting-started.zh-CN.md)带你走完前十分钟。
 
 ## 从源码构建
 
@@ -100,17 +96,29 @@ APK 位于 `android/app/build/outputs/apk/debug/app-debug.apk`。Windows 上用 
 
 ## 文档
 
-文档目前只有英文版。
+所有用户指南与架构文档均提供中英双语版本，可从[文档目录](docs/README.zh-CN.md)开始阅读。
 
 | 文档 | 用途 |
 |---|---|
-| [Getting started](docs/getting-started.md) | 连接笔记库、写第一篇笔记、第一次搜索 |
-| [Use Looma with Obsidian](docs/guides/obsidian.md) | 电脑和手机共用一个笔记库 |
-| [Architecture](docs/architecture.md) | 了解包结构和数据流 |
-| [Ask your notes with Agent](docs/guides/agent.md) | 配置模型服务商并向笔记库提问 |
-| [Sync with R2 or S3](docs/guides/sync.md) | 配置 R2 或 S3 双向同步、Obsidian Remotely Save 与 S3 图床 |
-| [FAQ](docs/faq.md) | 权限、隐私和限制 |
-| [Set up Ask（历史文档）](docs/guides/ask.md) | v0.2.0 至 v0.3.0 笔记库问答 Agent 说明 |
+| [入门教程](docs/getting-started.zh-CN.md) | 连接笔记库、写第一篇笔记、体验语义搜索与 Weave |
+| [使用助手向笔记库提问](docs/guides/agent.zh-CN.md) | 配置端侧 Gemma 4 或云端服务商、技能、历史会话与记忆 |
+| [通过 R2 或 S3 同步](docs/guides/sync.zh-CN.md) | 配置 R2 或 S3 双向同步、Obsidian Remotely Save 与 S3 图床 |
+| [与 Obsidian 配合使用](docs/guides/obsidian.zh-CN.md) | 在电脑和手机之间共用同一个笔记库 |
+| [架构说明](docs/architecture.zh-CN.md) | 了解包结构、模块边界与数据流 |
+| [常见问题](docs/faq.zh-CN.md) | 权限、隐私、文件限制与版本演进 |
+| [更新日志](CHANGELOG.zh-CN.md) | 查看各版本变更与升级说明 |
+
+## 技术栈
+
+Kotlin 2.4、Jetpack Compose、Material 3 Expressive、Navigation 3、Room、DataStore、WorkManager、Ktor、Google ADK 2.2.0、[sora-editor](https://github.com/Rosemoe/sora-editor)、[multiplatform-markdown-renderer](https://github.com/mikepenz/multiplatform-markdown-renderer)、RaTeX、Coil 3 与 LiteRT-LM。
+
+## 仓库目录
+
+```text
+android/    Android 应用、Gradle 模块与脚本
+docs/       中英双语用户指南、架构说明、示例笔记库与配图
+windows/    Windows 客户端（暂停开发）
+```
 
 ## 参与贡献
 

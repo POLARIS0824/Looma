@@ -1,3 +1,5 @@
+English · [简体中文](faq.zh-CN.md)
+
 # FAQ
 
 ## Why does Looma need all-files access?
@@ -23,25 +25,29 @@ Any folder on the phone's internal shared storage, such as `Documents/Notes`. Th
 
 Yes. See [Use Looma with Obsidian](guides/obsidian.md).
 
+## Can Vault sync and the S3 image bed share one R2 or S3 bucket?
+
+Yes. Give each feature a non-overlapping prefix in the same bucket, such as `vault/` for **Vault sync** and `images/` for the **S3 image bed**.
+
 ## Where are deleted notes?
 
 Deleted notes move to `.looma/trash/` inside the vault. Open **Trash** from the navigation menu to restore a note or delete it permanently.
 
 ## Why did a "conflicted copy" file appear?
 
-Another app or a file sync tool changed a note while you edited it. Looma kept both versions. Merge the text, then delete the copy.
+Another app or a file sync tool changed a note while you edited it, or both local and remote copies changed between syncs. Looma kept both versions. Merge the text, then delete the copy.
 
 ## Which phones can install Looma?
 
 The release APK runs on 64-bit ARM phones (`arm64-v8a`) with Android 9.0 or later. That covers almost every phone sold since 2018. For an x86 emulator, Chromebook, or 32-bit phone, build `devRelease` or `debug` from source.
 
-## What happened to Ask?
+## What changed between Ask in v0.3.0 and Agent in v0.5.0?
 
-The original **Ask** vault agent (with a custom agent loop and Firebase AI Logic) shipped in v0.2.0 to v0.3.0 and was removed in 0.4.0. The current **Agent** is rebuilt on Google ADK and supports on-device LiteRT-LM Gemma 4 models, cloud API providers, chat history, skills, context compaction, and local cross-session memory. Firebase AI Logic is not included. See [Ask your notes with Agent](guides/agent.md). The legacy [Ask guide](guides/ask.md) stays available for reference. Two-way R2 and S3 **Vault sync** and **S3 image bed** are active; see [Sync with R2 or S3](guides/sync.md).
+The v0.3.0 **Ask** feature used a custom agent loop and Firebase AI Logic. Release 0.5.0 replaces it with **Agent** built on Google ADK 2.2.0. **Agent** supports on-device LiteRT-LM Gemma 4 models, cloud API providers, per-vault Room chat history, skills, sliding-window context compaction, and local AppSearch cross-session memory, without Firebase dependencies. It uses read-only vault tools and saves answers only when you tap **Save as note**. See [Ask your notes with Agent](guides/agent.md).
 
 ## Are there limits on file size?
 
-Yes. A note can be up to 2 MiB, an inserted image up to 12 MiB, and a file name up to 72 characters.
+Yes. A note can be up to 2 MiB, an inserted image up to 12 MiB, a synced non-note file up to 20 MiB, and a file name up to 72 characters.
 
 ## Is there an iOS or desktop app?
 

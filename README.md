@@ -4,7 +4,7 @@
 
 # Looma
 
-**Local-first Markdown notes for Android with on-device semantic search.**
+**Local-first Markdown notes for Android with on-device semantic search and an ADK vault agent.**
 
 Your notes stay plain `.md` files in a folder you pick. Open the same folder in Obsidian and nothing changes.
 
@@ -45,13 +45,13 @@ English · [简体中文](README.zh-CN.md)
 
 - Keyword search matches titles, bodies, and tags, and highlights the match in context.
 - Semantic search embeds passages with EmbeddingGemma 2 on the device CPU through LiteRT-LM. The query "drink to make at home" finds the cold brew recipe.
-- **Weave connections** suggests related notes and inserts a `[[link]]` after you preview it.
+- **Weave connections** suggests unlinked related notes across languages and inserts a `[[link]]` after you preview it.
 
 **Ask your notes**
 
-- **Agent** runs on Google ADK with read-only vault tools (`search_notes`, `read_note`, `semantic_search`), streamed replies, thinking effort control, and one-tap **Save as note**.
-- Run **Gemma 4 E2B**, **Gemma 4 E4B**, or an imported `.litertlm` file offline on this device through LiteRT-LM, or connect cloud APIs (OpenAI Chat Completions, Anthropic Messages, and Gemini generateContent) in **Settings** > **Models & providers**.
-- Conversations persist per vault through ADK's Room session service, long threads compact automatically, AppSearch indexes cross-session memory on device, and `SkillToolset` loads built-in and `.looma/skills/` workflow guides.
+- **Agent** runs on Google ADK 2.2.0 with read-only vault tools (`search_notes`, `read_note`, `semantic_search`), streamed replies, thinking effort control, and one-tap **Save as note**.
+- Run **Gemma 4 E2B**, **Gemma 4 E4B**, or an imported `.litertlm` file offline on your phone through LiteRT-LM, or connect cloud APIs (OpenAI Chat Completions, Anthropic Messages, and Gemini generateContent) in **Settings** > **Models & providers**.
+- Conversations persist per vault through ADK's Room session service, long threads compact automatically, AppSearch indexes cross-session memory on the device, and `SkillToolset` loads built-in and `.looma/skills/` workflow guides.
 - Looma encrypts API keys with the Android Keystore and keeps them on the device. Related note excerpts leave the phone only when you ask a cloud provider.
 
 **Sync without an account**
@@ -71,10 +71,6 @@ English · [简体中文](README.zh-CN.md)
 - Dynamic color, preset palettes, shape morphing, predictive back, and shared element transitions.
 - English and Simplified Chinese, switchable in the app.
 
-## Legacy features
-
-The original **Ask** vault agent (with Firebase AI Logic and a custom agent loop) shipped in v0.2.0 to v0.3.0 and was removed in 0.4.0. The current **Agent** is rebuilt on Google ADK with on-device LiteRT-LM models, cloud providers, skills, persistent chat history, and local memory. For v0.2.0 to v0.3.0 Ask docs, see [Set up Ask (Legacy)](docs/guides/ask.md).
-
 ## Get started
 
 1. Download the APK from [Releases](https://github.com/POLARIS0824/HUST-Software-Engineering-Project/releases), or [build it from source](#build-from-source).
@@ -82,7 +78,7 @@ The original **Ask** vault agent (with Firebase AI Logic and a custom agent loop
 3. Grant all-files access, then pick a folder in `Documents`. An existing Obsidian vault works.
 4. Tap **Connect**.
 
-To try Looma with sample notes, copy [`docs/sample-vault/`](docs/sample-vault) to your phone and pick that folder. The [getting started tutorial](docs/getting-started.md) walks through the first ten minutes.
+To try Looma with sample notes, copy [`docs/sample-vault/`](docs/sample-vault) to your phone and pick that folder. It includes 14 Chinese demo notes and 2 custom Agent skills. The [getting started tutorial](docs/getting-started.md) walks through the first ten minutes.
 
 ## Build from source
 
@@ -98,25 +94,27 @@ The APK is at `android/app/build/outputs/apk/debug/app-debug.apk`. On Windows, u
 
 ## Documentation
 
+All user and architecture docs are available in English and Simplified Chinese. Start at the [documentation index](docs/README.md).
+
 | Read this | Purpose |
 |---|---|
 | [Getting started](docs/getting-started.md) | Connect a vault, write a note, and run your first search |
-| [Use Looma with Obsidian](docs/guides/obsidian.md) | Share one vault between a computer and a phone |
-| [Architecture](docs/architecture.md) | Understand how the packages and data flow fit together |
-| [Ask your notes with Agent](docs/guides/agent.md) | Add a model provider and chat with your vault |
+| [Ask your notes with Agent](docs/guides/agent.md) | Configure on-device Gemma 4 or cloud providers, skills, history, and memory |
 | [Sync with R2 or S3](docs/guides/sync.md) | Set up two-way vault sync, Obsidian Remotely Save, and the S3 image bed |
+| [Use Looma with Obsidian](docs/guides/obsidian.md) | Share one vault between a computer and a phone |
+| [Architecture](docs/architecture.md) | Understand how the packages, boundaries, and data flow fit together |
 | [FAQ](docs/faq.md) | Find answers about permissions, privacy, and limits |
-| [Set up Ask (Legacy)](docs/guides/ask.md) | Legacy v0.2.0 to v0.3.0 vault agent guide |
+| [Changelog](CHANGELOG.md) | Review release history and upgrade notes |
 
 ## Tech stack
 
-Kotlin 2.4, Jetpack Compose, Material 3 Expressive, Navigation 3, Room, DataStore, WorkManager, Ktor, Google ADK, [sora-editor](https://github.com/Rosemoe/sora-editor), [multiplatform-markdown-renderer](https://github.com/mikepenz/multiplatform-markdown-renderer), RaTeX, Coil 3, and LiteRT-LM.
+Kotlin 2.4, Jetpack Compose, Material 3 Expressive, Navigation 3, Room, DataStore, WorkManager, Ktor, Google ADK 2.2.0, [sora-editor](https://github.com/Rosemoe/sora-editor), [multiplatform-markdown-renderer](https://github.com/mikepenz/multiplatform-markdown-renderer), RaTeX, Coil 3, and LiteRT-LM.
 
 ## Repository layout
 
 ```text
 android/    Android app, Gradle modules, and scripts
-docs/       User guides, architecture notes, sample vault, and images
+docs/       Bilingual user guides, architecture notes, sample vault, and images
 windows/    Windows client (paused)
 ```
 

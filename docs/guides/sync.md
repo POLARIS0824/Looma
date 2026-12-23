@@ -1,3 +1,5 @@
+English · [简体中文](sync.zh-CN.md)
+
 # Sync with R2 or S3
 
 This guide shows how to set up two-way **Vault sync** with Cloudflare R2 or an S3-compatible bucket, pair it with Obsidian Remotely Save, and configure the **S3 image bed**.
@@ -14,8 +16,8 @@ You need these items:
 
 1. Open **Settings** > **Vault sync**, then tap **Configure**.
 2. Enter **Endpoint**, **Region**, **Bucket**, **Access key**, and **Secret key**. For R2, enter `auto` as the region.
-3. Optional. Enter a **Remote prefix**, such as `notes/`, to keep the vault inside one folder of the bucket.
-4. Leave **Path style access** off for R2 and AWS S3. Turn it on for MinIO and most self-hosted servers.
+3. Optional. Enter a **Remote prefix**, such as `vault/`, to keep the vault inside one folder of the bucket.
+4. Turn on **Path style access** for Cloudflare R2 jurisdiction endpoints, MinIO, and most self-hosted servers. Leave it off for virtual-hosted AWS S3 endpoints.
 5. Tap **Test** and wait for **Connection succeeded**. Looma checks list, upload, and delete permissions with a probe object.
 6. Tap **Save**, then tap **Preview first sync**.
 
@@ -23,7 +25,7 @@ The preview lists the files to upload, the files to download, and the conflicts.
 
 7. Tap **Start sync**.
 
-After the first sync, tap **Sync now** whenever you want to sync. Sync runs as a WorkManager job with a foreground notification, so it continues if you leave the app. If a note is deleted on the remote bucket, Looma moves your local `.md` copy to `.looma/trash/` so you can restore it.
+After the first sync, tap **Sync now** whenever you want to sync. Sync runs as a WorkManager job with a foreground notification, so it continues if you leave the app. If a note is deleted on the remote bucket, Looma moves your unchanged local `.md` copy to `.looma/trash/` so you can restore it.
 
 ## Sync with Obsidian on a computer
 
@@ -38,18 +40,22 @@ Looma never syncs `.looma/` or `.obsidian/`. Each device keeps its own app setti
 
 By default, Looma saves an inserted image next to your notes and links it with `![[image.png]]`. To store images in an S3-compatible bucket instead, configure the S3 image bed.
 
+You can use the same bucket for both **Vault sync** and the **S3 image bed** by setting non-overlapping prefixes, such as `vault/` for sync and `images/` for the image bed.
+
 1. Open **Settings** > **S3 image bed**.
-2. Tap **Configure S3** and enter **Endpoint**, **Region**, **Bucket**, **Access key**, **Secret key**, **Path prefix**, and **Public URL**. For Cloudflare R2, set **Region** to `auto`. The public URL is the base address readers use to load the image.
-3. Leave **Path style access** off for R2 and AWS S3. Turn it on for MinIO and most self-hosted servers.
+2. Tap **Configure S3** and enter **Endpoint**, **Region**, **Bucket**, **Access key**, **Secret key**, **Path prefix**, and **Public URL**. For Cloudflare R2, set **Region** to `auto`. The public URL is the base address readers use to load the image (for example, a custom domain or an enabled `r2.dev` public domain).
+3. Turn on **Path style access** for R2 endpoints and self-hosted servers. Leave it off for virtual-hosted AWS S3 endpoints.
 4. Turn on **Public read ACL** only if your bucket requires `x-amz-acl: public-read`. Leave it off for R2 public buckets.
-5. Under **Upload options**, choose the S3 image bed destination.
+5. Under **Image upload destination**, choose **Image bed**.
 6. In a note, tap the image button on the toolbar and pick a photo.
 
-Looma compresses the image, names it with the first 16 hex characters of its SHA-256 hash, uploads it, and inserts a Markdown link to the public URL. Images can be up to 12 MiB.
+Looma names the image with the first 16 hex characters of its SHA-256 hash, uploads it, and inserts a Markdown link to the public URL. Images can be up to 12 MiB.
 
-## Security
+## Security and compatibility
 
-The Android Keystore encrypts vault sync and S3 image bed credentials with AES-256-GCM under separate keys. Use an `https://` endpoint. Debug builds also allow HTTP to `10.0.2.2` and `localhost` for a local MinIO test server.
+- The Android Keystore encrypts vault sync and S3 image bed credentials with AES-256-GCM under separate keys.
+- Use an `https://` endpoint. Debug builds also allow HTTP to `10.0.2.2` and `localhost` for a local MinIO test server.
+- Looma sends `Accept-Encoding: identity` on object metadata and conditional delete requests and normalizes RFC 9110 weak ETag prefixes (`W/"..."`), so Cloudflare R2 edge compression does not break conditional deletes.
 
 ## Fix a sync error
 
