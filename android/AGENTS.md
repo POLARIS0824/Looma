@@ -23,7 +23,7 @@
 - **数据库。** Room `2.8.4` 维护三个数据库：`looma_index.db`（`IndexDatabase`，3 张表：笔记、标签、链接）、`looma_search.db`（`SearchDatabase`，2 张表：搜索历史、Weave 反馈）和 `looma_sync.db`（`SyncDatabase`，2 张表：同步文件基线、同步运行状态），均不存笔记正文。`PassageVectorStore` 使用独立 SQLite 数据库保存语义检索分段向量。
 - **端侧语义检索。** `litertlm-android` 在 CPU（`Backend.CPU()`）上运行 `embeddinggemma-2-text-270m.litertlm`（768 维，约 165 MB，SHA-256 校验）。`LocalModelSession` 管理模型生命周期并在低内存或后台时释放。不包含 Firebase、MediaPipe 或 ONNX Runtime。
 - **后台任务与网络。** WorkManager 调度模型下载、语义索引更新和笔记库双向同步（`dataSync` 前台服务）。Ktor（`ktor-client-okhttp`）配合 AWS SigV4 签名实现 S3 图床上传与 R2、S3 双向同步。
-- **笔记库问答 Agent。** `feature/agent/` 基于 Google ADK（`google-adk-kotlin-core`、`integrations-openai`）运行只读工具，通过自实现的 ADK `Model` 适配 OpenAI Chat Completions、Anthropic Messages 与 Gemini generateContent 协议。对话不持久化，回答可由用户另存为笔记。
+- **笔记库问答 Agent。** `feature/agent/` 基于 Google ADK 2.2.0（`google-adk-kotlin-core`、`integrations-openai`）运行只读笔记工具（`search_notes`、`read_note`、`semantic_search`），并通过自实现的 ADK `Model` 统一适配端侧 LiteRT-LM（Gemma 4 E2B/E4B 与 SAF 导入 `.litertlm`，支持 `channels["thought"]` 思考通道、GPU 优先与 CPU 回退、`LocalModelSession.leaseGeneration` 低内存互斥）以及 OpenAI Chat Completions、Anthropic Messages、Gemini generateContent 云端协议。同时接入 ADK 原生 `EventsCompactionConfig` 滑动窗口上下文压缩、`SkillToolset`（`assets/skills/` + `.looma/skills/`）、`RoomSessionService` 按笔记库隔离的会话持久化与 `AppSearchMemoryService` + `LoadMemoryTool` 端侧跨会话记忆。回答可由用户另存为笔记。
 
 ## 项目结构
 
@@ -54,7 +54,7 @@ Android 工程包含两个 Gradle 模块，定义在 `settings.gradle.kts` 中�
   - `feature/home/`：首页笔记列表、文件夹浏览、多选移动与删除，以及 `trash/` 回收站页面。
   - `feature/note/`：笔记阅读与编辑模式、`sora-editor` 封装、格式工具栏与排序设置、反向链接、大纲导航，`api/NoteWeaveHost.kt` 供 Weave 接入。
   - `feature/search/`：关键词检索、`SearchDatabase`（`looma_search.db`）、语义检索（`EmbeddingModelCatalog`、`PassageVectorStore`、`SemanticSearchRepository`、`SemanticSearchWorkers`）、首页搜索浮层、语义检索设置页，以及 `weave/` 相关笔记推荐。
-  - `feature/agent/`：笔记库问答 Agent，包括 `AdkAgentRuntime`、三个只读工具（`search_notes`、`read_note`、`semantic_search`）、模型服务商连接与加密存储、三个协议适配器，以及模型与模型服务商设置页面。
+  - `feature/agent/`：笔记库问答 Agent，包括 `AdkAgentRuntime`、三个只读笔记工具（`search_notes`、`read_note`、`semantic_search`）、端侧 LiteRT-LM 推理与模型管理（`data/local/`）、`LoomaSkillSource`、`SessionEventMapper`、模型服务商连接与加密存储、三个云端协议适配器，以及统一模型管理页、历史会话与技能弹窗。
   - `feature/sync/`：R2 与 S3 兼容双向同步，包括纯函数 `SyncPlanner`、`SyncEngine`、`SyncLocalStore`、`SyncDatabase`（`looma_sync.db`）、`SyncPreferences`（`vault_sync`）、`SyncWorker` 及配置与首次同步预览界面。
   - `feature/imagebed/`：本地附件与 S3 图床上传实现、`api/ImageInserter.kt` 接口与设置页。
   - `feature/settings/`：外观、语言、笔记库切换与关于页面。
@@ -83,4 +83,4 @@ CI（`.github/workflows/android-ci.yml`，Ubuntu + Temurin JDK 25）在 `android
 
 ## 历史架构说明（Legacy）
 
-早期版本（v0.2.0 至 v0.3.0，原 `dev` 分支）曾包含五个 Gradle 模块（`:app`、`:markdown-core`、`:embedding`、`:markdown-benchmark`、`:embedding-benchmark`），以及旧的 Ask 笔记库问答 Agent（Gemma 4、Firebase AI Logic、外部 API 模型）和旧数据层双向同步。当前代码已精简并重组为上述 `:app`（`core/*` + `feature/*`）与 `:baselineprofile` 结构，旧的 `data/`、`domain/` 目录与旧 Ask 已移除。之后新增的 `feature/agent/` 是基于 Google ADK 和用户自配 API 模型的助手，`feature/sync/` 是在新架构边界下重建的 R2 与 S3 双向同步模块。
+早期版本（v0.2.0 至 v0.3.0，原 `dev` 分支）曾包含五个 Gradle 模块（`:app`、`:markdown-core`、`:embedding`、`:markdown-benchmark`、`:embedding-benchmark`），以及旧的 Ask 笔记库问答 Agent（自研循环、Firebase AI Logic）和旧数据层双向同步。当前代码已精简并重组为上述 `:app`（`core/*` + `feature/*`）与 `:baselineprofile` 结构，旧的 `data/`、`domain/` 目录与旧 Ask 已移除。之后重建的 `feature/agent/` 基于 Google ADK 2.2.0（同时支持端侧 LiteRT-LM 与云端 API，以及 ADK 原生技能、压缩、Room 会话和 AppSearch 记忆），`feature/sync/` 是在新架构边界下重建的 R2 与 S3 双向同步模块。

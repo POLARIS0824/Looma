@@ -6,7 +6,9 @@ This file lists the notable changes in each release. The format follows [Keep a 
 
 ### Added
 
-- **Agent.** A vault assistant built on Google ADK that answers with three read-only tools (`search_notes`, `read_note`, `semantic_search`), streams its reply, and saves an answer as a note on demand.
+- **Agent.** A vault assistant built on Google ADK 2.2.0 with read-only tools (`search_notes`, `read_note`, `semantic_search`), streamed replies, and one-tap **Save as note**.
+- **On-device LiteRT-LM models.** Download Gemma 4 E2B or E4B with resumable SHA-256 verification, or import local `.litertlm` files in **Settings** > **Models & providers**. Includes GPU-first inference with persisted CPU fallback, Gemma 4 thinking channel and budget support, and low-memory lease coordination with `EmbeddingGemma`.
+- **ADK sessions, compaction, skills, and memory.** Per-vault persistent chat history (`RoomSessionService`), sliding-window context compaction (`EventsCompactionConfig`), built-in and `.looma/skills/` workflow guides (`SkillToolset`), and on-device cross-session recall (`AppSearchMemoryService` and `LoadMemoryTool`).
 - Model provider connections for OpenAI Chat Completions, Anthropic Messages, and Gemini generateContent APIs, with presets for OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter, and OpenCode Go. The Android Keystore encrypts API keys.
 - Thinking effort selection for models that support it.
 - **Vault sync.** Two-way Cloudflare R2 and S3-compatible sync in `feature/sync/`, with first-sync preview, conflict copies, Obsidian Remotely Save compatibility, WorkManager foreground execution, list+write+delete connection checks, and `.looma/trash/` recovery for remote note deletions.

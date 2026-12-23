@@ -51,10 +51,10 @@
 
 **向笔记库提问**
 
-- **助手**（Agent）用三个只读工具（`search_notes`、`read_note`、`semantic_search`）回答关于当前笔记库的问题，并流式输出回答。
-- 在 **设置** > **模型服务商** 中连接模型 API。Looma 支持 OpenAI Chat Completions、Anthropic Messages 和 Gemini generateContent，内置 OpenAI、Anthropic、Gemini、DeepSeek、OpenRouter、OpenCode Go 和自定义预设。
-- 可以选择模型和思考强度，管理每个服务商的模型列表，并把回答另存为笔记。
-- Looma 使用 Android Keystore 加密保存 API key，密钥不离开本机。只有你提问时，相关笔记片段才会发送给所选服务商。
+- **助手**（Agent）基于 Google ADK，使用只读工具（`search_notes`、`read_note`、`semantic_search`）检索笔记库并流式输出回答，支持调节思考强度和将回答另存为笔记。
+- 在 **设置** > **模型与服务商** 中，可下载 **Gemma 4 E2B** / **Gemma 4 E4B** 或导入本地 `.litertlm` 文件通过 LiteRT-LM 离线运行，也可连接 OpenAI Chat Completions、Anthropic Messages 和 Gemini generateContent 云端 API。
+- 内置按笔记库隔离的 Room 对话历史、滑动窗口上下文压缩、端侧 AppSearch 跨会话记忆，以及支持内置与 `.looma/skills/` 自定义技能的 `SkillToolset`。
+- Looma 使用 Android Keystore 加密保存 API key，密钥不离开本机。使用端侧模型时数据完全不出设备；仅在调用云端模型时才发送相关笔记片段。
 
 **无需账号的同步**
 
@@ -75,7 +75,7 @@
 
 ## 历史功能说明
 
-早期的 **Ask** 笔记库问答 Agent（Gemma 4、Firebase AI Logic 与 agent skill）发布于 v0.2.0 至 v0.3.0，已在 0.4.0 中移除。当前版本的 **助手** 是基于自配模型 API 的新实现。早期 Ask 说明保留在 [Set up Ask（历史文档）](docs/guides/ask.md)。
+早期的 **Ask** 笔记库问答 Agent（自研循环与 Firebase AI Logic）发布于 v0.2.0 至 v0.3.0，已在 0.4.0 中移除。当前版本的 **助手** 基于 Google ADK 重建，已支持端侧 LiteRT-LM 模型、云端 API、技能、对话历史与端侧记忆。早期 Ask 说明保留在 [Set up Ask（历史文档）](docs/guides/ask.md)。
 
 ## 开始使用
 

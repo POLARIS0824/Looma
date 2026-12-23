@@ -30,6 +30,7 @@ flowchart TD
 	Core --> IndexDb["Room: looma_index.db<br/>notes, tags, links"]
 	Feature --> SearchDb["Room: looma_search.db<br/>search history, weave feedback"]
 	Feature --> SyncDb["Room: looma_sync.db<br/>sync baselines and run state"]
+	Feature --> AgentDb["ADK Room & AppSearch<br/>per-vault sessions and memory"]
 	Feature --> Vectors["SQLite: PassageVectorStore<br/>768-dim passage embeddings"]
 ```
 
@@ -64,9 +65,11 @@ When **Semantic search** is on, Home ranks notes by passage similarity. **Weave 
 
 ## Vault assistant
 
-`feature/agent/` holds the **Agent** chat screen and its model provider settings. `AdkAgentRuntime` runs a Google ADK `LlmAgent` with three read-only tools from `AgentTools.kt`: `search_notes`, `read_note`, and `semantic_search`. The agent has no write tool. **Save as note** in the chat UI creates a new note through `NoteStore`.
+`feature/agent/` holds the **Agent** chat screen, history and skills sheets, and unified model settings. `AdkAgentRuntime` runs a Google ADK `LlmAgent` wrapped in an ADK `App` and `InMemoryRunner` with read-only vault tools (`search_notes`, `read_note`, `semantic_search`), ADK's `LoadMemoryTool`, and `SkillToolset`. The agent has no write tool. **Save as note** in the chat UI creates a new note through `NoteStore`.
 
-`AgentProviderStore` keeps provider connections, models, and the selected model in a Preferences DataStore file named `looma_agent`. Looma encrypts API keys with `CredentialCipher` before saving them. `AgentModelFactory` selects one of three protocol clients behind the ADK `Model` interface: `OpenAiChatModel` for OpenAI Chat Completions, `AnthropicMessagesModel` for Anthropic Messages, and `GeminiContentModel` for Gemini generateContent. All three use `NativeModelClient` in `ProviderHttp.kt` for requests and SSE streams. Conversations stay in `AgentViewModel` memory and are not saved.
+- **On-device LiteRT-LM models.** `GenerationModelCatalog` reads `assets/models/generation.json` (Gemma 4 E2B and E4B). `LocalModelRepository` and `GenerationModelDownloadWorker` reuse `core/localmodel/ModelFileDownloader` for resumable SHA-256 downloads and support SAF `.litertlm` imports. `LocalModelEngineManager` initializes `Backend.GPU()` first with persisted fallback to `Backend.CPU()`, coordinates memory with `EmbeddingGemma` through `LocalModelSession.leaseGeneration`, and caches incremental KV conversations. `LiteRtLmAdkModel` implements the ADK `Model` interface with Gemma 4 `channels["thought"]` streaming, `ThinkingConfig` budgets, and constrained tool decoding.
+- **Cloud providers.** `AgentProviderStore` keeps provider connections, models, disabled skill names, and the selected model in a Preferences DataStore file named `looma_agent`. Looma encrypts API keys with `CredentialCipher`. `AgentModelFactory` routes remote targets to `OpenAiChatModel`, `AnthropicMessagesModel`, or `GeminiContentModel` over `NativeModelClient` in `ProviderHttp.kt`.
+- **Sessions, compaction, skills, and memory.** `RoomSessionService` persists conversations per vault (`userId = vaultId`). `EventsCompactionConfig` applies sliding-window summarization (tighter on device than on cloud) through a fault-tolerant summarizer wrapper. `LoomaSkillSource` combines ADK `AssetSkillSource` (`assets/skills/`) with `NewFileSystemSource` (`.looma/skills/`). `AppSearchMemoryService` indexes completed turns locally for cross-session recall.
 
 ## Vault sync
 
@@ -87,4 +90,4 @@ The UI follows Material 3 Expressive with one primary task per screen. [`android
 
 ## Legacy features
 
-Earlier releases (v0.2.0 to v0.3.0) included the original **Ask** vault agent (with Gemma 4, Firebase AI Logic, and external LLM APIs) alongside separate `:markdown-core` and `:embedding` Gradle modules. Those modules and the original Ask implementation were removed in 0.4.0, and the Markdown parser moved into `core/markdown/`. The current **Agent** in `feature/agent/` and **Vault sync** in `feature/sync/` are rebuilt implementations added after 0.4.0.
+Earlier releases (v0.2.0 to v0.3.0) included the original **Ask** vault agent (with Firebase AI Logic and a custom agent loop) alongside separate `:markdown-core` and `:embedding` Gradle modules. Those modules and the original Ask implementation were removed in 0.4.0, and the Markdown parser moved into `core/markdown/`. The current **Agent** in `feature/agent/` (built on Google ADK with both on-device LiteRT-LM and cloud providers) and **Vault sync** in `feature/sync/` are rebuilt implementations added after 0.4.0.

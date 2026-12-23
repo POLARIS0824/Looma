@@ -49,10 +49,10 @@ English · [简体中文](README.zh-CN.md)
 
 **Ask your notes**
 
-- **Agent** answers questions about the open vault with streamed replies and three read-only tools: `search_notes`, `read_note`, and `semantic_search`.
-- Connect model providers in **Settings** > **Model providers**. Looma supports the OpenAI Chat Completions, Anthropic Messages, and Gemini generateContent APIs, with presets for OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter, OpenCode Go, and custom endpoints.
-- Choose a model and thinking effort, manage the model list for each provider, and save an answer as a note.
-- Looma encrypts API keys with the Android Keystore and keeps them on the device. Related note excerpts go to a provider only when you ask.
+- **Agent** runs on Google ADK with read-only vault tools (`search_notes`, `read_note`, `semantic_search`), streamed replies, thinking effort control, and one-tap **Save as note**.
+- Run **Gemma 4 E2B**, **Gemma 4 E4B**, or an imported `.litertlm` file offline on this device through LiteRT-LM, or connect cloud APIs (OpenAI Chat Completions, Anthropic Messages, and Gemini generateContent) in **Settings** > **Models & providers**.
+- Conversations persist per vault through ADK's Room session service, long threads compact automatically, AppSearch indexes cross-session memory on device, and `SkillToolset` loads built-in and `.looma/skills/` workflow guides.
+- Looma encrypts API keys with the Android Keystore and keeps them on the device. Related note excerpts leave the phone only when you ask a cloud provider.
 
 **Sync without an account**
 
@@ -73,7 +73,7 @@ English · [简体中文](README.zh-CN.md)
 
 ## Legacy features
 
-The original **Ask** vault agent (with Gemma 4, Firebase AI Logic, and agent skills) shipped in v0.2.0 to v0.3.0 and was removed in 0.4.0. The current **Agent** is a separate assistant that uses a model API connection you configure. For v0.2.0 to v0.3.0 Ask docs, see [Set up Ask (Legacy)](docs/guides/ask.md).
+The original **Ask** vault agent (with Firebase AI Logic and a custom agent loop) shipped in v0.2.0 to v0.3.0 and was removed in 0.4.0. The current **Agent** is rebuilt on Google ADK with on-device LiteRT-LM models, cloud providers, skills, persistent chat history, and local memory. For v0.2.0 to v0.3.0 Ask docs, see [Set up Ask (Legacy)](docs/guides/ask.md).
 
 ## Get started
 

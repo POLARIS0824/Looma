@@ -10,8 +10,8 @@ On Android 9 and 10, Looma asks for the storage permission instead.
 
 Not by default. Looma has no account system and no analytics. Network traffic happens only when you opt in to one of these actions:
 
-- **Semantic search model download.** Looma fetches the EmbeddingGemma 2 model file (about 165 MB) once from Hugging Face and verifies its SHA-256 hash. After download, indexing and search run offline on your phone's CPU.
-- **Agent.** When you ask a question with a model provider configured, Looma sends your prompt, related note excerpts, and tool results to that provider. Nothing leaves the device until you ask. Looma stores API keys encrypted on the device.
+- **On-device model downloads.** Looma fetches EmbeddingGemma 2 (about 165 MB) for semantic search and optional Gemma 4 E2B or E4B models for on-device Agent answers once from Hugging Face and verifies their SHA-256 hashes. After download, indexing, search, and on-device Agent inference run offline.
+- **Cloud Agent providers.** When you ask a question with a cloud model provider selected, Looma sends your prompt, related note excerpts, and tool results to that provider. Nothing leaves the device when you use an on-device model. Looma stores API keys encrypted on the device.
 - **Vault sync.** When you configure R2 or S3 sync and start a sync, Looma exchanges vault files with your bucket.
 - **S3 image bed.** Looma uploads images you insert to the S3-compatible bucket you configure.
 
@@ -37,7 +37,7 @@ The release APK runs on 64-bit ARM phones (`arm64-v8a`) with Android 9.0 or late
 
 ## What happened to Ask?
 
-The original **Ask** vault agent (with Gemma 4, Firebase AI Logic, and agent skills) shipped in v0.2.0 to v0.3.0 and was removed in 0.4.0. The current **Agent** is a separate assistant that uses a model API you configure in **Settings** > **Model providers**. See [Ask your notes with Agent](guides/agent.md). The legacy [Ask guide](guides/ask.md) stays available for reference. Two-way R2 and S3 **Vault sync** and **S3 image bed** are active; see [Sync with R2 or S3](guides/sync.md).
+The original **Ask** vault agent (with a custom agent loop and Firebase AI Logic) shipped in v0.2.0 to v0.3.0 and was removed in 0.4.0. The current **Agent** is rebuilt on Google ADK and supports on-device LiteRT-LM Gemma 4 models, cloud API providers, chat history, skills, context compaction, and local cross-session memory. Firebase AI Logic is not included. See [Ask your notes with Agent](guides/agent.md). The legacy [Ask guide](guides/ask.md) stays available for reference. Two-way R2 and S3 **Vault sync** and **S3 image bed** are active; see [Sync with R2 or S3](guides/sync.md).
 
 ## Are there limits on file size?
 
