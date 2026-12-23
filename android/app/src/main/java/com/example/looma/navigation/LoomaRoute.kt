@@ -39,6 +39,9 @@ sealed interface LoomaRoute : NavKey {
     data object ImageBedSettings : LoomaRoute
 
     @Serializable
+    data object SyncSettings : LoomaRoute
+
+    @Serializable
     data object SemanticSearchSettings : LoomaRoute
 
     @Serializable

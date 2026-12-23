@@ -22,6 +22,7 @@ import com.example.looma.feature.imagebed.ImageBedModule
 import com.example.looma.feature.note.NoteModule
 import com.example.looma.feature.search.SearchModule
 import com.example.looma.feature.settings.SettingsModule
+import com.example.looma.feature.sync.SyncModule
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -39,6 +40,7 @@ class LoomaApp : Application(), SingletonImageLoader.Factory {
     val httpClient by lazy { createLoomaHttpClient() }
     val s3Client by lazy { S3Client(httpClient) }
     val imageBed by lazy { ImageBedModule(this, notes, s3Client) }
+    val sync by lazy { SyncModule(this, vaults, notes, s3Client) }
 
     val home by lazy { HomeModule(notes, noteIndex, vaultStorage) }
     val note by lazy { NoteModule(this, notes, noteIndex, imageBed.inserter) }

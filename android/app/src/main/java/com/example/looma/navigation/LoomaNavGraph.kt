@@ -69,6 +69,7 @@ import com.example.looma.feature.search.ui.settings.SemanticSearchSettingsRoute
 import com.example.looma.feature.search.ui.weave.WeaveAction
 import com.example.looma.feature.settings.ui.AboutRoute
 import com.example.looma.feature.settings.ui.SettingsRoute
+import com.example.looma.feature.sync.ui.SyncSettingsRoute
 import com.example.looma.feature.vault.VaultSetupRoute
 import com.example.looma.feature.vault.VaultSetupViewModel
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -284,6 +285,7 @@ fun LoomaNavGraph(
                     onImageBedClick = { pushRoute(LoomaRoute.ImageBedSettings) },
                     onSemanticSearchClick = { pushRoute(LoomaRoute.SemanticSearchSettings) },
                     onModelProvidersClick = { pushRoute(LoomaRoute.ModelProviders) },
+                    onSyncClick = { pushRoute(LoomaRoute.SyncSettings) },
                     onAboutClick = { pushRoute(LoomaRoute.About) },
                     editorSection = {
                         NoteEditorSettingsSection(
@@ -302,6 +304,14 @@ fun LoomaNavGraph(
             entry<LoomaRoute.ImageBedSettings> {
                 ImageBedSettingsRoute(
                     viewModel = viewModel(factory = app.imageBed.settingsViewModelFactory()),
+                    onNavigateUp = navigateUp,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            entry<LoomaRoute.SyncSettings> {
+                SyncSettingsRoute(
+                    viewModel = viewModel(factory = app.sync.settingsViewModelFactory()),
+                    vaultName = readyVault?.name.orEmpty(),
                     onNavigateUp = navigateUp,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -382,6 +392,7 @@ fun LoomaNavGraph(
         LoomaRoute.Settings,
         LoomaRoute.About,
         LoomaRoute.ImageBedSettings,
+        LoomaRoute.SyncSettings,
         LoomaRoute.SemanticSearchSettings,
         -> LoomaDestination.Settings
         else -> null
