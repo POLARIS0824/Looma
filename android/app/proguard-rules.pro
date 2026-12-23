@@ -13,3 +13,5 @@
 
 # Native JNI classes and callbacks for LiteRT-LM (AAR does not ship consumer rules)
 -keep class com.google.ai.edge.litertlm.** { *; }
+
+-keepnames class org.yaml.snakeyaml.**
