@@ -261,9 +261,14 @@ class SemanticSearchRepository(
         }
     }
 
-    override suspend fun search(query: String, candidates: List<NoteEntry>): List<SemanticResult> =
+    override suspend fun search(
+        query: String,
+        candidates: List<NoteEntry>,
+        limit: Int,
+    ): List<SemanticResult> =
         withContext(Dispatchers.IO) {
             if (candidates.isEmpty()) return@withContext emptyList()
+            val effectiveLimit = limit.coerceIn(1, SemanticSearchPort.MAX_RESULTS)
             val vault = vaults.requireCurrentVault()
             if (!store.hasDocuments(vault.id)) throw SemanticIndexMissingException()
             val ids = candidates.asSequence().map { it.id }.filter { it.vaultId == vault.id }.toSet()
@@ -283,7 +288,7 @@ class SemanticSearchRepository(
             val rootDir = File(vault.rootPath).canonicalFile
             val results = buildList {
                 for (passage in ranked) {
-                    if (size == MAX_RESULTS) break
+                    if (size == effectiveLimit) break
                     checkActive()
                     val note = (readNote(passage.id, vault, rootDir) as? ReadOutcome.Loaded)?.note ?: continue
                     if (!passage.anchor.matches(note.revision, note.content)) {
@@ -367,9 +372,5 @@ class SemanticSearchRepository(
         data object Missing : ReadOutcome
         data object Changed : ReadOutcome
         data object Unreadable : ReadOutcome
-    }
-
-    private companion object {
-        const val MAX_RESULTS = 20
     }
 }

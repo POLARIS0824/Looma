@@ -46,11 +46,11 @@ sealed interface StableRead {
     data object Unreadable : StableRead
 }
 
-class NoteFiles {
+open class NoteFiles {
     /**
      * BFS Scan
      */
-    suspend fun scan(vault: Vault): VaultTree {
+    open suspend fun scan(vault: Vault): VaultTree {
         val rootDir = File(vault.rootPath).canonicalFile
         val folders = mutableListOf<VaultFolder>()
         val notes = LinkedHashMap<NotePath, FileFingerprint>()
@@ -105,7 +105,7 @@ class NoteFiles {
     /**
      * 解决读取过程中文件被外部程序或同步工具并发修改的问题
      */
-    suspend fun readStable(vault: Vault, path: NotePath, expected: FileFingerprint): StableRead {
+    open suspend fun readStable(vault: Vault, path: NotePath, expected: FileFingerprint): StableRead {
         val file = File(File(vault.rootPath).canonicalFile, path.relativePath)
         var fingerprint = expected
         repeat(MAX_READ_ATTEMPTS) {

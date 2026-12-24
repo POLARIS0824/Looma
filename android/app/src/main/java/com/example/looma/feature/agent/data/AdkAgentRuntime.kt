@@ -151,6 +151,14 @@ internal class AdkAgentRuntime(
         val session = sessionFor(vault, connection, modelId, effort, prompt)
         val userId = userIdFor(vault.id)
 
+        try {
+            noteIndex.refresh()
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (error: Exception) {
+            Log.w(TAG, "Failed to refresh note index before agent turn", error)
+        }
+
         val executeTurn: suspend () -> Unit = {
             var emittedText = false
             var emittedThinking = false
@@ -399,7 +407,6 @@ internal class AdkAgentRuntime(
         val baseTools = loomaAgentTools(
             vaultId = vault.id,
             notes = notes,
-            noteIndex = noteIndex,
             vaults = vaults,
             search = search,
         ) + LoadMemoryTool()
