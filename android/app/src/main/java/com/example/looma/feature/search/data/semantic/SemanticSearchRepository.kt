@@ -22,6 +22,7 @@ import com.example.looma.feature.search.domain.SemanticChunk
 import com.example.looma.feature.search.domain.SemanticResult
 import com.example.looma.feature.search.domain.cappedForModel
 import com.example.looma.feature.search.domain.semanticChunks
+import java.io.Closeable
 import java.io.File
 import java.security.MessageDigest
 import kotlin.coroutines.coroutineContext
@@ -37,6 +38,11 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+internal interface SemanticEmbedder : Closeable {
+    suspend fun document(text: String, title: String = "none"): FloatArray
+    suspend fun query(text: String): FloatArray
+}
+
 class SemanticSearchRepository(
     private val context: Context,
     private val vaults: VaultRepository,
@@ -48,13 +54,15 @@ class SemanticSearchRepository(
     private val directory = context.noBackupFilesDir.resolve("semantic-search")
     private val modelFiles = ModelFileDownloader(directory)
 
-    private val store = PassageVectorStore(
+    internal val store = PassageVectorStore(
         context,
         directory.resolve("passages-" + EmbeddingModelCatalog.VECTOR_SPACE_ID + ".db"),
     )
     private val work = SemanticSearchWork(context, vaults, modelFiles, store)
     private val indexMutex = Mutex()
-    private var model: EmbeddingGemma? = null
+    private var model: SemanticEmbedder? = null
+    internal var modelAvailable: () -> Boolean = { modelFiles.exists(EmbeddingModelCatalog.MODEL) }
+    internal var embedderFactory: suspend () -> SemanticEmbedder = { openEmbeddingModel() }
 
     override val supported: Boolean get() = work.supported
     override val modelState: Flow<SemanticWorkState> by lazy { work.modelState }
@@ -113,7 +121,7 @@ class SemanticSearchRepository(
             store.hasPending(change.vault.id)
         }
         if (!shouldEnqueue) return
-        if (!modelFiles.exists(EmbeddingModelCatalog.MODEL)) return
+        if (!modelAvailable()) return
         work.enqueueUpdates(change.vault)
     }
 
@@ -149,7 +157,7 @@ class SemanticSearchRepository(
     }
 
     private suspend fun rebuildIndex(vault: Vault, rootDir: File, onProgress: suspend (Int, Int) -> Unit) {
-        if (!modelFiles.exists(EmbeddingModelCatalog.MODEL)) throw SemanticModelMissingException()
+        if (!modelAvailable()) throw SemanticModelMissingException()
         val tree = files.scan(vault)
         val candidates = tree.notes.entries.map { (path, fingerprint) -> NoteId(vault.id, path) to fingerprint }
         val existingFingerprints = store.fingerprints(vault.id)
@@ -224,29 +232,29 @@ class SemanticSearchRepository(
                         return if (chunk.section.isEmpty()) text else "${chunk.section}\n$text"
                     }
                     val hasher = MessageDigest.getInstance("SHA-256")
-                    withModel { embedder ->
-                        store.replace(
-                            id = id,
-                            revision = note.revision,
-                            fingerprint = note.fingerprint,
-                            chunks = chunks,
-                            key = { chunk ->
-                                val input = EmbeddingGemma.documentInput(prompt(chunk), title)
-                                hasher.digest(input.toByteArray(Charsets.UTF_8)).toHex()
-                            },
-                            vector = { chunk, _ ->
+                    store.replace(
+                        id = id,
+                        revision = note.revision,
+                        fingerprint = note.fingerprint,
+                        chunks = chunks,
+                        key = { chunk ->
+                            val input = EmbeddingGemma.documentInput(prompt(chunk), title)
+                            hasher.digest(input.toByteArray(Charsets.UTF_8)).toHex()
+                        },
+                        vector = { chunk, _ ->
+                            withModel { embedder ->
                                 embedder.document(prompt(chunk), title)
-                            },
-                            checkActive = checkActive,
-                            verify = {
-                                checkActive()
-                                val latest = readNote(id, vault, rootDir)
-                                if (latest !is ReadOutcome.Loaded || latest.note.revision != note.revision) {
-                                    throw SemanticIndexIncompleteException()
-                                }
-                            },
-                        )
-                    }
+                            }
+                        },
+                        checkActive = checkActive,
+                        verify = {
+                            checkActive()
+                            val latest = readNote(id, vault, rootDir)
+                            if (latest !is ReadOutcome.Loaded || latest.note.revision != note.revision) {
+                                throw SemanticIndexIncompleteException()
+                            }
+                        },
+                    )
                 }
                 store.markSkipped(id, false)
             }
@@ -301,14 +309,14 @@ class SemanticSearchRepository(
             results
         }
 
-    private suspend fun <T> withModel(releaseWhenIdle: Boolean = false, block: suspend (EmbeddingGemma) -> T): T =
+    private suspend fun <T> withModel(releaseWhenIdle: Boolean = false, block: suspend (SemanticEmbedder) -> T): T =
         session.use(
             LocalModelSession.Model.Embedding,
             if (releaseWhenIdle) 15_000 else null,
             ::closeModel,
             waitForGeneration = !releaseWhenIdle,
         ) {
-            val active = model ?: openEmbeddingModel().also { model = it }
+            val active = model ?: embedderFactory().also { model = it }
             coroutineContext.ensureActive()
             block(active)
         }
@@ -335,9 +343,15 @@ class SemanticSearchRepository(
         }
     }
 
-    private suspend fun openEmbeddingModel(): EmbeddingGemma {
+    private suspend fun openEmbeddingModel(): SemanticEmbedder {
         val modelFile = modelFiles.open(EmbeddingModelCatalog.MODEL) ?: throw SemanticModelMissingException()
-        return EmbeddingGemma(context, modelFile)
+        return EmbeddingGemmaAdapter(EmbeddingGemma(context, modelFile))
+    }
+
+    private class EmbeddingGemmaAdapter(private val delegate: EmbeddingGemma) : SemanticEmbedder {
+        override suspend fun document(text: String, title: String): FloatArray = delegate.document(text, title)
+        override suspend fun query(text: String): FloatArray = delegate.query(text)
+        override fun close() = delegate.close()
     }
 
     private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it.toInt() and 0xff) }
