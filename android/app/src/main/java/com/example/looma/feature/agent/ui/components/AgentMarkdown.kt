@@ -5,10 +5,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import com.example.looma.core.ui.markdown.InlineMarkdownImageTransformer
 import com.example.looma.core.ui.markdown.MarkdownDensity
 import com.example.looma.core.ui.markdown.MarkdownLayoutPresets
@@ -18,6 +20,7 @@ import com.example.looma.core.ui.markdown.buildMarkdownComponents
 import com.example.looma.core.ui.markdown.markdownTheme
 import com.example.looma.core.ui.markdown.planDocumentBlocks
 import com.example.looma.core.ui.markdown.prepareMarkdown
+import com.example.looma.core.ui.markdown.rememberSafeExternalUriHandler
 import com.example.looma.core.ui.markdown.zeroMarkdownPadding
 import com.example.looma.core.ui.theme.LoomaTokens
 import com.mikepenz.markdown.compose.Markdown
@@ -58,28 +61,31 @@ internal fun AgentMarkdown(
         showImages = false,
         checkedText = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    Markdown(
-        state = ready.state,
-        imageTransformer = InlineMarkdownImageTransformer,
-        colors = theme.colors,
-        typography = theme.typography,
-        padding = zeroMarkdownPadding(),
-        extendedSpans = theme.extendedSpans,
-        components = components,
-        modifier = modifier.fillMaxWidth(),
-        success = { state, activeComponents, bodyModifier ->
-            val blocks = remember(state.node, layout) {
-                planDocumentBlocks(state.node.children, layout, showImages = false)
-            }
-            Column(modifier = bodyModifier) {
-                for (block in blocks) {
-                    RenderPlannedMarkdownBlock(
-                        planned = block,
-                        components = activeComponents,
-                        content = state.content,
-                    )
+    val uriHandler = rememberSafeExternalUriHandler()
+    CompositionLocalProvider(LocalUriHandler provides uriHandler) {
+        Markdown(
+            state = ready.state,
+            imageTransformer = InlineMarkdownImageTransformer,
+            colors = theme.colors,
+            typography = theme.typography,
+            padding = zeroMarkdownPadding(),
+            extendedSpans = theme.extendedSpans,
+            components = components,
+            modifier = modifier.fillMaxWidth(),
+            success = { state, activeComponents, bodyModifier ->
+                val blocks = remember(state.node, layout) {
+                    planDocumentBlocks(state.node.children, layout, showImages = false)
                 }
-            }
-        },
-    )
+                Column(modifier = bodyModifier) {
+                    for (block in blocks) {
+                        RenderPlannedMarkdownBlock(
+                            planned = block,
+                            components = activeComponents,
+                            content = state.content,
+                        )
+                    }
+                }
+            },
+        )
+    }
 }
