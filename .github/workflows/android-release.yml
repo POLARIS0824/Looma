@@ -68,8 +68,8 @@ jobs:
           echo "$LOOMA_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/looma-release.jks"
           echo "LOOMA_STORE_FILE=$RUNNER_TEMP/looma-release.jks" >> "$GITHUB_ENV"
 
-      - name: Run unit tests and custom checks
-        run: ./gradlew :app:testDebugUnitTest :app:verifyTypography :app:verifyFeatureBoundaries --stacktrace
+      - name: Run unit tests, lint, and custom checks
+        run: ./gradlew :app:testDebugUnitTest :app:lintDebug :app:verifyTypography :app:verifyFeatureBoundaries --stacktrace
 
       - name: Build signed release APK
         env:
