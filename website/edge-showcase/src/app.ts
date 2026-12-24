@@ -1,5 +1,13 @@
 import { $, ensureGlobalPointerListener, LifecycleRegistry } from './core/runtime';
-import { GALLERY_COPY, Lang, PAGE_META } from './data/content';
+import { Lang, PAGE_META, VIDEO_REELS } from './data/content';
+import {
+  initAgentStage,
+  initArchStage,
+  initHighlightsCarousel,
+  initLightbox,
+  initShotGroupSwitcher,
+  initSyncStage,
+} from './effects/anim-stages';
 import { initThemesAndNav, runPreloader } from './effects/chrome';
 import { initPolishDemo } from './effects/craft';
 import { initGalleryVideo } from './effects/gallery';
@@ -13,7 +21,7 @@ const STORAGE_KEY = 'looma-edge-lang';
 
 export class LoomaEdgeApp {
   private registry = new LifecycleRegistry();
-  private lang: Lang = 'en';
+  private lang: Lang = 'zh';
 
   constructor(private readonly root: HTMLElement, initialLang?: Lang) {
     ensureGlobalPointerListener();
@@ -22,12 +30,18 @@ export class LoomaEdgeApp {
 
   private detectInitialLang(): Lang {
     try {
+      const param = new URLSearchParams(window.location.search).get('lang');
+      if (param === 'en' || param === 'zh') return param;
+    } catch {
+      // Ignore invalid URL query access.
+    }
+    try {
       const saved = window.localStorage?.getItem(STORAGE_KEY);
       if (saved === 'en' || saved === 'zh') return saved;
     } catch {
       // Ignore storage access restriction.
     }
-    return 'en';
+    return 'zh';
   }
 
   getLang(): Lang {
@@ -76,7 +90,11 @@ export class LoomaEdgeApp {
   destroy(): void {
     const video = $<HTMLVideoElement>('#gVideo video', this.root);
     if (video && !video.paused) {
-      video.pause?.();
+      try {
+        video.pause?.();
+      } catch {
+        // Ignore unimplemented pause in jsdom.
+      }
     }
     this.registry.disposeAll();
     this.root.innerHTML = '';
@@ -97,23 +115,29 @@ export class LoomaEdgeApp {
     initThemesAndNav(reg);
     initReveals(reg);
 
-    // 2. Inset rounded Hero rotating headline + parallax floating cards
+    // 2. Inset rounded Hero ("Weave your thoughts.") + parallax cards
     initHeroSlides(reg);
     initHeroParallax(reg);
 
-    // 3. Edge-peeking Showcase carousel (Morph + Walkthrough Video + Screenshots)
+    // 3. Edge-peeking Showcase carousel (Arch Mind-Map, ADK Stepper, Sync Flow, Morph, Video, Shots)
     initShowcaseCarousel(this.lang, reg);
+    initArchStage(this.lang, reg);
+    initAgentStage(this.lang, reg);
+    initSyncStage(this.lang, reg);
     initPolishDemo(this.lang, reg);
-    initGalleryVideo(GALLERY_COPY.chapters, reg);
+    initGalleryVideo(VIDEO_REELS, this.lang, reg);
+    initShotGroupSwitcher(this.lang, reg);
+    initLightbox(reg);
 
-    // 4. EmbeddingGemma 2 dark 3D vector convergence & interactive probe
+    // 4. Sine-wave highlights carousel
+    initHighlightsCarousel(this.lang, reg);
+
+    // 5. Preserved EmbeddingGemma 2 dark 3D vector convergence & interactive probe
     initEmbedding(this.lang, reg);
     initGemmaProbe(this.lang, reg);
 
-    // 5. Copy Gradle command
+    // 6. Copy CI command & language switcher
     initCopyBuildCommand(this.lang, reg);
-
-    // 6. Bilingual switcher
     const langBtn = $<HTMLButtonElement>('#langToggle', this.root);
     if (langBtn) {
       reg.listen(langBtn, 'click', () => {

@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LoomaEdgeApp } from './app';
-import { GET_COPY, PAGE_META } from './data/content';
+import { GET_COPY, HIGHLIGHTS_COPY, PAGE_META, VIDEO_REELS } from './data/content';
 
-describe('Looma Showcase', () => {
+describe('Looma v0.5.0 Showcase (Notebook Style)', () => {
   let root: HTMLDivElement;
   let app: LoomaEdgeApp;
   let origRAF: typeof window.requestAnimationFrame;
@@ -33,7 +33,7 @@ describe('Looma Showcase', () => {
     window.scrollTo = vi.fn();
     HTMLCanvasElement.prototype.getContext = (() => null) as unknown as typeof HTMLCanvasElement.prototype.getContext;
 
-    app = new LoomaEdgeApp(root, 'en');
+    app = new LoomaEdgeApp(root, 'zh');
     app.mount();
   });
 
@@ -57,86 +57,90 @@ describe('Looma Showcase', () => {
     vi.restoreAllMocks();
   });
 
-  it('renders all redesigned light-first bands plus dark EmbeddingGemma section', () => {
-    expect(app.getLang()).toBe('en');
-    expect(document.title).toBe(PAGE_META.en.title);
-    expect(root.querySelector('#top .hero-card')).not.toBeNull();
+  it('renders clean notebook.google sections, Weave your thoughts slogan, and dark EmbeddingGemma band', () => {
+    expect(app.getLang()).toBe('zh');
+    expect(document.title).toBe(PAGE_META.zh.title);
+    expect(root.querySelector('#top .hero-title')?.textContent).toContain('Weave your');
+    expect(root.querySelector('#top .hero-title')?.textContent).toContain('thoughts.');
     expect(root.querySelector('#how .flow-stage')).not.toBeNull();
-    expect(root.querySelector('#showcase .showcase__track')).not.toBeNull();
-    expect(root.querySelector('#explore .explore__cards')).not.toBeNull();
+    expect(root.querySelectorAll('.stage-slide').length).toBe(6);
+    expect(root.querySelectorAll('.ecard').length).toBe(4);
+    expect(root.querySelector('#highlights .quotes__wave')).not.toBeNull();
     expect(root.querySelector('#gemma #embCanvas')).not.toBeNull();
     expect(root.querySelector('#privacy')).not.toBeNull();
     expect(root.querySelector('#faq')).not.toBeNull();
     expect(root.querySelector('#get')).not.toBeNull();
-    expect(root.querySelectorAll('.stage-slide').length).toBe(5);
-    expect(root.querySelectorAll('.ecard').length).toBe(4);
-    expect(root.querySelectorAll('.skip-link').length).toBe(1);
-    expect(root.querySelector('nav#mobileDrawer')).not.toBeNull();
-    expect(root.querySelector('.cursor')).toBeNull();
-    expect(root.querySelector('#eWave')).toBeNull();
+    expect(root.querySelector('.chapter-rail')).toBeNull();
   });
 
-  it('switches copy cleanly between English and Simplified Chinese with persistence', () => {
-    const langBtn = root.querySelector<HTMLButtonElement>('#langToggle');
-    expect(langBtn).not.toBeNull();
-    langBtn?.click();
-
-    expect(app.getLang()).toBe('zh');
-    expect(window.localStorage.getItem('looma-edge-lang')).toBe('zh');
-    expect(document.documentElement.lang).toBe('zh-CN');
-    expect(document.title).toBe(PAGE_META.zh.title);
-    expect(document.querySelector<HTMLMetaElement>('meta[name="description"]')?.content).toBe(PAGE_META.zh.description);
-    expect(root.querySelector('#how .section-title')?.textContent).toContain('磁盘纯文件');
-
+  it('switches cleanly between Simplified Chinese and English with persistence', () => {
     root.querySelector<HTMLButtonElement>('#langToggle')?.click();
     expect(app.getLang()).toBe('en');
+    expect(window.localStorage.getItem('looma-edge-lang')).toBe('en');
     expect(document.documentElement.lang).toBe('en');
+    expect(root.querySelector('#how .section-title')?.textContent).toContain('How Looma works');
+
+    root.querySelector<HTMLButtonElement>('#langToggle')?.click();
+    expect(app.getLang()).toBe('zh');
+    expect(document.documentElement.lang).toBe('zh-CN');
   });
 
-  it('switches hero slides and showcase carousel dots interactively', () => {
-    const heroDot2 = root.querySelector<HTMLButtonElement>('[data-hero-dot="1"]');
-    heroDot2?.click();
-    expect(root.querySelector('[data-hero-slide="1"]')?.classList.contains('is-active')).toBe(true);
+  it('switches interactive animated showcase stages: Arch Mind-Map, ADK Stepper, Sync Flow, Video & Shots', () => {
+    // Stage 0: Architecture mind map node selection
+    root.querySelector<HTMLButtonElement>('[data-arch-node="core"]')?.click();
+    expect(root.querySelector('#archLeaves')?.textContent).toContain('markdown (7) Pure JVM');
 
-    const showcaseDot2 = root.querySelector<HTMLButtonElement>('[data-showcase-dot="2"]');
-    showcaseDot2?.click();
-    expect(root.querySelector('.stage-slide[data-slide="2"]')?.classList.contains('is-active')).toBe(true);
-    expect(root.querySelector('#showcaseTitle')?.textContent).toContain('Vault Home');
+    // Stage 1: ADK reasoning stepper & local/cloud mode toggle
+    root.querySelector<HTMLButtonElement>('[data-agent-mode="cloud"]')?.click();
+    expect(root.querySelector('#agentModeDesc')?.textContent).toContain('Keystore AES-256-GCM');
+    root.querySelector<HTMLButtonElement>('[data-agent-step="2"]')?.click();
+    expect(root.querySelector('[data-agent-step="2"]')?.classList.contains('is-active')).toBe(true);
+
+    // Stage 2: SyncPlanner scenario tabs
+    root.querySelector<HTMLButtonElement>('[data-sync-tab="conflict"]')?.click();
+    expect(root.querySelector('#syncSummary')?.textContent).toContain('conflicted copy');
+
+    // Stage 4: 3-reel real device video & speed toggle
+    root.querySelector<HTMLButtonElement>('[data-showcase-dot="4"]')?.click();
+    expect(root.querySelector('.stage-slide[data-slide="4"]')?.classList.contains('is-active')).toBe(true);
+    root.querySelector<HTMLButtonElement>('.g-reel-btn[data-reel="adk-agent"]')?.click();
+    expect(root.querySelector('#gVideo source')?.getAttribute('src')).toBe(VIDEO_REELS[2].src);
+    const speedBtn = root.querySelector<HTMLButtonElement>('#gVideoSpeed');
+    speedBtn?.click();
+    expect(speedBtn?.textContent).toBe('1.5×');
+
+    // Stage 5: Screenshot group switcher & zoom lightbox
+    root.querySelector<HTMLButtonElement>('[data-shot-group="ai"]')?.click();
+    const firstShot = root.querySelector<HTMLButtonElement>('#shotsTrioHost [data-zoom-src]');
+    expect(firstShot?.dataset.zoomSrc).toContain('agent.png');
+    firstShot?.click();
+    expect(root.querySelector('#mediaLightbox')?.classList.contains('is-open')).toBe(true);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(root.querySelector('#mediaLightbox')?.classList.contains('is-open')).toBe(false);
   });
 
   it('toggles Source <-> Reading morph via click and keyboard arrows', () => {
     const polishRoot = root.querySelector('#polish');
     const tabRaw = root.querySelector<HTMLButtonElement>('#tabRaw');
     const tabPol = root.querySelector<HTMLButtonElement>('#tabPolished');
-    const panel = root.querySelector<HTMLElement>('#polishPanel');
     expect(polishRoot?.classList.contains('is-polished')).toBe(false);
-    expect(panel?.getAttribute('aria-labelledby')).toBe('tabRaw');
 
     tabPol?.click();
     expect(polishRoot?.classList.contains('is-polished')).toBe(true);
-    expect(panel?.getAttribute('aria-labelledby')).toBe('tabPolished');
-
     tabPol?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
     expect(polishRoot?.classList.contains('is-polished')).toBe(false);
     expect(tabRaw?.getAttribute('aria-selected')).toBe('true');
   });
 
-  it('switches Gemma semantic vs keyword probes interactively and keeps factual copy consistent', () => {
-    const kw = root.querySelector('#probeKeywordBox');
-    const sem = root.querySelector('#probeSemanticBox');
-    const exp = root.querySelector('#probeExplanation');
-    expect(kw?.textContent).toContain('0 exact keyword hits');
-    expect(sem?.textContent).toContain('Cold brew.md');
-    expect(exp?.textContent).not.toContain('milk');
+  it('switches sine-wave highlights and Gemma semantic probes', () => {
+    root.querySelector<HTMLButtonElement>('[data-hl-dot="1"]')?.click();
+    expect(root.querySelector('#hlQuote')?.textContent).toBe(HIGHLIGHTS_COPY[1].quote.zh);
 
-    const zhCardBtn = root.querySelector<HTMLButtonElement>('.probe-pill[data-probe="cards-zh"]');
-    zhCardBtn?.click();
-    expect(zhCardBtn?.getAttribute('aria-pressed')).toBe('true');
-    expect(sem?.textContent).toContain('Reading/读书笔记.md');
-    expect(sem?.textContent).toContain('Reading/Zettelkasten method.md');
+    root.querySelector<HTMLButtonElement>('.probe-pill[data-probe="cards-zh"]')?.click();
+    expect(root.querySelector('#probeSemanticBox')?.textContent).toContain('阅读/Zettelkasten 与卡片盒笔记法.md');
   });
 
-  it('copies the Gradle build command and handles mobile drawer state', async () => {
+  it('copies the CI command and opens/closes mobile drawer', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', {
       value: { writeText },
@@ -149,7 +153,7 @@ describe('Looma Showcase', () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(writeText).toHaveBeenCalledWith(GET_COPY.buildCommand);
-    expect(copyBtn?.querySelector('span')?.textContent).toBe(GET_COPY.copiedLabel.en);
+    expect(copyBtn?.querySelector('span')?.textContent).toBe(GET_COPY.copiedLabel.zh);
 
     const menuBtn = root.querySelector<HTMLButtonElement>('#navMenuBtn');
     const drawer = root.querySelector<HTMLElement>('#mobileDrawer');

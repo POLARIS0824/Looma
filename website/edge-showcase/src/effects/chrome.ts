@@ -38,7 +38,7 @@ export function runPreloader(reg: LifecycleRegistry): void {
   }
 
   const start = performance.now();
-  const minDur = 950;
+  const minDur = 420;
   let ready = false;
   let shown = 0;
   let lastNow = start;
@@ -53,7 +53,7 @@ export function runPreloader(reg: LifecycleRegistry): void {
 
   timerId = window.setTimeout(() => {
     ready = true;
-  }, 1800);
+  }, 1200);
 
   const step = (now: number) => {
     if (cancelled || typeof requestAnimationFrame === 'undefined') return;
@@ -100,33 +100,42 @@ export function initThemesAndNav(reg: LifecycleRegistry): void {
   };
 
   let cur: HTMLElement | null = null;
+  let curNavTheme = '';
   let scrollRafId = 0;
   let prevY = Math.max(0, window.scrollY);
   let anchorY = prevY;
   let scrollDir: 1 | -1 | 0 = 0;
 
-  const updateTheme = () => {
-    const probeY = Math.min(window.innerHeight * 0.22, 160);
-    let found: HTMLElement | undefined;
+  const sectionAtY = (yPos: number): HTMLElement | undefined => {
     for (const s of secs) {
       const r = s.getBoundingClientRect();
-      if (r.top <= probeY && r.bottom > probeY) {
-        found = s;
-        break;
-      }
+      if (r.top <= yPos && r.bottom > yPos) return s;
     }
-    if (!found && secs.length) {
-      found = secs[0].getBoundingClientRect().top > probeY ? secs[0] : secs[secs.length - 1];
-    }
+    if (!secs.length) return undefined;
+    return secs[0].getBoundingClientRect().top > yPos ? secs[0] : secs[secs.length - 1];
+  };
+
+  const updateTheme = () => {
+    const probeY = Math.min(window.innerHeight * 0.34, 280);
+    const found = sectionAtY(probeY);
 
     if (found && found !== cur) {
       cur = found;
-      const bg = found.dataset.bg ?? '#0a0b0d';
-      const theme = found.dataset.theme ?? 'dark';
+      const bg = found.dataset.bg ?? '#ffffff';
+      const theme = found.dataset.theme ?? 'light';
       document.body.style.backgroundColor = bg;
       document.body.dataset.theme = theme;
       if (metaTheme) metaTheme.content = bg;
       links.forEach((a) => a.classList.toggle('is-active', a.dataset.nav === found.id));
+    }
+
+    if (nav) {
+      const navSec = sectionAtY(36);
+      const navTheme = navSec?.dataset.theme ?? 'light';
+      if (navTheme !== curNavTheme) {
+        curNavTheme = navTheme;
+        nav.dataset.theme = navTheme;
+      }
     }
 
     if (nav) {

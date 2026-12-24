@@ -125,18 +125,23 @@ export function initPolishDemo(lang: Lang, reg: LifecycleRegistry): void {
       if (isWeighted) s.style.fontWeight = '600';
 
       s.classList.remove('is-swapped');
-      let w = s.getBoundingClientRect().width;
+      const origEl = s.querySelector<HTMLElement>('.orig');
+      const altEl = s.querySelector<HTMLElement>('.alt');
+      const origW = origEl ? origEl.getBoundingClientRect().width : s.getBoundingClientRect().width;
+      let altW = origW;
       if (s.classList.contains('swap')) {
         s.classList.add('is-swapped');
-        w = Math.max(w, s.getBoundingClientRect().width);
+        altW = altEl ? altEl.getBoundingClientRect().width : s.getBoundingClientRect().width;
       }
 
       s.classList.toggle('is-swapped', swapped);
       s.style.fontWeight = prevWeight;
-      const padded = `${Math.ceil(w + (s.classList.contains('vocab') ? 16 : 4))}px`;
-      s.style.setProperty('--w', padded);
+      const padExtra = s.classList.contains('vocab') ? 16 : 4;
+      s.style.setProperty('--w-orig', `${Math.ceil(origW + 4)}px`);
+      s.style.setProperty('--w-alt', `${Math.ceil(altW + padExtra)}px`);
+      s.style.setProperty('--w', `${Math.ceil(Math.max(origW, altW) + padExtra)}px`);
       if (s.classList.contains('add')) {
-        s.style.setProperty('--w2', padded);
+        s.style.setProperty('--w2', `${Math.ceil(origW + padExtra)}px`);
       }
     });
     void text.offsetWidth;
@@ -288,15 +293,15 @@ export function initPolishDemo(lang: Lang, reg: LifecycleRegistry): void {
           if (entry?.isIntersecting) {
             io.disconnect();
             if (!userInteracted && !disposed) {
-              timer = window.setTimeout(loop, 1000);
+              timer = window.setTimeout(loop, 450);
             }
           }
         },
-        { threshold: 0.4 },
+        { threshold: 0.15 },
       );
       reg.observe(io, root);
     } else {
-      timer = window.setTimeout(loop, 1000);
+      timer = window.setTimeout(loop, 450);
     }
   };
 

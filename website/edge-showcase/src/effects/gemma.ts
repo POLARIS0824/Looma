@@ -103,8 +103,10 @@ export function initEmbedding(lang: Lang, reg: LifecycleRegistry): void {
   const computeTargetMix = () => {
     const r = pin.getBoundingClientRect();
     const stickyH = stickyEl?.clientHeight || window.innerHeight || 1;
-    const p = clamp(-r.top / Math.max(pin.offsetHeight - stickyH, 1), 0, 1);
-    return smooth(0.16, 0.6, p);
+    const range = Math.max(pin.offsetHeight - stickyH, 1);
+    if (r.top <= -range) return 1;
+    const p = clamp(-r.top / range, 0, 1);
+    return smooth(0.16, 0.56, p);
   };
 
   const drawFrame = (t: number, dt: number) => {
@@ -113,7 +115,14 @@ export function initEmbedding(lang: Lang, reg: LifecycleRegistry): void {
       mix = 1;
       sec.classList.add('is-merged');
     } else {
-      mix = lerpRate(mix, computeTargetMix(), 5.0, dt);
+      const target = computeTargetMix();
+      const pinRect = pin.getBoundingClientRect();
+      const stickyH = stickyEl?.clientHeight || window.innerHeight || 1;
+      if (pinRect.bottom <= stickyH + 24 && target >= 0.99) {
+        mix = 1;
+      } else {
+        mix = lerpRate(mix, target, 10.0, dt);
+      }
       sec.classList.toggle('is-merged', mix > 0.5);
     }
 
@@ -241,7 +250,7 @@ export function initEmbedding(lang: Lang, reg: LifecycleRegistry): void {
         const w = ctx.measureText(name).width + 18;
         const halfW = w / 2;
         const x = clamp(c[0], minX + halfW, Math.max(minX + halfW, maxX - halfW));
-        const y = clamp(c[1] - 30 * c[3], minY + pillH / 2, maxY - pillH / 2);
+        const y = clamp(c[1] - 42 * c[3], minY + pillH / 2, maxY - pillH / 2);
         return { name, x, y, w, z: c[2] };
       });
 
@@ -353,7 +362,7 @@ export function initGemmaProbe(lang: Lang, reg?: LifecycleRegistry): void {
     if (probe.keywordHits === 0) {
       kwBox.innerHTML = `<div class="probe-empty">${escapeHtml(GEMMA_COPY.emptyKeyword[lang])}</div>`;
     } else {
-      const first = probe.semanticHits[0];
+      const first = probe.keywordSample ?? probe.semanticHits[0];
       kwBox.innerHTML = `
         <div class="probe-hit">
           <div>
