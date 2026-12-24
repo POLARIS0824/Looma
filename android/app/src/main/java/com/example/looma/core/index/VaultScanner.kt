@@ -12,7 +12,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 internal data class IndexScan(
-    val notes: List<IndexedNote>,
+    val notes: List<NoteEntry>,
     val folders: List<VaultFolder>,
     val unreadableCount: Int,
     val complete: Boolean,
@@ -30,14 +30,14 @@ internal class VaultScanner(
     private suspend fun scanAttempt(vault: Vault, retryOnConflict: Boolean, force: Boolean): IndexScan {
         val version = store.version(vault.id)
         val tree = files.scan(vault)
-        val indexed = store.load(vault.id)
+        val indexed = store.loadListing(vault.id)
         val reindex = if (force) tree.notes.keys else emptySet()
         val plan = planScan(indexed, tree.notes, reindex)
             .let { if (tree.complete) it else it.copy(removed = emptyList()) }
-        val indexedByPath = indexed.associateBy { it.id.path }
+        val indexedByPath = indexed.associateBy { it.entry.id.path }
 
         val fresh = mutableListOf<IndexedNote>()
-        val retained = mutableListOf<IndexedNote>()
+        val retained = mutableListOf<NoteEntry>()
         var unreadable = 0
         var sawConcurrentChange = false
 
@@ -47,16 +47,16 @@ internal class VaultScanner(
                 is StableRead.Read -> fresh += buildIndexedNote(vault, path, read.text, read.fingerprint)
                 StableRead.Missing -> {
                     sawConcurrentChange = true
-                    indexedByPath[path]?.let(retained::add)
+                    indexedByPath[path]?.entry?.let(retained::add)
                 }
                 StableRead.Changed -> {
                     sawConcurrentChange = true
                     if (!retryOnConflict) unreadable++
-                    indexedByPath[path]?.let(retained::add)
+                    indexedByPath[path]?.entry?.let(retained::add)
                 }
                 StableRead.Unreadable -> {
                     unreadable++
-                    indexedByPath[path]?.let(retained::add)
+                    indexedByPath[path]?.entry?.let(retained::add)
                 }
             }
         }
@@ -71,7 +71,11 @@ internal class VaultScanner(
             return scanAttempt(vault, retryOnConflict = false, force = force)
         }
 
-        val notes = if (applied) plan.kept + fresh + retained else store.load(vault.id)
+        val notes = if (applied) {
+            plan.kept.map { it.entry } + fresh.map { it.toEntry() } + retained
+        } else {
+            store.loadListing(vault.id).map { it.entry }
+        }
         val nextVersion = if (applied) version + (if (fresh.isEmpty() && plan.removed.isEmpty()) 0 else 1) else null
         return IndexScan(
             notes = notes,
@@ -85,21 +89,21 @@ internal class VaultScanner(
 
 private data class ScanPlan(
     val toRead: List<NotePath>,
-    val kept: List<IndexedNote>,
+    val kept: List<IndexedListingNote>,
     val removed: List<NotePath>,
 )
 
 private fun planScan(
-    indexed: List<IndexedNote>,
+    indexed: List<IndexedListingNote>,
     onDisk: Map<NotePath, FileFingerprint>,
     reindex: Set<NotePath>,
 ): ScanPlan {
-    val indexedByPath = indexed.associateBy { it.id.path }
+    val indexedByPath = indexed.associateBy { it.entry.id.path }
     return ScanPlan(
         toRead = onDisk.entries
             .filter { (path, fp) -> path in reindex || indexedByPath[path]?.fingerprint != fp }
             .map { it.key },
-        kept = indexed.filter { it.id.path !in reindex && onDisk[it.id.path] == it.fingerprint },
-        removed = indexed.filter { it.id.path !in onDisk }.map { it.id.path },
+        kept = indexed.filter { it.entry.id.path !in reindex && onDisk[it.entry.id.path] == it.fingerprint },
+        removed = indexed.filter { it.entry.id.path !in onDisk }.map { it.entry.id.path },
     )
 }

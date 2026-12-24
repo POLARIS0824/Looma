@@ -32,6 +32,11 @@ internal data class IndexDelta(
     val removed: List<NotePath> = emptyList(),
 )
 
+internal data class IndexedListingNote(
+    val entry: NoteEntry,
+    val fingerprint: FileFingerprint,
+)
+
 internal class IndexStore(
     private val database: IndexDatabase,
     private val files: NoteFiles,
@@ -81,22 +86,61 @@ internal class IndexStore(
         )
     }
 
-    override suspend fun linkHints(vaultId: VaultId): Map<NotePath, LinkHint> =
-        load(vaultId).associate { note ->
-            note.id.path to LinkHint(
-                fingerprint = note.fingerprint,
-                links = note.links,
-                hasCover = note.coverPath != null,
-            )
+    override suspend fun linkHints(vaultId: VaultId): Map<NotePath, LinkHint> {
+        val key = vaultId.value
+        return database.withTransaction {
+            val linksByPath = dao.linkTargets(key).groupBy({ it.notePath }, { it.target })
+            dao.linkHintNotes(key).associate { note ->
+                NotePath(note.path) to LinkHint(
+                    fingerprint = FileFingerprint(note.sizeBytes, note.modifiedAt),
+                    links = linksByPath[note.path].orEmpty(),
+                    hasCover = note.coverPath != null,
+                )
+            }
         }
+    }
 
     suspend fun wikiContext(id: NoteId): WikiContext {
         val snapshot = writeMutex.withLock {
             val cached = wikiSnapshot
             if (cached?.vaultId == id.vaultId) return@withLock cached
-            WikiSnapshot(id.vaultId, load(id.vaultId)).also { wikiSnapshot = it }
+            loadWikiSnapshot(id.vaultId).also { wikiSnapshot = it }
         }
         return snapshot.context(id)
+    }
+
+    suspend fun loadListing(vaultId: VaultId): List<IndexedListingNote> {
+        val key = vaultId.value
+        return database.withTransaction {
+            val tagsByPath = dao.tags(key).groupBy({ it.notePath }, { it.tag })
+            dao.notes(key).map { note ->
+                IndexedListingNote(
+                    entry = NoteEntry(
+                        id = NoteId(vaultId, NotePath(note.path)),
+                        title = note.title,
+                        modifiedAt = Instant.ofEpochMilli(note.modifiedAt),
+                        tags = tagsByPath[note.path]?.toSet().orEmpty(),
+                        coverPath = note.coverPath,
+                        markdownSnippet = note.snippet,
+                    ),
+                    fingerprint = FileFingerprint(note.sizeBytes, note.modifiedAt),
+                )
+            }
+        }
+    }
+
+    private suspend fun loadWikiSnapshot(vaultId: VaultId): WikiSnapshot {
+        val key = vaultId.value
+        val entries = database.withTransaction {
+            val linksByPath = dao.linkTargets(key).groupBy({ it.notePath }, { it.target })
+            dao.wikiNotes(key).associate { note ->
+                NoteId(vaultId, NotePath(note.path)) to WikiSnapshot.Entry(
+                    title = note.title,
+                    targets = linksByPath[note.path].orEmpty(),
+                )
+            }
+        }
+        return WikiSnapshot.fromProjection(vaultId, entries)
     }
 
     suspend fun load(vaultId: VaultId): List<IndexedNote> {
@@ -146,7 +190,7 @@ internal class IndexStore(
                 versions[delta.vaultId] = next
                 val wiki = wikiSnapshot
                 if (wiki?.vaultId == delta.vaultId && wiki.changesWith(delta)) {
-                    wikiSnapshot = null
+                    wikiSnapshot = wiki.apply(delta)
                 }
                 return@withLock next
             }
