@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 1,
-    "identityHash": "79f0622228115b500007dd7947fda4ac",
+    "identityHash": "55cd62ae75f0a9fb3d27fb5f19916711",
     "entities": [
       {
         "tableName": "indexed_note",
@@ -97,14 +97,15 @@
         },
         "indices": [
           {
-            "name": "index_note_tag_vaultId_notePath",
+            "name": "index_note_tag_vaultId_notePath_ordinal",
             "unique": false,
             "columnNames": [
               "vaultId",
-              "notePath"
+              "notePath",
+              "ordinal"
             ],
             "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_note_tag_vaultId_notePath` ON `${TABLE_NAME}` (`vaultId`, `notePath`)"
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_note_tag_vaultId_notePath_ordinal` ON `${TABLE_NAME}` (`vaultId`, `notePath`, `ordinal`)"
           }
         ],
         "foreignKeys": [
@@ -191,7 +192,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '79f0622228115b500007dd7947fda4ac')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '55cd62ae75f0a9fb3d27fb5f19916711')"
     ]
   }
 }
