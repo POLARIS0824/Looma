@@ -8,6 +8,8 @@ import com.example.looma.core.model.NoteRevision
 import com.example.looma.core.model.Vault
 import com.example.looma.core.model.VaultId
 import java.io.File
+import java.nio.file.Files
+import java.time.Instant
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -193,6 +195,103 @@ class NoteFileStoreAndRulesTest {
         assertEquals(ExternalTrashResult.Skipped, store.trashIf(n3.id.path) { false })
         assertEquals(ExternalTrashResult.Trashed, store.trashIf(n3.id.path) { true })
         assertFalse(File(root, n3.id.path.relativePath).exists())
+    }
+
+    @Test
+    fun trashListingAndRestoreRejectInvalidPathsAndSymlinks() {
+        val (root, _) = newVault()
+        val rules = VaultPathRules(root)
+        val trashDir = File(root, ".looma/trash").apply { mkdirs() }
+
+        fun seedTrash(trashId: String, originalPath: String, deletedAt: Long): Pair<File, File> {
+            val mdFile = File(trashDir, "$trashId.md").apply { writeText("payload") }
+            val metaFile = File(trashDir, "$trashId.properties").apply {
+                writeText("originalPath=${originalPath.replace("\\", "\\\\")}\ndeletedAt=$deletedAt\n")
+            }
+            return mdFile to metaFile
+        }
+
+        fun expectInvalidPath(block: () -> Unit) {
+            try {
+                block()
+                fail("Expected VaultFileFailure.INVALID_PATH")
+            } catch (e: VaultFileException) {
+                assertEquals(VaultFileFailure.INVALID_PATH, e.failure)
+            }
+        }
+
+        val invalidTargets = listOf(
+            "00000000-0000-0000-0000-000000000001" to ".looma/skills/test-marker/SKILL.md",
+            "00000000-0000-0000-0000-000000000002" to ".obsidian/test-marker.json",
+            "00000000-0000-0000-0000-000000000003" to "../escape.md",
+            "00000000-0000-0000-0000-000000000004" to "nested\\backslash.md",
+            "00000000-0000-0000-0000-000000000005" to "visible/note.txt",
+        )
+
+        val seededRecords = invalidTargets.mapIndexed { index, (id, target) ->
+            val deletedAt = 1700000000000L + index
+            val (mdFile, metaFile) = seedTrash(id, target, deletedAt)
+            TrashRecord(id, NotePath(target), Instant.ofEpochMilli(deletedAt), mdFile, metaFile)
+        }
+
+        val realTarget = File(root, "real-source.md").apply { writeText("linked") }
+        val symlinkMdId = "00000000-0000-0000-0000-000000000006"
+        val symlinkMdFile = File(trashDir, "$symlinkMdId.md")
+        Files.createSymbolicLink(symlinkMdFile.toPath(), realTarget.toPath())
+        val symlinkMdMeta = File(trashDir, "$symlinkMdId.properties").apply {
+            writeText("originalPath=restored-from-symlink.md\ndeletedAt=1700000000006\n")
+        }
+
+        val realMeta = File(root, "real-meta.properties").apply {
+            writeText("originalPath=restored-from-meta-symlink.md\ndeletedAt=1700000000007\n")
+        }
+        val symlinkMetaId = "00000000-0000-0000-0000-000000000007"
+        val symlinkMetaMd = File(trashDir, "$symlinkMetaId.md").apply { writeText("payload") }
+        val symlinkMetaFile = File(trashDir, "$symlinkMetaId.properties")
+        Files.createSymbolicLink(symlinkMetaFile.toPath(), realMeta.toPath())
+
+        val validId = "00000000-0000-0000-0000-000000000008"
+        seedTrash(validId, "deleted-folder/valid.md", 1700000000008L)
+
+        val listed = rules.trashed()
+        assertEquals(listOf(validId), listed.map { it.trashId })
+
+        for (record in listed) {
+            rules.restore(record)
+        }
+
+        assertFalse(File(root, ".looma/skills/test-marker/SKILL.md").exists())
+        assertFalse(File(root, ".obsidian/test-marker.json").exists())
+        assertFalse(File(root, "restored-from-symlink.md").exists())
+        assertFalse(File(root, "restored-from-meta-symlink.md").exists())
+        assertTrue(File(root, "deleted-folder/valid.md").isFile)
+        assertEquals("payload", File(root, "deleted-folder/valid.md").readText())
+
+        for (record in seededRecords) {
+            expectInvalidPath { rules.restore(record) }
+        }
+        expectInvalidPath {
+            rules.restore(
+                TrashRecord(
+                    symlinkMdId,
+                    NotePath("restored-from-symlink.md"),
+                    Instant.ofEpochMilli(1700000000006L),
+                    symlinkMdFile,
+                    symlinkMdMeta,
+                ),
+            )
+        }
+        expectInvalidPath {
+            rules.restore(
+                TrashRecord(
+                    symlinkMetaId,
+                    NotePath("restored-from-meta-symlink.md"),
+                    Instant.ofEpochMilli(1700000000007L),
+                    symlinkMetaMd,
+                    symlinkMetaFile,
+                ),
+            )
+        }
     }
 
     @Test
