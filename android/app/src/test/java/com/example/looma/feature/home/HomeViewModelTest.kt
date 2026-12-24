@@ -101,6 +101,23 @@ class HomeViewModelTest {
         }
     }
 
+    private suspend fun selectNote(vm: HomeViewModel, id: NoteId) {
+        vm.onNoteLongClick(id)
+        withTimeout(5_000) {
+            vm.uiState.first {
+                val selection = it.selection
+                selection is HomeSelection.Notes && id in selection.ids
+            }
+        }
+    }
+
+    private suspend fun selectFolder(vm: HomeViewModel, folder: VaultFolder) {
+        vm.onFolderLongClick(folder)
+        withTimeout(5_000) {
+            vm.uiState.first { it.selection == HomeSelection.Folder(folder) }
+        }
+    }
+
     @Test
     fun refreshLoadsNotesBecomesReadyAndSupportsFolderNavigationAndSort() = runBlocking {
         File(vaultDir, "b.md").writeText("# Beta")
@@ -183,7 +200,7 @@ class HomeViewModelTest {
             vm.refresh()
             withTimeout(5_000) { vm.uiState.first { it.files.notes.any { n -> n.id == created.id } } }
 
-            vm.onNoteLongClick(created.id)
+            selectNote(vm, created.id)
             vm.startRename()
             val dialog = withTimeout(5_000) { vm.uiState.first { it.dialog is HomeFileDialog.Rename }.dialog as HomeFileDialog.Rename }
 
@@ -222,7 +239,7 @@ class HomeViewModelTest {
             vm.refresh()
             withTimeout(5_000) { vm.uiState.first { it.files.notes.any { n -> n.id == created.id } } }
 
-            vm.onNoteLongClick(created.id)
+            selectNote(vm, created.id)
             vm.startProperties()
             val loaded = withTimeout(5_000) {
                 vm.uiState.first { it.dialog is HomeFileDialog.Properties }.dialog as HomeFileDialog.Properties
@@ -254,7 +271,7 @@ class HomeViewModelTest {
             val deleteUndo = createdState.message!!.undo as HomeUndo.DeleteFolder
 
             val projectsFolder = createdState.files.folders.single { it.path == FolderPath("Projects") }
-            vm.onFolderLongClick(projectsFolder)
+            selectFolder(vm, projectsFolder)
             vm.startFolderRename()
             withTimeout(5_000) { vm.uiState.first { it.dialog is HomeFileDialog.RenameFolder } }
             vm.confirmRenameFolder("Work")
@@ -297,7 +314,7 @@ class HomeViewModelTest {
                 }
             }
 
-            vm.onNoteLongClick(note.id)
+            selectNote(vm, note.id)
             vm.moveSelectionTo(null)
             withTimeout(5_000) { vm.uiState.first { it.message?.notice == HomeNotice.InvalidMoveTarget } }
             vm.onMessageShown()
@@ -317,7 +334,7 @@ class HomeViewModelTest {
                 }
             }
 
-            vm.onNoteLongClick(note.id)
+            selectNote(vm, note.id)
             vm.deleteSelected()
             val deletedState = withTimeout(5_000) {
                 vm.uiState.first {
@@ -344,7 +361,7 @@ class HomeViewModelTest {
             vm.refresh()
             withTimeout(5_000) { vm.uiState.first { it.files.folders.any { f -> f.path == folder.path } } }
 
-            vm.onFolderLongClick(VaultFolder(folder.vaultId, folder.path))
+            selectFolder(vm, VaultFolder(folder.vaultId, folder.path))
             vm.startFolderDelete()
             val confirm = withTimeout(5_000) {
                 vm.uiState.first { it.dialog is HomeFileDialog.DeleteFolder }.dialog as HomeFileDialog.DeleteFolder
@@ -383,7 +400,7 @@ class HomeViewModelTest {
                 }
             }
 
-            vm.onFolderLongClick(source)
+            selectFolder(vm, source)
             vm.moveSelectionTo(dest.path)
             val moved = withTimeout(5_000) {
                 vm.uiState.first {
@@ -421,7 +438,7 @@ class HomeViewModelTest {
             vm.refresh()
             withTimeout(5_000) { vm.uiState.first { it.files.folders.any { f -> f.path == parent.path } } }
 
-            vm.onFolderLongClick(parent)
+            selectFolder(vm, parent)
             vm.moveSelectionTo(parent.path)
             withTimeout(5_000) { vm.uiState.first { it.message?.notice == HomeNotice.InvalidMoveTarget } }
             vm.onMessageShown()
@@ -466,7 +483,7 @@ class HomeViewModelTest {
             vm.refresh()
             withTimeout(5_000) { vm.uiState.first { it.files.folders.any { f -> f.path == folder.path } } }
 
-            vm.onFolderLongClick(folder)
+            selectFolder(vm, folder)
             vm.startFolderDelete()
             val confirm = withTimeout(5_000) {
                 vm.uiState.first { it.dialog is HomeFileDialog.DeleteFolder }.dialog as HomeFileDialog.DeleteFolder
@@ -502,7 +519,7 @@ class HomeViewModelTest {
                 }
             }
 
-            vm.onNoteLongClick(first.id)
+            selectNote(vm, first.id)
             assertNull(vm.onNoteClick(second.id))
             val selecting = withTimeout(5_000) {
                 vm.uiState.first {
@@ -519,8 +536,13 @@ class HomeViewModelTest {
                 }
             }
 
-            vm.onNoteLongClick(first.id)
+            selectNote(vm, first.id)
             assertNull(vm.onNoteClick(second.id))
+            withTimeout(5_000) {
+                vm.uiState.first {
+                    it.selectedNotes.map { n -> n.id }.toSet() == setOf(first.id, second.id)
+                }
+            }
             vm.moveSelectionTo(dest.path)
             val moved = withTimeout(5_000) {
                 vm.uiState.first {
@@ -536,8 +558,13 @@ class HomeViewModelTest {
                 }
             }
 
-            vm.onNoteLongClick(first.id)
+            selectNote(vm, first.id)
             assertNull(vm.onNoteClick(second.id))
+            withTimeout(5_000) {
+                vm.uiState.first {
+                    it.selectedNotes.map { n -> n.id }.toSet() == setOf(first.id, second.id)
+                }
+            }
             vm.deleteSelected()
             val deleted = withTimeout(5_000) {
                 vm.uiState.first {
@@ -571,7 +598,7 @@ class HomeViewModelTest {
                 }
             }
 
-            vm.onNoteLongClick(alpha.id)
+            selectNote(vm, alpha.id)
             vm.startRename()
             val renameDialog = withTimeout(5_000) {
                 vm.uiState.first { it.dialog is HomeFileDialog.Rename }.dialog as HomeFileDialog.Rename
@@ -600,7 +627,7 @@ class HomeViewModelTest {
             vm.dismissDialog()
             withTimeout(5_000) { vm.uiState.first { it.dialog == null } }
 
-            vm.onFolderLongClick(target)
+            selectFolder(vm, target)
             vm.startFolderRename()
             withTimeout(5_000) { vm.uiState.first { it.dialog is HomeFileDialog.RenameFolder } }
             vm.confirmRenameFolder("bad/name")
@@ -705,7 +732,7 @@ class HomeViewModelTest {
                 }
             }
 
-            vm.onNoteLongClick(keep.id)
+            selectNote(vm, keep.id)
             assertNull(vm.onNoteClick(drop.id))
             withTimeout(5_000) {
                 vm.uiState.first {
