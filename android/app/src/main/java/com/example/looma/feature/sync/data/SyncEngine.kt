@@ -32,11 +32,18 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 internal data class SyncPreview(
@@ -146,36 +153,55 @@ internal class SyncEngine(
     private val s3Client: S3Client,
     private val syncStateDao: SyncStateDao,
     private val noteAccess: SyncNoteAccess,
+    private val transferConcurrency: Int = DEFAULT_TRANSFER_CONCURRENCY,
 ) {
+    init {
+        require(transferConcurrency in 1..MAX_TRANSFER_CONCURRENCY) {
+            "transferConcurrency must be in 1..$MAX_TRANSFER_CONCURRENCY"
+        }
+    }
+
     private class BaselineWriteBuffer(
         private val vaultId: String,
         private val targetKey: String,
         private val syncStateDao: SyncStateDao,
         private val flushThreshold: Int = BASELINE_FLUSH_THRESHOLD,
     ) {
+        private val mutex = Mutex()
         private val pendingUpserts = LinkedHashMap<String, SyncEntryEntity>()
         private val pendingDeletes = LinkedHashSet<String>()
 
-        val pendingCount: Int
-            get() = pendingUpserts.size + pendingDeletes.size
+        suspend fun hasPending(): Boolean = mutex.withLock {
+            pendingUpserts.isNotEmpty() || pendingDeletes.isNotEmpty()
+        }
 
         suspend fun upsert(entry: SyncEntryEntity) {
-            pendingDeletes.remove(entry.path)
-            pendingUpserts[entry.path] = entry
-            if (pendingCount >= flushThreshold) {
-                flush()
+            mutex.withLock {
+                pendingDeletes.remove(entry.path)
+                pendingUpserts[entry.path] = entry
+                if (pendingUpserts.size + pendingDeletes.size >= flushThreshold) {
+                    flushLocked()
+                }
             }
         }
 
         suspend fun delete(path: String) {
-            pendingUpserts.remove(path)
-            pendingDeletes += path
-            if (pendingCount >= flushThreshold) {
-                flush()
+            mutex.withLock {
+                pendingUpserts.remove(path)
+                pendingDeletes += path
+                if (pendingUpserts.size + pendingDeletes.size >= flushThreshold) {
+                    flushLocked()
+                }
             }
         }
 
         suspend fun flush() {
+            mutex.withLock {
+                flushLocked()
+            }
+        }
+
+        private suspend fun flushLocked() {
             if (pendingUpserts.isEmpty() && pendingDeletes.isEmpty()) return
             val upserts = if (pendingUpserts.isEmpty()) emptyList() else pendingUpserts.values.toList()
             val deletes = if (pendingDeletes.isEmpty()) emptyList() else pendingDeletes.toList()
@@ -248,6 +274,7 @@ internal class SyncEngine(
         val prefix = planned.prefix
         val plan = planned.plan
 
+        val stateMutex = Mutex()
         var uploaded = 0
         var downloaded = 0
         var deletedLocal = 0
@@ -260,6 +287,7 @@ internal class SyncEngine(
         val removedLocalPaths = LinkedHashSet<SyncRelativePath>()
         var mutatedNonMarkdown = false
         var mutatedAnyMarkdown = false
+        var completedItems = 0
         var aborted = true
         val baselineBuffer = BaselineWriteBuffer(
             vaultId = vault.id.value,
@@ -267,76 +295,120 @@ internal class SyncEngine(
             syncStateDao = syncStateDao,
         )
 
-        fun markLocalChanged(path: SyncRelativePath) {
-            if (SyncFileFilter.isMarkdownPath(path)) {
-                removedLocalPaths.remove(path)
-                changedLocalPaths += path
-                mutatedAnyMarkdown = true
-            } else {
-                mutatedNonMarkdown = true
-            }
-        }
-
-        fun markLocalRemoved(path: SyncRelativePath, alreadyIndexed: Boolean = false) {
-            if (SyncFileFilter.isMarkdownPath(path)) {
-                changedLocalPaths.remove(path)
-                mutatedAnyMarkdown = true
-                if (!alreadyIndexed) {
-                    removedLocalPaths += path
+        suspend fun markLocalChanged(path: SyncRelativePath) {
+            withContext(NonCancellable) {
+                stateMutex.withLock {
+                    if (SyncFileFilter.isMarkdownPath(path)) {
+                        removedLocalPaths.remove(path)
+                        changedLocalPaths += path
+                        mutatedAnyMarkdown = true
+                    } else {
+                        mutatedNonMarkdown = true
+                    }
                 }
-            } else {
-                mutatedNonMarkdown = true
             }
         }
 
-        fun recordFailure(message: String) {
+        suspend fun markLocalRemoved(path: SyncRelativePath, alreadyIndexed: Boolean = false) {
+            withContext(NonCancellable) {
+                stateMutex.withLock {
+                    if (SyncFileFilter.isMarkdownPath(path)) {
+                        changedLocalPaths.remove(path)
+                        mutatedAnyMarkdown = true
+                        if (!alreadyIndexed) {
+                            removedLocalPaths += path
+                        }
+                    } else {
+                        mutatedNonMarkdown = true
+                    }
+                }
+            }
+        }
+
+        fun recordFailureLocked(message: String) {
             failed++
             if (firstErrorMessage == null) {
                 firstErrorMessage = message
             }
         }
 
+        suspend fun recordFailure(message: String) {
+            stateMutex.withLock {
+                recordFailureLocked(message)
+            }
+        }
+
         try {
             val totalItems = plan.items.size
             onProgress(SyncPhase.SYNCING, 0, totalItems)
-            for ((index, item) in plan.items.withIndex()) {
-                checkVaultStillActive()
-                try {
-                    executePlanItem(
-                        item = item,
-                        vault = vault,
-                        root = root,
-                        targetKey = targetKey,
-                        endpointConfig = endpointConfig,
-                        prefix = prefix,
-                        baselineBuffer = baselineBuffer,
-                        checkActive = { callerContext.ensureActive() },
-                        markLocalChanged = ::markLocalChanged,
-                        markLocalRemoved = ::markLocalRemoved,
-                        onUploaded = { uploaded++ },
-                        onDownloaded = { downloaded++ },
-                        onDeletedLocal = { deletedLocal++ },
-                        onDeletedRemote = { deletedRemote++ },
-                        onConflict = { conflicts++ },
-                        onFailed = ::recordFailure,
-                    )
-                    consecutiveTransientErrors = 0
-                } catch (t: Throwable) {
-                    if (isFatalError(t)) throw t
-                    if (t is IOException) {
-                        val isTransient = t !is S3Exception || t.kind in TRANSIENT_S3_ERROR_KINDS
-                        if (isTransient) {
-                            consecutiveTransientErrors++
-                            if (consecutiveTransientErrors >= MAX_CONSECUTIVE_TRANSIENT_ERRORS) {
-                                throw t
+            val workerCount = minOf(transferConcurrency, totalItems)
+            if (workerCount > 0) {
+                val nextIndex = AtomicInteger(0)
+                coroutineScope {
+                    val scope = this
+                    repeat(workerCount) {
+                        launch {
+                            val workerContext = coroutineContext
+                            try {
+                                while (true) {
+                                    val index = nextIndex.getAndIncrement()
+                                    if (index >= totalItems) break
+                                    val item = plan.items[index]
+                                    workerContext.ensureActive()
+                                    checkVaultStillActive()
+                                    try {
+                                        executePlanItem(
+                                            item = item,
+                                            vault = vault,
+                                            root = root,
+                                            targetKey = targetKey,
+                                            endpointConfig = endpointConfig,
+                                            prefix = prefix,
+                                            baselineBuffer = baselineBuffer,
+                                            checkActive = { workerContext.ensureActive() },
+                                            markLocalChanged = ::markLocalChanged,
+                                            markLocalRemoved = ::markLocalRemoved,
+                                            onUploaded = { stateMutex.withLock { uploaded++ } },
+                                            onDownloaded = { stateMutex.withLock { downloaded++ } },
+                                            onDeletedLocal = { stateMutex.withLock { deletedLocal++ } },
+                                            onDeletedRemote = { stateMutex.withLock { deletedRemote++ } },
+                                            onConflict = { stateMutex.withLock { conflicts++ } },
+                                            onFailed = ::recordFailure,
+                                        )
+                                        stateMutex.withLock {
+                                            consecutiveTransientErrors = 0
+                                            completedItems++
+                                            onProgress(SyncPhase.SYNCING, completedItems, totalItems)
+                                        }
+                                    } catch (t: Throwable) {
+                                        if (isFatalError(t)) throw t
+                                        if (t is IOException) {
+                                            val isTransient = t !is S3Exception || t.kind in TRANSIENT_S3_ERROR_KINDS
+                                            stateMutex.withLock {
+                                                if (isTransient) {
+                                                    consecutiveTransientErrors++
+                                                    if (consecutiveTransientErrors >= MAX_CONSECUTIVE_TRANSIENT_ERRORS) {
+                                                        throw t
+                                                    }
+                                                }
+                                                recordFailureLocked(formatError(t))
+                                                completedItems++
+                                                onProgress(SyncPhase.SYNCING, completedItems, totalItems)
+                                            }
+                                        } else {
+                                            throw t
+                                        }
+                                    }
+                                }
+                            } catch (e: CancellationException) {
+                                if (scope.isActive) {
+                                    scope.cancel(e)
+                                }
+                                throw e
                             }
                         }
-                        recordFailure(formatError(t))
-                    } else {
-                        throw t
                     }
                 }
-                onProgress(SyncPhase.SYNCING, index + 1, totalItems)
             }
 
             baselineBuffer.flush()
@@ -346,34 +418,37 @@ internal class SyncEngine(
                 removedLocalPaths.isNotEmpty() ||
                 mutatedNonMarkdown
             val mutatedLocal = pendingExternalChanges || mutatedAnyMarkdown
-            if (baselineBuffer.pendingCount > 0 || mutatedLocal) {
-                withContext(NonCancellable) {
-                    if (baselineBuffer.pendingCount > 0) {
-                        runCatching { baselineBuffer.flush() }
-                    }
-                    if (mutatedLocal) {
-                        val vaultStillMatches = runCatching {
-                            checkVaultStillActive()
-                            true
-                        }.getOrDefault(false)
-                        if (vaultStillMatches) {
-                            if (pendingExternalChanges) {
-                                if (!aborted) {
-                                    runCatching { onProgress(SyncPhase.UPDATING_INDEX, 0, 0) }
-                                }
-                                val changedNotes = changedLocalPaths.map { NotePath(it.value) }
-                                val removedNotes = removedLocalPaths.map { NotePath(it.value) }
-                                runCatching {
-                                    noteAccess.applyExternalChanges(
-                                        vault = vault,
-                                        changedNotes = changedNotes,
-                                        removedNotes = removedNotes,
-                                        attachmentsChanged = mutatedNonMarkdown,
-                                    )
-                                }
+            withContext(NonCancellable) {
+                val hasPendingBaselines = baselineBuffer.hasPending()
+                if (hasPendingBaselines) {
+                    runCatching { baselineBuffer.flush() }
+                }
+                if (mutatedLocal) {
+                    val vaultStillMatches = runCatching {
+                        checkVaultStillActive()
+                        true
+                    }.getOrDefault(false)
+                    if (vaultStillMatches) {
+                        if (pendingExternalChanges) {
+                            if (!aborted) {
+                                runCatching { onProgress(SyncPhase.UPDATING_INDEX, 0, 0) }
                             }
-                            onLocalMutated()
+                            val changedNotes = changedLocalPaths
+                                .sortedBy { it.value }
+                                .map { NotePath(it.value) }
+                            val removedNotes = removedLocalPaths
+                                .sortedBy { it.value }
+                                .map { NotePath(it.value) }
+                            runCatching {
+                                noteAccess.applyExternalChanges(
+                                    vault = vault,
+                                    changedNotes = changedNotes,
+                                    removedNotes = removedNotes,
+                                    attachmentsChanged = mutatedNonMarkdown,
+                                )
+                            }
                         }
+                        onLocalMutated()
                     }
                 }
             }
@@ -547,10 +622,10 @@ internal class SyncEngine(
         remote: RemoteObjectSnapshot,
         baselineBuffer: BaselineWriteBuffer,
         commit: (stagedFile: File, downloadedSha256: String) -> LocalCommitResult,
-        markLocalChanged: (SyncRelativePath) -> Unit,
-        onDownloaded: () -> Unit,
-        onConflict: () -> Unit,
-        onConflictUploaded: () -> Unit,
+        markLocalChanged: suspend (SyncRelativePath) -> Unit,
+        onDownloaded: suspend () -> Unit,
+        onConflict: suspend () -> Unit,
+        onConflictUploaded: suspend () -> Unit,
     ) {
         val stagedFile = VaultWriteCoordinator.write(vault) {
             SyncLocalStore.createStagingFile(root)
@@ -604,10 +679,10 @@ internal class SyncEngine(
         downloadLastModifiedMillis: Long,
         commitResult: LocalCommitResult,
         baselineBuffer: BaselineWriteBuffer,
-        markLocalChanged: (SyncRelativePath) -> Unit,
-        onDownloaded: () -> Unit,
-        onConflict: () -> Unit,
-        onConflictUploaded: () -> Unit,
+        markLocalChanged: suspend (SyncRelativePath) -> Unit,
+        onDownloaded: suspend () -> Unit,
+        onConflict: suspend () -> Unit,
+        onConflictUploaded: suspend () -> Unit,
     ) {
         val effectiveEtag = downloadEtag.ifBlank { remote.etag }
         val effectiveRemoteModified = if (downloadLastModifiedMillis > 0L) downloadLastModifiedMillis else remote.lastModifiedMillis
@@ -778,14 +853,14 @@ internal class SyncEngine(
         prefix: RemotePrefix,
         baselineBuffer: BaselineWriteBuffer,
         checkActive: () -> Unit,
-        markLocalChanged: (SyncRelativePath) -> Unit,
-        markLocalRemoved: (SyncRelativePath, Boolean) -> Unit,
-        onUploaded: () -> Unit,
-        onDownloaded: () -> Unit,
-        onDeletedLocal: () -> Unit,
-        onDeletedRemote: () -> Unit,
-        onConflict: () -> Unit,
-        onFailed: (String) -> Unit,
+        markLocalChanged: suspend (SyncRelativePath) -> Unit,
+        markLocalRemoved: suspend (SyncRelativePath, Boolean) -> Unit,
+        onUploaded: suspend () -> Unit,
+        onDownloaded: suspend () -> Unit,
+        onDeletedLocal: suspend () -> Unit,
+        onDeletedRemote: suspend () -> Unit,
+        onConflict: suspend () -> Unit,
+        onFailed: suspend (String) -> Unit,
     ) {
         when (item) {
             is SyncPlanItem.ClearBaseline -> {
@@ -1008,6 +1083,8 @@ internal class SyncEngine(
     }
 
     companion object {
+        internal const val DEFAULT_TRANSFER_CONCURRENCY = 4
+        internal const val MAX_TRANSFER_CONCURRENCY = 5
         internal const val BASELINE_FLUSH_THRESHOLD = 100
         private const val MAX_CONSECUTIVE_TRANSIENT_ERRORS = 3
         private val TRANSIENT_S3_ERROR_KINDS = setOf(

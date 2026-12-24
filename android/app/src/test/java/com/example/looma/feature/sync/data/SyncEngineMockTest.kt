@@ -10,6 +10,7 @@ import com.example.looma.core.s3.S3Exception
 import com.example.looma.core.s3.S3RequestSigner
 import com.example.looma.feature.sync.domain.RemotePrefix
 import com.example.looma.feature.sync.domain.S3SyncConfig
+import com.example.looma.feature.sync.domain.SyncPhase
 import com.example.looma.feature.sync.domain.SyncPlanItem
 import com.example.looma.feature.sync.domain.SyncRelativePath
 import com.example.looma.feature.sync.domain.SyncRunOutcome
@@ -27,8 +28,13 @@ import io.ktor.http.headersOf
 import java.io.File
 import java.net.URLDecoder
 import java.security.MessageDigest
+import java.util.Collections
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -287,8 +293,8 @@ class SyncEngineMockTest {
 
         // Markdown file was trashed via SyncNoteAccess and empty parent dirs pruned
         assertEquals(
-            listOf(NotePath("folder/sub/removed.md"), NotePath("keep/modified.md")),
-            noteAccess.trashCalls.map { it.first },
+            setOf(NotePath("folder/sub/removed.md"), NotePath("keep/modified.md")),
+            noteAccess.trashCalls.map { it.first }.toSet(),
         )
         assertFalse(mdFile.exists())
         assertFalse(File(vaultRoot, "folder").exists())
@@ -573,7 +579,12 @@ class SyncEngineMockTest {
             writeVaultFile("adopt/note-$i.md", content)
             remoteStore.putObject("vault/adopt/note-$i.md", bytes, md5Hex(bytes))
         }
-        val engine = SyncEngine(remoteStore.toS3Client(), dao, noteAccess)
+        val engine = SyncEngine(
+            s3Client = remoteStore.toS3Client(),
+            syncStateDao = dao,
+            noteAccess = noteAccess,
+            transferConcurrency = 1,
+        )
 
         var checks = 0
         try {
@@ -647,7 +658,12 @@ class SyncEngineMockTest {
         deleteDao.upsertEntries(deleteEntries)
         deleteDao.resetMetrics()
 
-        val deleteEngine = SyncEngine(FakeS3Server(bucket = syncConfig.bucket).toS3Client(), deleteDao, deleteNoteAccess)
+        val deleteEngine = SyncEngine(
+            s3Client = FakeS3Server(bucket = syncConfig.bucket).toS3Client(),
+            syncStateDao = deleteDao,
+            noteAccess = deleteNoteAccess,
+            transferConcurrency = 1,
+        )
         var loopChecks = 0
         var abortedOnItem = false
         try {
@@ -764,6 +780,344 @@ class SyncEngineMockTest {
         )
     }
 
+    @Test
+    fun `benchmark 40 mixed uploads downloads and remote deletes achieves at least 3x speedup with bounded concurrency`() = runTest {
+        val uploadCount = 16
+        val downloadCount = 16
+        val deleteRemoteCount = 8
+        val delayMs = 100L
+        val oldMtime = 1_600_000_000_000L
+
+        suspend fun runScenario(label: String, concurrency: Int): Triple<Double, Int, SyncRunSummary> {
+            val scenarioRoot = tempFolder.newFolder("bench-$label")
+            val scenarioVault = Vault(id = VaultId("vault-bench-$label"), rootPath = scenarioRoot.absolutePath)
+            val scenarioDao = FakeSyncStateDao()
+            val scenarioNoteAccess = FakeSyncNoteAccess(scenarioRoot)
+            val remoteStore = FakeS3Server(bucket = syncConfig.bucket, requestDelayMillis = delayMs)
+
+            scenarioDao.upsertVaultState(
+                SyncVaultStateEntity(
+                    vaultId = scenarioVault.id.value,
+                    targetKey = targetKey,
+                    hasCompletedInitialSync = true,
+                    lastSyncAtMillis = oldMtime + 10_000L,
+                    lastOutcome = SyncRunOutcome.SUCCEEDED.name,
+                    lastUploaded = 0,
+                    lastDownloaded = 0,
+                    lastDeletedLocal = 0,
+                    lastDeletedRemote = 0,
+                    lastConflicts = 0,
+                    lastFailed = 0,
+                    lastSkipped = 0,
+                    lastErrorMessage = null,
+                ),
+            )
+
+            for (i in 1..uploadCount) {
+                val rel = "up/note-${i.toString().padStart(2, '0')}.md"
+                File(scenarioRoot, rel).apply {
+                    parentFile?.mkdirs()
+                    writeText("# Upload $i\n")
+                }
+            }
+            for (i in 1..downloadCount) {
+                val rel = "down/note-${i.toString().padStart(2, '0')}.md"
+                val bytes = "# Download $i\n".toByteArray(Charsets.UTF_8)
+                remoteStore.putObject("vault/$rel", bytes, md5Hex(bytes))
+            }
+            val deleteBaselines = (1..deleteRemoteCount).map { i ->
+                val rel = "del/note-${i.toString().padStart(2, '0')}.md"
+                val bytes = "# Delete Remote $i\n".toByteArray(Charsets.UTF_8)
+                val etag = md5Hex(bytes)
+                remoteStore.putObject("vault/$rel", bytes, etag)
+                SyncEntryEntity(
+                    vaultId = scenarioVault.id.value,
+                    targetKey = targetKey,
+                    path = rel,
+                    localSha256 = sha256Hex(bytes),
+                    localSizeBytes = bytes.size.toLong(),
+                    localModifiedAtMillis = oldMtime,
+                    remoteEtag = etag,
+                    remoteSizeBytes = bytes.size.toLong(),
+                    remoteModifiedAtMillis = oldMtime,
+                    syncedAtMillis = oldMtime + 10_000L,
+                )
+            }
+            scenarioDao.upsertEntries(deleteBaselines)
+
+            val engine = SyncEngine(
+                s3Client = remoteStore.toS3Client(),
+                syncStateDao = scenarioDao,
+                noteAccess = scenarioNoteAccess,
+                transferConcurrency = concurrency,
+            )
+            val startNanos = System.nanoTime()
+            val summary = engine.sync(
+                vault = scenarioVault,
+                config = syncConfig,
+                checkVaultStillActive = {},
+                onProgress = { _, _, _ -> },
+            )
+            val elapsedMs = (System.nanoTime() - startNanos) / 1_000_000.0
+
+            assertEquals(SyncRunOutcome.SUCCEEDED, summary.outcome)
+            assertEquals(uploadCount, summary.uploaded)
+            assertEquals(downloadCount, summary.downloaded)
+            assertEquals(deleteRemoteCount, summary.deletedRemote)
+            assertEquals(0, summary.failed)
+            assertEquals(uploadCount + downloadCount, scenarioDao.entriesFor(scenarioVault.id.value, targetKey).size)
+            for (i in 1..downloadCount) {
+                val rel = "down/note-${i.toString().padStart(2, '0')}.md"
+                assertEquals("# Download $i\n", File(scenarioRoot, rel).readText())
+            }
+            for (i in 1..deleteRemoteCount) {
+                val rel = "del/note-${i.toString().padStart(2, '0')}.md"
+                assertFalse("vault/$rel" in remoteStore.objects)
+            }
+
+            return Triple(elapsedMs, remoteStore.maxInFlight.get(), summary)
+        }
+
+        val (serialMs, serialMaxInFlight, _) = runScenario("serial", 1)
+        val (parallelMs, parallelMaxInFlight, _) = runScenario("parallel", SyncEngine.DEFAULT_TRANSFER_CONCURRENCY)
+        val speedup = serialMs / parallelMs
+
+        println(
+            "SyncEngine transfer pool benchmark (40 mixed items, ${delayMs}ms/req): " +
+                "serial=${String.format(Locale.US, "%.1f", serialMs)}ms (maxInFlight=$serialMaxInFlight), " +
+                "parallel=${String.format(Locale.US, "%.1f", parallelMs)}ms (maxInFlight=$parallelMaxInFlight), " +
+                "speedup=${String.format(Locale.US, "%.2f", speedup)}x",
+        )
+
+        assertEquals(1, serialMaxInFlight)
+        assertTrue("Expected parallel peak concurrency > 1, got $parallelMaxInFlight", parallelMaxInFlight > 1)
+        assertTrue(
+            "Expected parallel peak concurrency <= ${SyncEngine.DEFAULT_TRANSFER_CONCURRENCY}, got $parallelMaxInFlight",
+            parallelMaxInFlight <= SyncEngine.DEFAULT_TRANSFER_CONCURRENCY,
+        )
+        assertTrue(
+            "Expected >= 3.0x speedup, got ${String.format(Locale.US, "%.2f", speedup)}x (serial=${serialMs}ms, parallel=${parallelMs}ms)",
+            speedup >= 3.0,
+        )
+    }
+
+    @Test
+    fun `regression test asserts peak in-flight concurrency is at least 2 and bounded by configured limit`() = runTest {
+        val remoteStore = FakeS3Server(bucket = syncConfig.bucket, requestDelayMillis = 40L)
+        for (i in 1..12) {
+            writeVaultFile("par/note-${i.toString().padStart(2, '0')}.md", "# Parallel $i\n")
+        }
+        val engine = SyncEngine(remoteStore.toS3Client(), dao, noteAccess)
+
+        val summary = engine.sync(
+            vault = vault,
+            config = syncConfig,
+            checkVaultStillActive = {},
+            onProgress = { _, _, _ -> },
+        )
+
+        assertEquals(SyncRunOutcome.SUCCEEDED, summary.outcome)
+        assertEquals(12, summary.uploaded)
+        val peak = remoteStore.maxInFlight.get()
+        assertTrue("Expected peak in-flight concurrency >= 2, got $peak", peak >= 2)
+        assertTrue(
+            "Expected peak in-flight concurrency <= ${SyncEngine.DEFAULT_TRANSFER_CONCURRENCY}, got $peak",
+            peak <= SyncEngine.DEFAULT_TRANSFER_CONCURRENCY,
+        )
+    }
+
+    @Test
+    fun `concurrent downloads commit unique staging files cleanly and pass sorted changedNotes and removedNotes to applyExternalChanges`() = runTest {
+        val downloadPaths = listOf("a.md", "b.md", "c.md", "d.md", "e.md", "f.md", "g.md", "h.md")
+        val remoteStore = FakeS3Server(
+            bucket = syncConfig.bucket,
+            onBeforeNonListRequest = { _, key ->
+                val idx = downloadPaths.indexOfFirst { "vault/$it" == key }
+                if (idx >= 0) {
+                    delay((downloadPaths.size - idx) * 20L)
+                }
+                null
+            },
+        )
+        for (path in downloadPaths) {
+            val bytes = "# Content for $path\n".toByteArray(Charsets.UTF_8)
+            remoteStore.putObject("vault/$path", bytes, md5Hex(bytes))
+        }
+
+        val engine = SyncEngine(remoteStore.toS3Client(), dao, noteAccess)
+        val summary = engine.sync(
+            vault = vault,
+            config = syncConfig,
+            checkVaultStillActive = {},
+            onProgress = { _, _, _ -> },
+        )
+
+        assertEquals(SyncRunOutcome.SUCCEEDED, summary.outcome)
+        assertEquals(downloadPaths.size, summary.downloaded)
+        assertTrue(remoteStore.maxInFlight.get() >= 2)
+        for (path in downloadPaths) {
+            assertEquals("# Content for $path\n", File(vaultRoot, path).readText())
+        }
+        val stagingDir = File(vaultRoot, ".looma/sync-tmp")
+        assertTrue(stagingDir.listFiles().orEmpty().isEmpty())
+
+        val extCall = noteAccess.externalChangesCalls.single()
+        assertEquals(downloadPaths.map(::NotePath), extCall.changedNotes)
+        assertTrue(extCall.removedNotes.isEmpty())
+
+        noteAccess.externalChangesCalls.clear()
+        val removedOrder = listOf("a.md", "c.md", "e.md", "g.md")
+        for (path in removedOrder) {
+            remoteStore.objects.remove("vault/$path")
+        }
+        val deleteSummary = engine.sync(
+            vault = vault,
+            config = syncConfig,
+            checkVaultStillActive = {},
+            onProgress = { _, _, _ -> },
+        )
+
+        assertEquals(SyncRunOutcome.SUCCEEDED, deleteSummary.outcome)
+        assertEquals(removedOrder.size, deleteSummary.deletedLocal)
+        val deleteExtCall = noteAccess.externalChangesCalls.single()
+        assertTrue(deleteExtCall.changedNotes.isEmpty())
+        assertEquals(removedOrder.map(::NotePath), deleteExtCall.removedNotes)
+    }
+
+    @Test
+    fun `concurrent sync reports monotonically increasing progress without overlapping onProgress calls`() = runTest {
+        val total = 16
+        val remoteStore = FakeS3Server(bucket = syncConfig.bucket, requestDelayMillis = 20L)
+        for (i in 1..total) {
+            val rel = "prog/note-${i.toString().padStart(2, '0')}.md"
+            val bytes = "# Progress $i\n".toByteArray(Charsets.UTF_8)
+            remoteStore.putObject("vault/$rel", bytes, md5Hex(bytes))
+        }
+        val engine = SyncEngine(remoteStore.toS3Client(), dao, noteAccess)
+
+        val syncingProgress = mutableListOf<Pair<Int, Int>>()
+        val inProgressCallback = AtomicBoolean(false)
+        var overlapDetected = false
+
+        val summary = engine.sync(
+            vault = vault,
+            config = syncConfig,
+            checkVaultStillActive = {},
+            onProgress = { phase, completed, totalItems ->
+                if (!inProgressCallback.compareAndSet(false, true)) {
+                    overlapDetected = true
+                }
+                try {
+                    if (phase == SyncPhase.SYNCING) {
+                        delay(5L)
+                        syncingProgress += completed to totalItems
+                    }
+                } finally {
+                    inProgressCallback.set(false)
+                }
+            },
+        )
+
+        assertEquals(SyncRunOutcome.SUCCEEDED, summary.outcome)
+        assertFalse("onProgress must be serialized without concurrent overlap", overlapDetected)
+        assertEquals((0..total).map { it to total }, syncingProgress)
+    }
+
+    @Test
+    fun `fatal error cancels remaining queued work and flushes already committed baselines and local changes`() = runTest {
+        val total = 20
+        val remoteStore = FakeS3Server(
+            bucket = syncConfig.bucket,
+            onBeforeNonListRequest = { _, key ->
+                if (key == "vault/fatal/note-01.md" || key == "vault/fatal/note-02.md") {
+                    delay(10L)
+                    null
+                } else if (key == "vault/fatal/note-03.md") {
+                    delay(80L)
+                    respond(
+                        content = "<Error><Code>AccessDenied</Code><Message>Access Denied</Message></Error>",
+                        status = HttpStatusCode.Forbidden,
+                    )
+                } else {
+                    delay(200L)
+                    null
+                }
+            },
+        )
+        for (i in 1..total) {
+            val rel = "fatal/note-${i.toString().padStart(2, '0')}.md"
+            val bytes = "# Fatal test $i\n".toByteArray(Charsets.UTF_8)
+            remoteStore.putObject("vault/$rel", bytes, md5Hex(bytes))
+        }
+
+        val engine = SyncEngine(remoteStore.toS3Client(), dao, noteAccess)
+        try {
+            engine.sync(
+                vault = vault,
+                config = syncConfig,
+                checkVaultStillActive = {},
+                onProgress = { _, _, _ -> },
+            )
+            fail("Expected S3Exception(AuthFailed)")
+        } catch (e: S3Exception) {
+            assertEquals(S3ErrorKind.AuthFailed, e.kind)
+        }
+
+        val nonListRequests = remoteStore.requests.count { !it.isList }
+        assertTrue("Expected queued work to be cancelled early, saw $nonListRequests/$total requests", nonListRequests < total)
+        val persisted = dao.entriesFor(vault.id.value, targetKey)
+        assertTrue("Expected already-committed baselines to flush under NonCancellable", persisted.size >= 2)
+        val extCall = noteAccess.externalChangesCalls.single()
+        assertTrue("Expected already-committed local files to flush to applyExternalChanges", extCall.changedNotes.size >= 2)
+        assertEquals(extCall.changedNotes.sortedBy { it.relativePath }, extCall.changedNotes)
+    }
+
+    @Test
+    fun `three consecutive transient errors cancel remaining queued work and flush already committed baselines and local changes`() = runTest {
+        val total = 20
+        val remoteStore = FakeS3Server(
+            bucket = syncConfig.bucket,
+            onBeforeNonListRequest = { _, key ->
+                if (key == "vault/trans/note-01.md" || key == "vault/trans/note-02.md") {
+                    delay(10L)
+                    null
+                } else {
+                    delay(60L)
+                    respond(
+                        content = "<Error><Code>InternalError</Code><Message>Temporary server failure</Message></Error>",
+                        status = HttpStatusCode.InternalServerError,
+                    )
+                }
+            },
+        )
+        for (i in 1..total) {
+            val rel = "trans/note-${i.toString().padStart(2, '0')}.md"
+            val bytes = "# Transient test $i\n".toByteArray(Charsets.UTF_8)
+            remoteStore.putObject("vault/$rel", bytes, md5Hex(bytes))
+        }
+
+        val engine = SyncEngine(remoteStore.toS3Client(), dao, noteAccess)
+        try {
+            engine.sync(
+                vault = vault,
+                config = syncConfig,
+                checkVaultStillActive = {},
+                onProgress = { _, _, _ -> },
+            )
+            fail("Expected S3Exception(ServerError) after 3 consecutive transient errors")
+        } catch (e: S3Exception) {
+            assertEquals(S3ErrorKind.ServerError, e.kind)
+        }
+
+        val nonListRequests = remoteStore.requests.count { !it.isList }
+        assertTrue("Expected queued work to be cancelled early, saw $nonListRequests/$total requests", nonListRequests < total)
+        val persisted = dao.entriesFor(vault.id.value, targetKey)
+        assertTrue("Expected already-committed baselines to flush under NonCancellable", persisted.size >= 2)
+        val extCall = noteAccess.externalChangesCalls.single()
+        assertTrue("Expected already-committed local files to flush to applyExternalChanges", extCall.changedNotes.size >= 2)
+        assertEquals(extCall.changedNotes.sortedBy { it.relativePath }, extCall.changedNotes)
+    }
+
     private suspend fun seedCompletedInitialSync() {
         dao.upsertVaultState(
             SyncVaultStateEntity(
@@ -838,8 +1192,8 @@ class SyncEngineMockTest {
         private val root: File,
     ) : SyncNoteAccess {
         var stalledRelocation: StalledRelocation? = null
-        val trashCalls = mutableListOf<Pair<NotePath, String>>()
-        val externalChangesCalls = mutableListOf<ExternalChangesCall>()
+        val trashCalls = Collections.synchronizedList(mutableListOf<Pair<NotePath, String>>())
+        val externalChangesCalls = Collections.synchronizedList(mutableListOf<ExternalChangesCall>())
 
         override suspend fun prepareForSync(vault: Vault): StalledRelocation? = stalledRelocation
 
@@ -963,10 +1317,14 @@ class SyncEngineMockTest {
 
     private class FakeS3Server(
         private val bucket: String,
+        private val requestDelayMillis: Long = 0L,
+        private val onBeforeNonListRequest: (suspend MockRequestHandleScope.(HttpRequestData, String) -> HttpResponseData?)? = null,
     ) {
-        val objects = LinkedHashMap<String, StoredObject>()
-        val requests = mutableListOf<RecordedRequest>()
-        val headEtagOverride = mutableMapOf<String, String>()
+        val objects: MutableMap<String, StoredObject> = ConcurrentHashMap()
+        val requests: MutableList<RecordedRequest> = Collections.synchronizedList(mutableListOf())
+        val headEtagOverride: MutableMap<String, String> = ConcurrentHashMap()
+        val inFlight = AtomicInteger(0)
+        val maxInFlight = AtomicInteger(0)
 
         fun putObject(key: String, bytes: ByteArray, etag: String) {
             objects[key] = StoredObject(bytes = bytes, etag = etag)
@@ -1018,72 +1376,82 @@ class SyncEngineMockTest {
             }
 
             val key = extractObjectKey(request.url.encodedPath)
-            return when (request.method) {
-                HttpMethod.Put -> {
-                    val ifNoneMatch = request.headers[HttpHeaders.IfNoneMatch]
-                    val ifMatch = request.headers[HttpHeaders.IfMatch]?.trim()?.trim('"')
-                    val existing = objects[key]
-                    if (ifNoneMatch == "*" && existing != null) {
-                        return respond(
-                            content = "<Error><Code>PreconditionFailed</Code></Error>",
-                            status = HttpStatusCode.PreconditionFailed,
+            val current = inFlight.incrementAndGet()
+            maxInFlight.accumulateAndGet(current, Math::max)
+            try {
+                if (requestDelayMillis > 0L) {
+                    delay(requestDelayMillis)
+                }
+                onBeforeNonListRequest?.invoke(this, request, key)?.let { return it }
+                return when (request.method) {
+                    HttpMethod.Put -> {
+                        val ifNoneMatch = request.headers[HttpHeaders.IfNoneMatch]
+                        val ifMatch = request.headers[HttpHeaders.IfMatch]?.trim()?.trim('"')
+                        val existing = objects[key]
+                        if (ifNoneMatch == "*" && existing != null) {
+                            return respond(
+                                content = "<Error><Code>PreconditionFailed</Code></Error>",
+                                status = HttpStatusCode.PreconditionFailed,
+                            )
+                        }
+                        if (ifMatch != null && (existing == null || !existing.etag.equals(ifMatch, ignoreCase = true))) {
+                            return respond(
+                                content = "<Error><Code>PreconditionFailed</Code></Error>",
+                                status = HttpStatusCode.PreconditionFailed,
+                            )
+                        }
+                        val bytes = request.body.toByteArray()
+                        val etag = S3RequestSigner.hex(MessageDigest.getInstance("MD5").digest(bytes))
+                        objects[key] = StoredObject(bytes = bytes, etag = etag)
+                        respond(
+                            content = "",
+                            status = HttpStatusCode.OK,
+                            headers = headersOf(HttpHeaders.ETag to listOf("\"$etag\"")),
                         )
                     }
-                    if (ifMatch != null && (existing == null || !existing.etag.equals(ifMatch, ignoreCase = true))) {
-                        return respond(
-                            content = "<Error><Code>PreconditionFailed</Code></Error>",
-                            status = HttpStatusCode.PreconditionFailed,
+                    HttpMethod.Get -> {
+                        val obj = objects[key] ?: return respond(
+                            content = "<Error><Code>NoSuchKey</Code></Error>",
+                            status = HttpStatusCode.NotFound,
+                        )
+                        val ifMatch = request.headers[HttpHeaders.IfMatch]?.trim()?.trim('"')
+                        if (ifMatch != null && !obj.etag.equals(ifMatch, ignoreCase = true)) {
+                            return respond(
+                                content = "<Error><Code>PreconditionFailed</Code></Error>",
+                                status = HttpStatusCode.PreconditionFailed,
+                            )
+                        }
+                        respond(
+                            content = obj.bytes,
+                            status = HttpStatusCode.OK,
+                            headers = headersOf(
+                                HttpHeaders.ETag to listOf("\"${obj.etag}\""),
+                                HttpHeaders.ContentLength to listOf(obj.bytes.size.toString()),
+                                HttpHeaders.LastModified to listOf("Sun, 10 May 2026 08:00:00 GMT"),
+                            ),
                         )
                     }
-                    val bytes = request.body.toByteArray()
-                    val etag = S3RequestSigner.hex(MessageDigest.getInstance("MD5").digest(bytes))
-                    objects[key] = StoredObject(bytes = bytes, etag = etag)
-                    respond(
-                        content = "",
-                        status = HttpStatusCode.OK,
-                        headers = headersOf(HttpHeaders.ETag to listOf("\"$etag\"")),
-                    )
-                }
-                HttpMethod.Get -> {
-                    val obj = objects[key] ?: return respond(
-                        content = "<Error><Code>NoSuchKey</Code></Error>",
-                        status = HttpStatusCode.NotFound,
-                    )
-                    val ifMatch = request.headers[HttpHeaders.IfMatch]?.trim()?.trim('"')
-                    if (ifMatch != null && !obj.etag.equals(ifMatch, ignoreCase = true)) {
-                        return respond(
-                            content = "<Error><Code>PreconditionFailed</Code></Error>",
-                            status = HttpStatusCode.PreconditionFailed,
+                    HttpMethod.Head -> {
+                        val obj = objects[key] ?: return respond(content = "", status = HttpStatusCode.NotFound)
+                        val etag = headEtagOverride[key] ?: obj.etag
+                        respond(
+                            content = "",
+                            status = HttpStatusCode.OK,
+                            headers = headersOf(
+                                HttpHeaders.ETag to listOf("\"$etag\""),
+                                HttpHeaders.ContentLength to listOf(obj.bytes.size.toString()),
+                                HttpHeaders.LastModified to listOf("Sun, 10 May 2026 08:00:00 GMT"),
+                            ),
                         )
                     }
-                    respond(
-                        content = obj.bytes,
-                        status = HttpStatusCode.OK,
-                        headers = headersOf(
-                            HttpHeaders.ETag to listOf("\"${obj.etag}\""),
-                            HttpHeaders.ContentLength to listOf(obj.bytes.size.toString()),
-                            HttpHeaders.LastModified to listOf("Sun, 10 May 2026 08:00:00 GMT"),
-                        ),
-                    )
+                    HttpMethod.Delete -> {
+                        objects.remove(key)
+                        respond(content = "", status = HttpStatusCode.NoContent)
+                    }
+                    else -> respond(content = "", status = HttpStatusCode.MethodNotAllowed)
                 }
-                HttpMethod.Head -> {
-                    val obj = objects[key] ?: return respond(content = "", status = HttpStatusCode.NotFound)
-                    val etag = headEtagOverride[key] ?: obj.etag
-                    respond(
-                        content = "",
-                        status = HttpStatusCode.OK,
-                        headers = headersOf(
-                            HttpHeaders.ETag to listOf("\"$etag\""),
-                            HttpHeaders.ContentLength to listOf(obj.bytes.size.toString()),
-                            HttpHeaders.LastModified to listOf("Sun, 10 May 2026 08:00:00 GMT"),
-                        ),
-                    )
-                }
-                HttpMethod.Delete -> {
-                    objects.remove(key)
-                    respond(content = "", status = HttpStatusCode.NoContent)
-                }
-                else -> respond(content = "", status = HttpStatusCode.MethodNotAllowed)
+            } finally {
+                inFlight.decrementAndGet()
             }
         }
 
