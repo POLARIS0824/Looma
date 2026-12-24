@@ -562,11 +562,21 @@ internal class AgentViewModel(
             repository: AgentProviderRepository,
             localModels: LocalModelRepository,
             localEngine: LocalModelEngineManager,
-            runtime: AdkAgentRuntime,
+            runtimeFactory: () -> AdkAgentRuntime,
             vaults: VaultRepository,
             notes: NoteStore,
         ): ViewModelProvider.Factory = viewModelFactory {
-            initializer { AgentViewModel(context, repository, localModels, localEngine, runtime, vaults, notes) }
+            initializer {
+                AgentViewModel(
+                    context = context,
+                    repository = repository,
+                    localModels = localModels,
+                    localEngine = localEngine,
+                    runtime = runtimeFactory(),
+                    vaults = vaults,
+                    notes = notes,
+                )
+            }
         }
     }
 }
