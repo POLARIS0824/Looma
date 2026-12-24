@@ -139,10 +139,15 @@ class NoteStore(
         VaultPathRules(File(vault.rootPath)).deleteEmptyFolder(path)
     }
 
-    suspend fun trashIf(vault: Vault, path: NotePath, condition: (File) -> Boolean): ExternalTrashResult =
+    suspend fun trashIf(
+        vault: Vault,
+        path: NotePath,
+        notifyIndex: Boolean = true,
+        condition: (File) -> Boolean,
+    ): ExternalTrashResult =
         VaultWriteCoordinator.write(vault) {
             val result = NoteFileStore(vault).trashIf(path, condition)
-            if (result is ExternalTrashResult.Trashed) {
+            if (notifyIndex && result is ExternalTrashResult.Trashed) {
                 index.apply(NoteChange(vault, removed = listOf(path)))
             }
             result

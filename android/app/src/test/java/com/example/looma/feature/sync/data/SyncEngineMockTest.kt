@@ -28,6 +28,7 @@ import java.io.File
 import java.net.URLDecoder
 import java.security.MessageDigest
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -306,10 +307,10 @@ class SyncEngineMockTest {
         val remainingPaths = dao.entriesFor(vault.id.value, targetKey).map { it.path }.toSet()
         assertEquals(setOf("keep/modified.md", "assets/edited.png"), remainingPaths)
 
-        // Non-markdown deletion triggers applyExternalChanges with attachmentsChanged = true
+        // Both trashed markdown and deleted non-markdown flush in one applyExternalChanges call
         val extCall = noteAccess.externalChangesCalls.single()
         assertTrue(extCall.changedNotes.isEmpty())
-        assertTrue(extCall.removedNotes.isEmpty())
+        assertEquals(listOf(NotePath("folder/sub/removed.md")), extCall.removedNotes)
         assertTrue(extCall.attachmentsChanged)
     }
 
@@ -453,7 +454,7 @@ class SyncEngineMockTest {
         assertTrue(call2.removedNotes.isEmpty())
         assertTrue(call2.attachmentsChanged)
 
-        // Scenario 3: deleting only a markdown note delegates indexing to trashNoteIfUnchanged (no duplicate applyExternalChanges)
+        // Scenario 3: deleting only a markdown note defers indexing to a single applyExternalChanges call
         noteAccess.externalChangesCalls.clear()
         remoteOnlyMd.objects.remove("vault/a.md")
         var localMutatedOnDelete = false
@@ -467,7 +468,10 @@ class SyncEngineMockTest {
         assertEquals(1, summary3.deletedLocal)
         assertTrue(summary3.mutatedLocal)
         assertTrue(localMutatedOnDelete)
-        assertTrue(noteAccess.externalChangesCalls.isEmpty())
+        val call3 = noteAccess.externalChangesCalls.single()
+        assertTrue(call3.changedNotes.isEmpty())
+        assertEquals(listOf(NotePath("a.md")), call3.removedNotes)
+        assertFalse(call3.attachmentsChanged)
         assertTrue(noteAccess.trashCalls.any { it.first == NotePath("a.md") })
     }
 
@@ -527,6 +531,237 @@ class SyncEngineMockTest {
             assertEquals(S3ErrorKind.BucketNotFound, e.kind)
             assertEquals(404, e.statusCode)
         }
+    }
+
+    @Test
+    fun `applyBaselineDelta chunks deletes to at most 500 paths per SQLite statement`() = runTest {
+        val total = 1_205
+        val entries = (1..total).map { i ->
+            entry(
+                path = "notes/n$i.md",
+                localSha256 = "sha-$i",
+                localSize = 10L,
+                localModified = 1_600_000_000_000L,
+                remoteEtag = "etag-$i",
+            )
+        }
+        dao.upsertEntries(entries)
+        dao.resetMetrics()
+
+        dao.applyBaselineDelta(
+            vaultId = vault.id.value,
+            targetKey = targetKey,
+            upserts = emptyList(),
+            deletes = entries.map { it.path },
+        )
+
+        assertEquals(1, dao.applyBaselineDeltaCalls)
+        assertEquals(0, dao.deleteEntryCalls)
+        assertEquals(3, dao.deleteEntriesCalls)
+        assertEquals(listOf(500, 500, 205), dao.deleteChunkSizes)
+        assertTrue(dao.deleteChunkSizes.all { it <= SyncStateDao.MAX_SQL_DELETE_PATHS })
+        assertTrue(dao.entriesFor(vault.id.value, targetKey).isEmpty())
+    }
+
+    @Test
+    fun `sync aborts and cancellations flush buffered baselines under NonCancellable and run deferred index updates`() = runTest {
+        val adoptCount = 35
+        val remoteStore = FakeS3Server(bucket = syncConfig.bucket)
+        for (i in 1..adoptCount) {
+            val content = "# Adopted $i\n"
+            val bytes = content.toByteArray(Charsets.UTF_8)
+            writeVaultFile("adopt/note-$i.md", content)
+            remoteStore.putObject("vault/adopt/note-$i.md", bytes, md5Hex(bytes))
+        }
+        val engine = SyncEngine(remoteStore.toS3Client(), dao, noteAccess)
+
+        var checks = 0
+        try {
+            engine.sync(
+                vault = vault,
+                config = syncConfig,
+                checkVaultStillActive = {
+                    checks++
+                    // 4 checks happen during preparePlan; cancel after 20 items execute in the loop
+                    if (checks == 25) throw CancellationException("User cancelled sync")
+                },
+                onProgress = { _, _, _ -> },
+            )
+            fail("Expected CancellationException")
+        } catch (_: CancellationException) {
+            // expected
+        }
+
+        val persistedAfterCancel = dao.entriesFor(vault.id.value, targetKey)
+        assertEquals(20, persistedAfterCancel.size)
+        assertEquals(0, dao.upsertEntryCalls)
+        assertEquals(1, dao.applyBaselineDeltaCalls)
+        assertNull(dao.getVaultState(vault.id.value, targetKey))
+
+        // Verify NonCancellable flush for DeleteLocal baselines and deferred applyExternalChanges when aborted mid-run
+        dao.resetMetrics()
+        noteAccess.externalChangesCalls.clear()
+        val deleteVaultRoot = tempFolder.newFolder("vault-cancel-delete")
+        val deleteVault = Vault(id = VaultId("vault-cancel-delete"), rootPath = deleteVaultRoot.absolutePath)
+        val deleteNoteAccess = FakeSyncNoteAccess(deleteVaultRoot)
+        val deleteDao = FakeSyncStateDao()
+        val oldMtime = 1_600_000_000_000L
+        val deleteEntries = (1..15).map { i ->
+            val rel = "del/note-${i.toString().padStart(2, '0')}.md"
+            val content = "delete me $i"
+            val file = File(deleteVaultRoot, rel).apply {
+                parentFile?.mkdirs()
+                writeText(content)
+                setLastModified(oldMtime)
+            }
+            SyncEntryEntity(
+                vaultId = deleteVault.id.value,
+                targetKey = targetKey,
+                path = rel,
+                localSha256 = sha256Hex(content.toByteArray(Charsets.UTF_8)),
+                localSizeBytes = file.length(),
+                localModifiedAtMillis = file.lastModified(),
+                remoteEtag = "etag-$i",
+                remoteSizeBytes = file.length(),
+                remoteModifiedAtMillis = file.lastModified(),
+                syncedAtMillis = oldMtime + 10_000L,
+            )
+        }
+        deleteDao.upsertVaultState(
+            SyncVaultStateEntity(
+                vaultId = deleteVault.id.value,
+                targetKey = targetKey,
+                hasCompletedInitialSync = true,
+                lastSyncAtMillis = oldMtime + 10_000L,
+                lastOutcome = SyncRunOutcome.SUCCEEDED.name,
+                lastUploaded = 0,
+                lastDownloaded = 0,
+                lastDeletedLocal = 0,
+                lastDeletedRemote = 0,
+                lastConflicts = 0,
+                lastFailed = 0,
+                lastSkipped = 0,
+                lastErrorMessage = null,
+            ),
+        )
+        deleteDao.upsertEntries(deleteEntries)
+        deleteDao.resetMetrics()
+
+        val deleteEngine = SyncEngine(FakeS3Server(bucket = syncConfig.bucket).toS3Client(), deleteDao, deleteNoteAccess)
+        var loopChecks = 0
+        var abortedOnItem = false
+        try {
+            deleteEngine.sync(
+                vault = deleteVault,
+                config = syncConfig,
+                checkVaultStillActive = {
+                    loopChecks++
+                    if (!abortedOnItem && loopChecks == 12) {
+                        abortedOnItem = true
+                        throw CancellationException("Cancelled after 7 deletions")
+                    }
+                },
+                onProgress = { _, _, _ -> },
+            )
+            fail("Expected CancellationException")
+        } catch (_: CancellationException) {
+            // expected
+        }
+
+        // 7 items completed before the 8th check threw
+        assertEquals(8, deleteDao.entriesFor(deleteVault.id.value, targetKey).size)
+        assertEquals(0, deleteDao.deleteEntryCalls)
+        assertEquals(1, deleteDao.applyBaselineDeltaCalls)
+        assertEquals(1, deleteDao.deleteEntriesCalls)
+        val extCall = deleteNoteAccess.externalChangesCalls.single()
+        assertEquals(7, extCall.removedNotes.size)
+        assertTrue(extCall.changedNotes.isEmpty())
+    }
+
+    @Test
+    fun `benchmark 500 AdoptMatched and 200 DeleteLocal markdown items confirms O(N over B) DAO commits and O(1) index writes`() = runTest {
+        val adoptCount = 500
+        val deleteCount = 200
+        val oldMtime = 1_600_000_000_000L
+        val remoteStore = FakeS3Server(bucket = syncConfig.bucket)
+
+        for (i in 1..adoptCount) {
+            val rel = "bench/note-${i.toString().padStart(3, '0')}.md"
+            val content = "# Benchmark Note $i\nBody content $i\n"
+            val bytes = content.toByteArray(Charsets.UTF_8)
+            val file = writeVaultFile(rel, content)
+            assertTrue(file.setLastModified(oldMtime))
+            remoteStore.putObject("vault/$rel", bytes, md5Hex(bytes))
+        }
+
+        val engine = SyncEngine(remoteStore.toS3Client(), dao, noteAccess)
+        dao.resetMetrics()
+        noteAccess.externalChangesCalls.clear()
+
+        val adoptStartNanos = System.nanoTime()
+        val adoptSummary = engine.sync(
+            vault = vault,
+            config = syncConfig,
+            checkVaultStillActive = {},
+            onProgress = { _, _, _ -> },
+        )
+        val adoptElapsedMs = (System.nanoTime() - adoptStartNanos) / 1_000_000.0
+
+        val expectedAdoptBatches = (adoptCount + SyncEngine.BASELINE_FLUSH_THRESHOLD - 1) / SyncEngine.BASELINE_FLUSH_THRESHOLD
+        val adoptBatches = dao.applyBaselineDeltaCalls
+        assertEquals(SyncRunOutcome.SUCCEEDED, adoptSummary.outcome)
+        assertEquals(0, adoptSummary.failed)
+        assertEquals(adoptCount, dao.entriesFor(vault.id.value, targetKey).size)
+        assertEquals(adoptCount, dao.entriesCountAtVaultStateUpsert)
+        assertEquals(0, dao.upsertEntryCalls)
+        assertEquals(0, dao.deleteEntryCalls)
+        assertEquals(expectedAdoptBatches, adoptBatches)
+        assertEquals(expectedAdoptBatches, dao.upsertEntriesCalls)
+        assertTrue(noteAccess.externalChangesCalls.isEmpty())
+
+        // Remove 200 markdown objects from remote to trigger 200 DeleteLocal items
+        val removedPaths = (1..deleteCount).map { i ->
+            "bench/note-${i.toString().padStart(3, '0')}.md"
+        }
+        for (rel in removedPaths) {
+            remoteStore.objects.remove("vault/$rel")
+        }
+
+        dao.resetMetrics()
+        noteAccess.trashCalls.clear()
+        noteAccess.externalChangesCalls.clear()
+
+        val deleteStartNanos = System.nanoTime()
+        val deleteSummary = engine.sync(
+            vault = vault,
+            config = syncConfig,
+            checkVaultStillActive = {},
+            onProgress = { _, _, _ -> },
+        )
+        val deleteElapsedMs = (System.nanoTime() - deleteStartNanos) / 1_000_000.0
+
+        val expectedDeleteBatches = (deleteCount + SyncEngine.BASELINE_FLUSH_THRESHOLD - 1) / SyncEngine.BASELINE_FLUSH_THRESHOLD
+        assertEquals(SyncRunOutcome.SUCCEEDED, deleteSummary.outcome)
+        assertEquals(deleteCount, deleteSummary.deletedLocal)
+        assertEquals(0, deleteSummary.failed)
+        assertEquals(adoptCount - deleteCount, dao.entriesFor(vault.id.value, targetKey).size)
+        assertEquals(adoptCount - deleteCount, dao.entriesCountAtVaultStateUpsert)
+        assertEquals(0, dao.upsertEntryCalls)
+        assertEquals(0, dao.deleteEntryCalls)
+        assertEquals(expectedDeleteBatches, dao.applyBaselineDeltaCalls)
+        assertEquals(expectedDeleteBatches, dao.deleteEntriesCalls)
+        assertEquals(deleteCount, noteAccess.trashCalls.size)
+
+        // O(1) NoteIndex apply pass via applyExternalChanges
+        val extCall = noteAccess.externalChangesCalls.single()
+        assertTrue(extCall.changedNotes.isEmpty())
+        assertEquals(removedPaths.map(::NotePath).toSet(), extCall.removedNotes.toSet())
+        assertFalse(extCall.attachmentsChanged)
+
+        println(
+            "SyncEngine benchmark: adopt($adoptCount) -> $adoptBatches batches (${String.format(Locale.US, "%.1f", adoptElapsedMs)} ms), " +
+                "deleteLocal($deleteCount) -> ${dao.applyBaselineDeltaCalls} DAO batches, ${noteAccess.externalChangesCalls.size} index apply (${String.format(Locale.US, "%.1f", deleteElapsedMs)} ms)",
+        )
     }
 
     private suspend fun seedCompletedInitialSync() {
@@ -643,21 +878,60 @@ class SyncEngineMockTest {
         private val entries = LinkedHashMap<Triple<String, String, String>, SyncEntryEntity>()
         private val vaultStates = MutableStateFlow<Map<Pair<String, String>, SyncVaultStateEntity>>(emptyMap())
 
+        var upsertEntryCalls = 0
+        var upsertEntriesCalls = 0
+        var deleteEntryCalls = 0
+        var deleteEntriesCalls = 0
+        var applyBaselineDeltaCalls = 0
+        val deleteChunkSizes = mutableListOf<Int>()
+        var entriesCountAtVaultStateUpsert: Int? = null
+
+        fun resetMetrics() {
+            upsertEntryCalls = 0
+            upsertEntriesCalls = 0
+            deleteEntryCalls = 0
+            deleteEntriesCalls = 0
+            applyBaselineDeltaCalls = 0
+            deleteChunkSizes.clear()
+            entriesCountAtVaultStateUpsert = null
+        }
+
         override suspend fun entriesFor(vaultId: String, targetKey: String): List<SyncEntryEntity> =
             entries.values.filter { it.vaultId == vaultId && it.targetKey == targetKey }
 
         override suspend fun upsertEntry(entry: SyncEntryEntity) {
+            upsertEntryCalls++
             entries[Triple(entry.vaultId, entry.targetKey, entry.path)] = entry
         }
 
         override suspend fun upsertEntries(entries: List<SyncEntryEntity>) {
+            upsertEntriesCalls++
             for (entry in entries) {
-                upsertEntry(entry)
+                this.entries[Triple(entry.vaultId, entry.targetKey, entry.path)] = entry
             }
         }
 
         override suspend fun deleteEntry(vaultId: String, targetKey: String, path: String) {
+            deleteEntryCalls++
             entries.remove(Triple(vaultId, targetKey, path))
+        }
+
+        override suspend fun deleteEntries(vaultId: String, targetKey: String, paths: List<String>) {
+            deleteEntriesCalls++
+            deleteChunkSizes += paths.size
+            for (path in paths) {
+                entries.remove(Triple(vaultId, targetKey, path))
+            }
+        }
+
+        override suspend fun applyBaselineDelta(
+            vaultId: String,
+            targetKey: String,
+            upserts: List<SyncEntryEntity>,
+            deletes: List<String>,
+        ) {
+            applyBaselineDeltaCalls++
+            super.applyBaselineDelta(vaultId, targetKey, upserts, deletes)
         }
 
         override fun observeVaultState(vaultId: String, targetKey: String): Flow<SyncVaultStateEntity?> =
@@ -667,6 +941,9 @@ class SyncEngineMockTest {
             vaultStates.value[vaultId to targetKey]
 
         override suspend fun upsertVaultState(state: SyncVaultStateEntity) {
+            entriesCountAtVaultStateUpsert = entries.values.count {
+                it.vaultId == state.vaultId && it.targetKey == state.targetKey
+            }
             vaultStates.value = vaultStates.value + ((state.vaultId to state.targetKey) to state)
         }
     }
