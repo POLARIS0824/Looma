@@ -249,6 +249,7 @@ private fun AssistantMessage(
         if (message.text.isNotBlank()) {
             AgentMarkdown(
                 markdown = message.text,
+                isStreaming = running,
                 modifier = Modifier.fillMaxWidth(),
             )
         }

@@ -80,6 +80,28 @@ internal sealed interface AgentRunUpdate {
     ) : AgentRunUpdate
 }
 
+internal interface AgentRuntime : AutoCloseable {
+    suspend fun run(
+        prompt: String,
+        connection: ProviderConnection?,
+        modelId: String,
+        effort: ThinkingEffort,
+        onUpdate: (AgentRunUpdate) -> Unit,
+    ): String
+
+    suspend fun listSessions(vaultId: VaultId): List<AgentSessionSummary>
+
+    suspend fun loadSession(vaultId: VaultId, sessionId: String): List<AgentMessage>
+
+    suspend fun deleteSession(vaultId: VaultId, sessionId: String)
+
+    suspend fun listSkills(vault: Vault?): List<AgentSkillInfo>
+
+    fun cancelActiveLocal()
+
+    fun reset()
+}
+
 internal class AdkAgentRuntime(
     private val context: Context,
     private val notes: NoteStore,
@@ -96,7 +118,7 @@ internal class AdkAgentRuntime(
         AppSearchMemoryService.fromContext(context.applicationContext)
     },
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-) : AutoCloseable {
+) : AgentRuntime {
     constructor(
         context: Context,
         notes: NoteStore,
@@ -139,7 +161,7 @@ internal class AdkAgentRuntime(
 
     val currentSessionId: String? get() = active?.sessionId ?: preferredSessionId
 
-    suspend fun run(
+    override suspend fun run(
         prompt: String,
         connection: ProviderConnection?,
         modelId: String,
@@ -253,7 +275,7 @@ internal class AdkAgentRuntime(
         session.sessionId
     }
 
-    suspend fun listSessions(vaultId: VaultId): List<AgentSessionSummary> = withContext(ioDispatcher) {
+    override suspend fun listSessions(vaultId: VaultId): List<AgentSessionSummary> = withContext(ioDispatcher) {
         try {
             val service = sessionService.get()
             val userId = userIdFor(vaultId)
@@ -277,7 +299,7 @@ internal class AdkAgentRuntime(
         }
     }
 
-    suspend fun loadSession(vaultId: VaultId, sessionId: String): List<AgentMessage> = withContext(ioDispatcher) {
+    override suspend fun loadSession(vaultId: VaultId, sessionId: String): List<AgentMessage> = withContext(ioDispatcher) {
         val service = sessionService.get()
         val key = SessionKey(APP_NAME, userIdFor(vaultId), sessionId)
         val session = service.getSession(key) ?: return@withContext emptyList()
@@ -289,7 +311,7 @@ internal class AdkAgentRuntime(
         SessionEventMapper.toMessages(events)
     }
 
-    suspend fun deleteSession(vaultId: VaultId, sessionId: String) = withContext(ioDispatcher) {
+    override suspend fun deleteSession(vaultId: VaultId, sessionId: String) = withContext(ioDispatcher) {
         val service = sessionService.get()
         val key = SessionKey(APP_NAME, userIdFor(vaultId), sessionId)
         runCatching { service.deleteSession(key) }
@@ -298,7 +320,7 @@ internal class AdkAgentRuntime(
         }
     }
 
-    suspend fun listSkills(vault: Vault?): List<AgentSkillInfo> = withContext(ioDispatcher) {
+    override suspend fun listSkills(vault: Vault?): List<AgentSkillInfo> = withContext(ioDispatcher) {
         LoomaSkillSource.forVault(context, vault?.rootPath, disabledSkills).listAllSummaries()
     }
 
@@ -331,11 +353,11 @@ internal class AdkAgentRuntime(
         }
     }
 
-    fun cancelActiveLocal() {
+    override fun cancelActiveLocal() {
         localEngine.cancelActive()
     }
 
-    fun reset() {
+    override fun reset() {
         resetRunnerOnly()
         preferredSessionId = null
     }

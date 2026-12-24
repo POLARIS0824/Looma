@@ -14,6 +14,7 @@ import com.example.looma.core.vault.VaultRepository
 import com.example.looma.feature.agent.data.AdkAgentRuntime
 import com.example.looma.feature.agent.data.AgentProviderRepository
 import com.example.looma.feature.agent.data.AgentRunUpdate
+import com.example.looma.feature.agent.data.AgentRuntime
 import com.example.looma.feature.agent.data.local.InstalledLocalModel
 import com.example.looma.feature.agent.data.local.LocalModelEngineManager
 import com.example.looma.feature.agent.data.local.LocalModelRepository
@@ -36,11 +37,13 @@ import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -49,9 +52,10 @@ internal class AgentViewModel(
     private val repository: AgentProviderRepository,
     private val localModels: LocalModelRepository,
     private val localEngine: LocalModelEngineManager,
-    private val runtime: AdkAgentRuntime,
+    private val runtime: AgentRuntime,
     private val vaults: VaultRepository,
     private val notes: NoteStore,
+    private val flushIntervalMs: Long = STREAM_FLUSH_INTERVAL_MS,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(AgentUiState())
     val uiState: StateFlow<AgentUiState> = _uiState.asStateFlow()
@@ -228,6 +232,13 @@ internal class AgentViewModel(
         }
 
         runJob = viewModelScope.launch {
+            val buffer = StreamingReplyBuffer()
+            val flushJob = launch {
+                while (isActive) {
+                    delay(flushIntervalMs)
+                    flushBuffered(assistantId, buffer)
+                }
+            }
             try {
                 val connection = if (selection.isLocal) {
                     null
@@ -242,13 +253,15 @@ internal class AgentViewModel(
                     effort = selection.effort,
                     onUpdate = { update ->
                         when (update) {
-                            is AgentRunUpdate.Text -> appendAssistantText(assistantId, update.text)
-                            is AgentRunUpdate.Thinking -> appendAssistantThinking(assistantId, update.text)
-                            is AgentRunUpdate.ToolStarted -> startTool(assistantId, update)
-                            is AgentRunUpdate.ToolFinished -> finishTool(assistantId, update)
+                            is AgentRunUpdate.Text -> buffer.appendText(update.text)
+                            is AgentRunUpdate.Thinking -> buffer.appendThinking(update.text)
+                            is AgentRunUpdate.ToolStarted -> startTool(assistantId, update, buffer)
+                            is AgentRunUpdate.ToolFinished -> finishTool(assistantId, update, buffer)
                         }
                     },
                 )
+                flushJob.cancel()
+                val (finalText, finalThinking) = buffer.snapshot()
                 _uiState.update { current ->
                     current.copy(
                         currentSessionId = sessionId,
@@ -257,6 +270,8 @@ internal class AgentViewModel(
                                 message
                             } else {
                                 val finalized = message.copy(
+                                    text = finalText,
+                                    thinking = finalThinking,
                                     tools = message.tools.map { call ->
                                         if (call.isRunning) call.copy(status = AgentToolStatus.FAILED) else call
                                     },
@@ -272,11 +287,15 @@ internal class AgentViewModel(
                 }
                 refreshSessions(activeVault?.id)
             } catch (cancel: CancellationException) {
+                flushJob.cancel()
+                val (finalText, finalThinking) = buffer.snapshot()
                 _uiState.update { current ->
                     current.copy(
                         messages = current.messages.map { message ->
                             if (message.id == assistantId) {
                                 message.copy(
+                                    text = finalText,
+                                    thinking = finalThinking,
                                     cancelled = true,
                                     tools = message.tools.map { call ->
                                         if (call.isRunning) call.copy(status = AgentToolStatus.FAILED) else call
@@ -290,12 +309,16 @@ internal class AgentViewModel(
                 }
                 throw cancel
             } catch (error: Throwable) {
+                flushJob.cancel()
+                val (finalText, finalThinking) = buffer.snapshot()
                 val failure = error.toAgentFailure()
                 _uiState.update { current ->
                     current.copy(
                         messages = current.messages.map { message ->
                             if (message.id == assistantId) {
                                 message.copy(
+                                    text = finalText,
+                                    thinking = finalThinking,
                                     failure = failure,
                                     tools = message.tools.map { call ->
                                         if (call.isRunning) call.copy(status = AgentToolStatus.FAILED) else call
@@ -308,6 +331,7 @@ internal class AgentViewModel(
                     )
                 }
             } finally {
+                flushJob.cancel()
                 runJob = null
                 _uiState.update { it.copy(running = false) }
             }
@@ -471,55 +495,62 @@ internal class AgentViewModel(
         runJob = null
     }
 
-    private fun appendAssistantText(messageId: Long, chunk: String) {
+    private fun flushBuffered(messageId: Long, buffer: StreamingReplyBuffer) {
+        val snapshot = buffer.snapshotIfDirty() ?: return
+        val (text, thinking) = snapshot
         _uiState.update { current ->
             current.copy(
                 messages = current.messages.map { message ->
                     if (message.id != messageId) {
                         message
                     } else {
-                        message.copy(text = message.text + chunk)
+                        message.copy(text = text, thinking = thinking)
                     }
                 },
             )
         }
     }
 
-    private fun appendAssistantThinking(messageId: Long, chunk: String) {
+    private fun startTool(
+        messageId: Long,
+        update: AgentRunUpdate.ToolStarted,
+        buffer: StreamingReplyBuffer,
+    ) {
+        val pending = buffer.snapshotIfDirty()
         _uiState.update { current ->
             current.copy(
                 messages = current.messages.map { message ->
                     if (message.id != messageId) {
                         message
                     } else {
-                        message.copy(thinking = message.thinking + chunk)
+                        val updated = if (pending != null) {
+                            message.copy(text = pending.first, thinking = pending.second)
+                        } else {
+                            message
+                        }
+                        if (updated.tools.none { it.id == update.id }) {
+                            updated.copy(
+                                tools = updated.tools + AgentToolCall(
+                                    id = update.id,
+                                    name = update.name,
+                                    argumentsJson = update.argumentsJson,
+                                ),
+                            )
+                        } else {
+                            updated
+                        }
                     }
                 },
             )
         }
     }
 
-    private fun startTool(messageId: Long, update: AgentRunUpdate.ToolStarted) {
-        _uiState.update { current ->
-            current.copy(
-                messages = current.messages.map { message ->
-                    if (message.id == messageId && message.tools.none { it.id == update.id }) {
-                        message.copy(
-                            tools = message.tools + AgentToolCall(
-                                id = update.id,
-                                name = update.name,
-                                argumentsJson = update.argumentsJson,
-                            ),
-                        )
-                    } else {
-                        message
-                    }
-                },
-            )
-        }
-    }
-
-    private fun finishTool(messageId: Long, update: AgentRunUpdate.ToolFinished) {
+    private fun finishTool(
+        messageId: Long,
+        update: AgentRunUpdate.ToolFinished,
+        buffer: StreamingReplyBuffer,
+    ) {
+        val pending = buffer.snapshotIfDirty()
         _uiState.update { current ->
             current.copy(
                 messages = current.messages.map { message ->
@@ -543,9 +574,47 @@ internal class AgentViewModel(
                             status = status,
                         )
                     }
-                    message.copy(tools = calls)
+                    message.copy(
+                        text = pending?.first ?: message.text,
+                        thinking = pending?.second ?: message.thinking,
+                        tools = calls,
+                    )
                 },
             )
+        }
+    }
+
+    private class StreamingReplyBuffer {
+        private val lock = Any()
+        private val textBuffer = StringBuilder()
+        private val thinkingBuffer = StringBuilder()
+        private var dirty = false
+
+        fun appendText(chunk: String) {
+            if (chunk.isEmpty()) return
+            synchronized(lock) {
+                textBuffer.append(chunk)
+                dirty = true
+            }
+        }
+
+        fun appendThinking(chunk: String) {
+            if (chunk.isEmpty()) return
+            synchronized(lock) {
+                thinkingBuffer.append(chunk)
+                dirty = true
+            }
+        }
+
+        fun snapshotIfDirty(): Pair<String, String>? = synchronized(lock) {
+            if (!dirty) return null
+            dirty = false
+            textBuffer.toString() to thinkingBuffer.toString()
+        }
+
+        fun snapshot(): Pair<String, String> = synchronized(lock) {
+            dirty = false
+            textBuffer.toString() to thinkingBuffer.toString()
         }
     }
 
@@ -557,6 +626,8 @@ internal class AgentViewModel(
     )
 
     companion object {
+        internal const val STREAM_FLUSH_INTERVAL_MS = 50L
+
         fun factory(
             context: Context,
             repository: AgentProviderRepository,
