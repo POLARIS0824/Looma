@@ -231,8 +231,9 @@ fun LoomaNavGraph(
                 )
             }
             entry<LoomaRoute.Agent>(metadata = fadeMetadata) {
+                val factory = remember(app) { app.agent.agentViewModelFactory() }
                 AgentRoute(
-                    viewModel = viewModel(factory = app.agent.agentViewModelFactory()),
+                    viewModel = viewModel(factory = factory),
                     onOpenSaved = { noteId -> backStack.add(LoomaRoute.Note.from(noteId)) },
                     onManageProviders = {
                         if (backStack.lastOrNull() == LoomaRoute.Agent) {
@@ -243,8 +244,9 @@ fun LoomaNavGraph(
                 )
             }
             entry<LoomaRoute.ModelProviders> {
+                val factory = remember(app) { app.agent.modelProvidersViewModelFactory() }
                 ModelProvidersRoute(
-                    viewModel = viewModel(factory = app.agent.modelProvidersViewModelFactory()),
+                    viewModel = viewModel(factory = factory),
                     onAdd = {
                         if (backStack.lastOrNull() == LoomaRoute.ModelProviders) {
                             backStack.add(LoomaRoute.ModelProviderEdit())

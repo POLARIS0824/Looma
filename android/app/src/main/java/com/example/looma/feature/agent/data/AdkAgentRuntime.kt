@@ -49,6 +49,11 @@ import java.io.IOException
 import java.net.SocketTimeoutException
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 
 internal class AgentOperationException(
@@ -84,10 +89,49 @@ internal class AdkAgentRuntime(
     private val models: AgentModelFactory,
     private val localEngine: LocalModelEngineManager,
     private val disabledSkills: () -> Set<String>,
-    private val sessionService: SessionService = RoomSessionService.fromContext(context.applicationContext),
-    private val memoryService: MemoryService = AppSearchMemoryService.fromContext(context.applicationContext),
+    sessionServiceFactory: () -> SessionService = {
+        RoomSessionService.fromContext(context.applicationContext)
+    },
+    memoryServiceFactory: () -> MemoryService = {
+        AppSearchMemoryService.fromContext(context.applicationContext)
+    },
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : AutoCloseable {
+    constructor(
+        context: Context,
+        notes: NoteStore,
+        noteIndex: NoteIndex,
+        vaults: VaultRepository,
+        search: NoteSearch,
+        models: AgentModelFactory,
+        localEngine: LocalModelEngineManager,
+        disabledSkills: () -> Set<String>,
+        sessionService: SessionService,
+        memoryService: MemoryService,
+    ) : this(
+        context = context,
+        notes = notes,
+        noteIndex = noteIndex,
+        vaults = vaults,
+        search = search,
+        models = models,
+        localEngine = localEngine,
+        disabledSkills = disabledSkills,
+        sessionServiceFactory = { sessionService },
+        memoryServiceFactory = { memoryService },
+    )
+
+    private val sessionService = LazyCloseable(ioDispatcher, sessionServiceFactory)
+    private val memoryService = LazyCloseable(ioDispatcher, memoryServiceFactory)
+    private val sessionLock = Any()
+
+    @Volatile
+    private var closed = false
+
+    @Volatile
     private var active: ActiveSession? = null
+
+    @Volatile
     private var preferredSessionId: String? = null
 
     @Volatile
@@ -101,7 +145,7 @@ internal class AdkAgentRuntime(
         modelId: String,
         effort: ThinkingEffort,
         onUpdate: (AgentRunUpdate) -> Unit,
-    ): String {
+    ): String = withContext(ioDispatcher) {
         val vault = vaults.requireCurrentVault()
         val isLocal = connection == null
         val session = sessionFor(vault, connection, modelId, effort, prompt)
@@ -181,14 +225,16 @@ internal class AdkAgentRuntime(
             }
 
             if (newTurnEvents.isNotEmpty()) {
-                runCatching {
-                    memoryService.addEventsToMemory(
+                try {
+                    memoryService.get().addEventsToMemory(
                         appName = APP_NAME,
                         userId = userId,
                         events = newTurnEvents,
                         sessionId = session.sessionId,
                     )
-                }.onFailure { error ->
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (error: Throwable) {
                     Log.w(TAG, "Failed to ingest turn into AppSearch memory", error)
                 }
             }
@@ -204,47 +250,57 @@ internal class AdkAgentRuntime(
             if (isLocal) localEngine.cancelActive()
             throw cancel
         }
-        return session.sessionId
+        session.sessionId
     }
 
-    suspend fun listSessions(vaultId: VaultId): List<AgentSessionSummary> = runCatching {
-        val userId = userIdFor(vaultId)
-        val response = sessionService.listSessions(APP_NAME, userId)
-        response.sessions
-            .map { session ->
-                val stateTitle = (session.state[SessionEventMapper.STATE_TITLE_KEY] as? String)?.trim().orEmpty()
-                val fallbackEvents = if (stateTitle.isEmpty() && session.events.isEmpty()) {
-                    runCatching { sessionService.listEvents(session.key).events }.getOrDefault(emptyList())
-                } else {
-                    emptyList()
+    suspend fun listSessions(vaultId: VaultId): List<AgentSessionSummary> = withContext(ioDispatcher) {
+        try {
+            val service = sessionService.get()
+            val userId = userIdFor(vaultId)
+            val response = service.listSessions(APP_NAME, userId)
+            response.sessions
+                .map { session ->
+                    val stateTitle = (session.state[SessionEventMapper.STATE_TITLE_KEY] as? String)?.trim().orEmpty()
+                    val fallbackEvents = if (stateTitle.isEmpty() && session.events.isEmpty()) {
+                        runCatching { service.listEvents(session.key).events }.getOrDefault(emptyList())
+                    } else {
+                        emptyList()
+                    }
+                    SessionEventMapper.toSummary(session, fallbackEvents)
                 }
-                SessionEventMapper.toSummary(session, fallbackEvents)
-            }
-            .filter { it.sessionId.isNotBlank() && it.title.isNotBlank() }
-            .sortedByDescending { it.updatedAtMillis }
-    }.getOrDefault(emptyList())
+                .filter { it.sessionId.isNotBlank() && it.title.isNotBlank() }
+                .sortedByDescending { it.updatedAtMillis }
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
 
-    suspend fun loadSession(vaultId: VaultId, sessionId: String): List<AgentMessage> {
+    suspend fun loadSession(vaultId: VaultId, sessionId: String): List<AgentMessage> = withContext(ioDispatcher) {
+        val service = sessionService.get()
         val key = SessionKey(APP_NAME, userIdFor(vaultId), sessionId)
-        val session = sessionService.getSession(key) ?: return emptyList()
+        val session = service.getSession(key) ?: return@withContext emptyList()
         val events = session.events.ifEmpty {
-            runCatching { sessionService.listEvents(key).events }.getOrDefault(emptyList())
+            runCatching { service.listEvents(key).events }.getOrDefault(emptyList())
         }
         resetRunnerOnly()
         preferredSessionId = sessionId
-        return SessionEventMapper.toMessages(events)
+        SessionEventMapper.toMessages(events)
     }
 
-    suspend fun deleteSession(vaultId: VaultId, sessionId: String) {
+    suspend fun deleteSession(vaultId: VaultId, sessionId: String) = withContext(ioDispatcher) {
+        val service = sessionService.get()
         val key = SessionKey(APP_NAME, userIdFor(vaultId), sessionId)
-        runCatching { sessionService.deleteSession(key) }
+        runCatching { service.deleteSession(key) }
         if (active?.sessionId == sessionId || preferredSessionId == sessionId) {
             reset()
         }
     }
 
-    suspend fun listSkills(vault: Vault?): List<AgentSkillInfo> =
+    suspend fun listSkills(vault: Vault?): List<AgentSkillInfo> = withContext(ioDispatcher) {
         LoomaSkillSource.forVault(context, vault?.rootPath, disabledSkills).listAllSummaries()
+    }
 
     suspend fun testConnection(connection: ProviderConnection, modelId: String, effort: ThinkingEffort) {
         val sessionId = UUID.randomUUID().toString()
@@ -285,15 +341,19 @@ internal class AdkAgentRuntime(
     }
 
     override fun close() {
+        closed = true
         reset()
-        runCatching { (sessionService as? AutoCloseable)?.close() }
-        runCatching { (memoryService as? AutoCloseable)?.close() }
+        sessionService.close()
+        memoryService.close()
     }
 
     private fun resetRunnerOnly() {
-        val previous = active
-        active = null
-        activeTarget = null
+        val previous = synchronized(sessionLock) {
+            val current = active
+            active = null
+            activeTarget = null
+            current
+        }
         runCatching { previous?.runner?.close() }
     }
 
@@ -364,26 +424,42 @@ internal class AdkAgentRuntime(
             rootAgent = agent,
             eventsCompactionConfig = compaction,
         )
+        val resolvedSessionService = sessionService.get()
+        val resolvedMemoryService = memoryService.get()
         val runner = InMemoryRunner(
             app = app,
-            sessionService = sessionService,
-            memoryService = memoryService,
+            sessionService = resolvedSessionService,
+            memoryService = resolvedMemoryService,
         )
-        return ActiveSession(
+        val created = ActiveSession(
             runner = runner,
             sessionId = sessionId,
             vaultId = vault.id,
             key = key,
-        ).also { active = it }
+        )
+        val discard = synchronized(sessionLock) {
+            if (closed) {
+                true
+            } else {
+                active = created
+                false
+            }
+        }
+        if (discard) {
+            runCatching { runner.close() }
+            throw CancellationException("AdkAgentRuntime is closed")
+        }
+        return created
     }
 
     private suspend fun ensurePersistedSession(vaultId: VaultId, sessionId: String, initialPrompt: String) {
+        val service = sessionService.get()
         val key = SessionKey(APP_NAME, userIdFor(vaultId), sessionId)
-        val existing = runCatching { sessionService.getSession(key) }.getOrNull()
+        val existing = runCatching { service.getSession(key) }.getOrNull()
         if (existing == null) {
             val title = SessionEventMapper.deriveTitle(initialPrompt)
             val initialState = if (title.isNotEmpty()) mapOf(SessionEventMapper.STATE_TITLE_KEY to title) else emptyMap()
-            sessionService.createSession(key, initialState)
+            service.createSession(key, initialState)
         }
     }
 
@@ -461,6 +537,55 @@ internal class AdkAgentRuntime(
         val vaultId: VaultId,
         val key: SessionKeySpec,
     )
+
+    private class LazyCloseable<T>(
+        private val ioDispatcher: CoroutineDispatcher,
+        private val factory: () -> T,
+    ) : AutoCloseable {
+        private val lock = Any()
+        private val createMutex = Mutex()
+
+        @Volatile
+        private var instance: T? = null
+
+        @Volatile
+        private var closed = false
+
+        suspend fun get(): T {
+            if (closed) throw CancellationException("AdkAgentRuntime is closed")
+            instance?.let { return it }
+            return withContext(ioDispatcher) {
+                createMutex.withLock {
+                    if (closed) throw CancellationException("AdkAgentRuntime is closed")
+                    instance?.let { return@withLock it }
+                    val created = factory()
+                    val discard = synchronized(lock) {
+                        if (closed) {
+                            true
+                        } else {
+                            instance = created
+                            false
+                        }
+                    }
+                    if (discard) {
+                        runCatching { (created as? AutoCloseable)?.close() }
+                        throw CancellationException("AdkAgentRuntime is closed")
+                    }
+                    created
+                }
+            }
+        }
+
+        override fun close() {
+            val toClose = synchronized(lock) {
+                closed = true
+                val existing = instance
+                instance = null
+                existing
+            }
+            runCatching { (toClose as? AutoCloseable)?.close() }
+        }
+    }
 
     private companion object {
         const val TAG = "AdkAgentRuntime"

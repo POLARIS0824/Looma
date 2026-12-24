@@ -16,6 +16,7 @@ import com.example.looma.feature.agent.domain.LocalModelState
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -24,6 +25,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -40,29 +43,26 @@ internal data class InstalledLocalModel(
 internal class LocalModelRepository(
     private val context: Context,
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    val catalog: GenerationModelCatalog = GenerationModelCatalog(context),
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
-    val catalog = GenerationModelCatalog(context)
-    private val directory = File(context.noBackupFilesDir, "generation")
-    private val downloader = ModelFileDownloader(directory)
-    val importedFile: File = File(directory, IMPORTED_FILE_NAME)
+    private val directory by lazy { File(context.noBackupFilesDir, "generation") }
+    private val downloader by lazy { ModelFileDownloader(directory) }
+    val importedFile: File by lazy { File(directory, IMPORTED_FILE_NAME) }
     private val manager by lazy { WorkManager.getInstance(context) }
     private val version = MutableStateFlow(0)
+    private val migrationLock = Any()
 
-    init {
-        val legacy = File(context.noBackupFilesDir, LEGACY_FILE_NAME)
-        if (legacy.isFile && !importedFile.exists()) {
-            directory.mkdirs()
-            runCatching { Files.move(legacy.toPath(), importedFile.toPath(), StandardCopyOption.ATOMIC_MOVE) }
-        }
-    }
+    @Volatile
+    private var legacyMigrated = false
 
     val entries: StateFlow<List<LocalModelEntry>> = entriesFlow()
-        .stateIn(scope, SharingStarted.Eagerly, currentEntries(emptyMap()))
+        .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     val installed: StateFlow<List<InstalledLocalModel>> = entries
         .map { currentInstalled() }
-        .flowOn(Dispatchers.IO)
-        .stateIn(scope, SharingStarted.Eagerly, currentInstalled())
+        .flowOn(ioDispatcher)
+        .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     fun changed() = version.update { it + 1 }
 
@@ -116,7 +116,21 @@ internal class LocalModelRepository(
 
     private fun specFor(id: String): GenerationModelSpec? = catalog.spec(id.removePrefix(CATALOG_PREFIX))
 
-    private fun entriesFlow(): Flow<List<LocalModelEntry>> {
+    private fun ensureLegacyMigrated() {
+        if (legacyMigrated) return
+        synchronized(migrationLock) {
+            if (legacyMigrated) return
+            val legacy = File(context.noBackupFilesDir, LEGACY_FILE_NAME)
+            if (legacy.isFile && !importedFile.exists()) {
+                directory.mkdirs()
+                runCatching { Files.move(legacy.toPath(), importedFile.toPath(), StandardCopyOption.ATOMIC_MOVE) }
+            }
+            legacyMigrated = true
+        }
+    }
+
+    private fun entriesFlow(): Flow<List<LocalModelEntry>> = flow {
+        ensureLegacyMigrated()
         val workFlows = catalog.models.map { spec ->
             manager.getWorkInfosForUniqueWorkFlow(workName(spec)).map { list ->
                 spec.id to selectWorkInfo(list) { info -> info.state }
@@ -127,8 +141,8 @@ internal class LocalModelRepository(
         } else {
             combine(workFlows) { pairs -> pairs.toMap() }
         }
-        return combine(works, version) { infos, _ -> currentEntries(infos) }.flowOn(Dispatchers.IO)
-    }
+        emitAll(combine(works, version) { infos, _ -> currentEntries(infos) })
+    }.flowOn(ioDispatcher)
 
     private fun currentEntries(works: Map<String, WorkInfo?>): List<LocalModelEntry> = buildList {
         if (importedFile.isFile) {
@@ -174,11 +188,14 @@ internal class LocalModelRepository(
         }
     }
 
-    private fun currentInstalled(): List<InstalledLocalModel> = buildList {
-        if (importedFile.isFile) add(InstalledLocalModel(IMPORTED_MODEL_ID, null, importedFile, null))
-        for (spec in catalog.models) {
-            if (downloader.exists(spec.file)) {
-                add(InstalledLocalModel("$CATALOG_PREFIX${spec.id}", spec.name, downloader.file(spec.file), spec))
+    private fun currentInstalled(): List<InstalledLocalModel> {
+        ensureLegacyMigrated()
+        return buildList {
+            if (importedFile.isFile) add(InstalledLocalModel(IMPORTED_MODEL_ID, null, importedFile, null))
+            for (spec in catalog.models) {
+                if (downloader.exists(spec.file)) {
+                    add(InstalledLocalModel("$CATALOG_PREFIX${spec.id}", spec.name, downloader.file(spec.file), spec))
+                }
             }
         }
     }
