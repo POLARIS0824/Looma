@@ -71,10 +71,12 @@
   gap: 9px;
   padding: 7px 13px;
   border-radius: 99px;
-  background: rgba(255, 255, 255, 0.65);
-  border: 1px solid rgba(17, 19, 24, 0.08);
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid rgba(17, 19, 24, 0.14);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   font-size: 13px;
-  color: rgba(17, 19, 24, 0.72);
+  color: #111318;
   pointer-events: none;
 }
 
@@ -109,77 +111,15 @@
 
 .g-video__phone {
   position: relative;
-  height: min(64vh, 560px);
-  aspect-ratio: 540 / 1188;
+  width: min(100%, calc(min(68vh, 620px) * 720 / 1584));
+  height: auto;
+  max-width: 100%;
+  aspect-ratio: 720 / 1584;
   border-radius: 30px;
   overflow: hidden;
   background: #0e1014;
   border: 6px solid #16181f;
   box-shadow: 0 26px 50px -20px rgba(17, 24, 39, 0.42);
-}
-
-.g-video__reels {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.g-reel-btn {
-  border: 1px solid rgba(17, 19, 24, 0.14);
-  background: rgba(255, 255, 255, 0.65);
-  color: #1f242d;
-  padding: 9px 15px;
-  border-radius: 99px;
-  font-size: 13.5px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background-color 0.25s, color 0.25s, border-color 0.25s, transform 0.25s;
-}
-
-.g-reel-btn:hover {
-  border-color: #1a73e8;
-  color: #1a73e8;
-}
-
-.g-reel-btn.is-active {
-  background: #1a73e8;
-  border-color: #1a73e8;
-  color: #fff;
-}
-
-.g-video__toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-}
-
-.g-speed-btn {
-  border: 1px solid rgba(17, 19, 24, 0.16);
-  background: #ffffff;
-  color: #111318;
-  padding: 6px 12px;
-  border-radius: 99px;
-  font-size: 12.5px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background-color 0.2s, border-color 0.2s;
-}
-
-.g-speed-btn:hover {
-  border-color: #111318;
-}
-
-.g-video__note {
-  margin: 4px 0 0;
-  font-size: 13px;
-  line-height: 1.5;
-  color: rgba(17, 19, 24, 0.58);
-  padding: 10px 14px;
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.55);
-  border: 1px dashed rgba(17, 19, 24, 0.16);
-  max-width: 540px;
 }
 
 .g-video__phone video {
@@ -217,28 +157,22 @@
 }
 
 .g-chapter-btn {
-  border: 1.5px solid rgba(17, 19, 24, 0.22);
-  background: #ffffff;
+  border: 1px solid rgba(17, 19, 24, 0.14);
+  background: rgba(255, 255, 255, 0.72);
   color: #111318;
   padding: 8px 14px;
   border-radius: 99px;
   font-size: 13.5px;
   font-weight: 500;
   cursor: pointer;
-  transition: background-color 0.2s, color 0.2s, border-color 0.2s;
+  transition: background-color 0.25s, color 0.25s, border-color 0.25s;
 }
 
-.g-chapter-btn:hover {
-  border-color: #111318;
-  background: #eef2f8;
-  color: #111318;
-}
-
+.g-chapter-btn:hover,
 .g-chapter-btn.is-active {
   background: #111318;
   border-color: #111318;
-  color: #ffffff;
-  font-weight: 600;
+  color: #fff;
 }
 
 .g-video__btn {
@@ -252,6 +186,7 @@
   cursor: pointer;
   background: rgba(255, 255, 255, 0.86);
   backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   display: grid;
   place-items: center;
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.18);
@@ -325,6 +260,7 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
+  cursor: pointer;
   opacity: 0.28;
   transition: opacity 0.55s;
 }
@@ -371,7 +307,7 @@
 
 .g-feat__visual {
   position: sticky;
-  top: calc(50vh - min(40vw, 540px) / 2 + 20px);
+  top: max(calc(var(--nav-h) + 14px), calc(50vh - min(40vw, 540px) / 2 + 12px));
 }
 
 .g-tile {
@@ -405,8 +341,8 @@
 .uc {
   position: absolute;
   width: 47%;
-  left: calc(-6% + var(--i) * 16.5%);
-  top: calc(15% + var(--i) * 11.5%);
+  left: calc(5% + var(--i) * 14.5%);
+  top: calc(12% + var(--i) * 11.5%);
   padding: 5% 4.8%;
   border-radius: 9%;
   background: #eef2f7;
@@ -491,8 +427,9 @@
 
 .g-math-card {
   width: 100%;
+  max-width: 100%;
   border-radius: 22px;
-  padding: 22px;
+  padding: clamp(14px, 3vw, 22px);
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid rgba(255, 255, 255, 0.14);
   transform: scale(0.95);
@@ -505,20 +442,23 @@
 
 .g-math-card pre {
   margin: 10px 0 14px;
+  max-width: 100%;
+  overflow-x: auto;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12.5px;
+  font-size: clamp(11px, 2.7vw, 12.5px);
   line-height: 1.55;
   color: #c8dcf9;
   white-space: pre-wrap;
 }
 
 .g-math-formula {
-  padding: 14px 16px;
+  padding: clamp(10px, 2.4vw, 14px) clamp(12px, 2.6vw, 16px);
   border-radius: 14px;
   background: rgba(255, 255, 255, 0.08);
   text-align: center;
-  font-family: 'Times New Roman', Georgia, serif;
-  font-size: 22px;
+  font-family: 'Cambria Math', 'STIX Two Math', 'Times New Roman', Georgia, serif;
+  font-size: clamp(15px, 3.6vw, 22px);
+  overflow-x: auto;
   color: #ffffff;
   letter-spacing: 0.02em;
 }
@@ -544,24 +484,23 @@
 .g-layer--img {
   display: grid;
   grid-template-columns: 1fr 1fr;
+  grid-template-rows: minmax(0, 1fr);
   gap: 14px;
   padding: 24px 24px 44px;
   align-items: center;
 }
 
 .g-layer--img img {
-  width: 100%;
-  height: 100%;
-  max-height: 410px;
-  object-fit: contain;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  min-height: 0;
+  aspect-ratio: 1080 / 2424;
+  justify-self: center;
+  object-fit: cover;
   border-radius: 20px;
   filter: drop-shadow(0 18px 28px rgba(17, 45, 90, 0.24));
-}
-
-.g-video__phone video {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
 }
 
 .g-tile__dots {
@@ -587,6 +526,14 @@
 .g-tile[data-active='2'] .g-tile__dots i:nth-child(3) {
   width: 22px;
   background: rgba(17, 60, 120, 0.72);
+}
+
+.g-tile[data-active='1'] .g-tile__dots i {
+  background: rgba(255, 255, 255, 0.34);
+}
+
+.g-tile[data-active='1'] .g-tile__dots i:nth-child(2) {
+  background: rgba(255, 255, 255, 0.92);
 }
 
 /* Draggable screenshot marquee */
@@ -638,9 +585,9 @@
 
 .phone-card {
   flex: none;
-  width: clamp(205px, 17vw, 256px);
-  padding: 14px 12px 14px;
-  border-radius: 28px;
+  width: clamp(176px, 14.5vw, 214px);
+  padding: 12px 10px 12px;
+  border-radius: 26px;
   background: #ffffff;
   box-shadow: 0 1px 0 rgba(17, 19, 24, 0.05), 0 24px 40px -28px rgba(40, 60, 110, 0.35);
   transition: transform 0.55s var(--ease-out);
@@ -652,10 +599,9 @@
 .phone-card img {
   width: 100%;
   height: auto;
-  aspect-ratio: 1440 / 3168;
+  aspect-ratio: 1080 / 2424;
   object-fit: cover;
   border-radius: 18px;
-  display: block;
   pointer-events: none;
   user-select: none;
   -webkit-user-drag: none;

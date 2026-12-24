@@ -61,6 +61,7 @@ export type TickerFn = (t: number, dt: number) => void;
 export class LifecycleRegistry {
   private readonly cleanups: Array<() => void> = [];
   private readonly activeTickers = new Set<TickerFn>();
+  private readonly observedObservers = new WeakSet<IntersectionObserver>();
   private rafId = 0;
   private lastTime = 0;
 
@@ -92,7 +93,31 @@ export class LifecycleRegistry {
 
   observe(io: IntersectionObserver, target: Element): void {
     io.observe(target);
-    this.cleanups.push(() => io.disconnect());
+    if (!this.observedObservers.has(io)) {
+      this.observedObservers.add(io);
+      this.cleanups.push(() => {
+        io.disconnect();
+        this.observedObservers.delete(io);
+      });
+    }
+  }
+
+  observeResize(el: Element, fn: () => void): void {
+    if (typeof ResizeObserver !== 'undefined') {
+      let active = true;
+      const ro = new ResizeObserver(() => {
+        if (active) fn();
+      });
+      ro.observe(el);
+      this.cleanups.push(() => {
+        active = false;
+        ro.disconnect();
+      });
+      return;
+    }
+    if (typeof window !== 'undefined') {
+      this.listen(window, 'resize', fn);
+    }
   }
 
   interval(fn: () => void, ms: number): void {
@@ -106,53 +131,83 @@ export class LifecycleRegistry {
     return id;
   }
 
+  private addTicker(fn: TickerFn): void {
+    const wasEmpty = this.activeTickers.size === 0;
+    this.activeTickers.add(fn);
+    if (wasEmpty && this.activeTickers.size > 0) {
+      this.startLoop();
+    }
+  }
+
+  private removeTicker(fn: TickerFn): void {
+    this.activeTickers.delete(fn);
+    if (this.activeTickers.size === 0) {
+      this.stopLoop();
+    }
+  }
+
+  private stopLoop(): void {
+    if (this.rafId && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(this.rafId);
+    }
+    this.rafId = 0;
+  }
+
   startLoop(): void {
-    if (this.rafId || typeof requestAnimationFrame === 'undefined') return;
+    if (this.rafId || this.activeTickers.size === 0 || typeof requestAnimationFrame === 'undefined') return;
     this.lastTime = performance.now();
     const step = (now: number) => {
+      if (!this.rafId || this.activeTickers.size === 0) {
+        this.rafId = 0;
+        return;
+      }
       const dt = Math.min(48, Math.max(0, now - this.lastTime)) / 1000;
       this.lastTime = now;
       const t = now / 1000;
       for (const fn of this.activeTickers) fn(t, dt);
-      this.rafId = requestAnimationFrame(step);
-    };
-    this.rafId = requestAnimationFrame(step);
-    this.cleanups.push(() => {
-      if (this.rafId) {
-        cancelAnimationFrame(this.rafId);
+      if (this.activeTickers.size > 0 && this.rafId !== 0) {
+        this.rafId = requestAnimationFrame(step);
+      } else {
         this.rafId = 0;
       }
-      this.activeTickers.clear();
-    });
+    };
+    this.rafId = requestAnimationFrame(step);
   }
 
   whileVisible(el: Element, fn: TickerFn, margin = '120px'): void {
-    this.startLoop();
     if (typeof IntersectionObserver === 'undefined') {
-      this.activeTickers.add(fn);
+      this.addTicker(fn);
+      this.cleanups.push(() => this.removeTicker(fn));
       return;
     }
     let on = false;
+    let cleaned = false;
     const io = new IntersectionObserver(
-      ([entry]) => {
+      (entries) => {
+        if (cleaned) return;
+        const entry = entries[entries.length - 1];
         if (entry?.isIntersecting && !on) {
           on = true;
-          this.activeTickers.add(fn);
+          this.addTicker(fn);
         } else if (!entry?.isIntersecting && on) {
           on = false;
-          this.activeTickers.delete(fn);
+          this.removeTicker(fn);
         }
       },
       { rootMargin: margin },
     );
     io.observe(el);
     this.cleanups.push(() => {
+      cleaned = true;
+      on = false;
       io.disconnect();
-      this.activeTickers.delete(fn);
+      this.removeTicker(fn);
     });
   }
 
   disposeAll(): void {
+    this.activeTickers.clear();
+    this.stopLoop();
     while (this.cleanups.length) {
       const fn = this.cleanups.pop();
       try {

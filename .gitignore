@@ -12,6 +12,7 @@ android/.idea/
 .agents/tasks/*
 
 *.html
+!site/index.html
 *.mp4
 !docs/assets/demo.mp4
 weave-test-vault/

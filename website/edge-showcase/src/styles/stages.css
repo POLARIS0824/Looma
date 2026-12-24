@@ -1,0 +1,520 @@
+/* =========================================================================
+   Animated Feature Stages inside #showcase (notebook.google aesthetic)
+   ========================================================================= */
+
+.stage-win {
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  border-radius: 20px;
+  background: #ffffff;
+  border: 1px solid rgba(33, 34, 38, 0.06);
+  box-shadow: 0 12px 36px -18px rgba(33, 34, 38, 0.14);
+  padding: clamp(18px, 2.6vw, 28px);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.win-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(33, 34, 38, 0.07);
+}
+
+.win-prompt {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  color: #45474d;
+}
+
+.win-sub {
+  font-size: 12px;
+  color: #5f6368;
+}
+
+.win-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.win-seg {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 99px;
+  background: #f3f7fb;
+  gap: 2px;
+}
+
+.win-seg button {
+  border: 0;
+  background: transparent;
+  padding: 5px 12px;
+  border-radius: 99px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #5f6368;
+  cursor: pointer;
+  transition: background-color 0.2s, color 0.2s;
+}
+
+.win-seg button.is-active {
+  background: #ffffff;
+  color: #212226;
+  box-shadow: 0 1px 4px rgba(33, 34, 38, 0.1);
+}
+
+.win-ico-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 99px;
+  border: 1px solid rgba(33, 34, 38, 0.1);
+  background: #ffffff;
+  color: #45474d;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.win-ico-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.stage-win__foot {
+  padding-top: 10px;
+  border-top: 1px solid rgba(33, 34, 38, 0.07);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #5f6368;
+}
+
+/* Stage 0: Interactive Mind-Map Architecture Tree */
+.mind-canvas {
+  position: relative;
+  display: grid;
+  grid-template-columns: 142px 1fr 150px;
+  gap: 0;
+  align-items: center;
+  min-height: 278px;
+}
+
+.mind-svg {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.mind-line,
+.mind-line-out {
+  fill: none;
+  stroke: rgba(49, 134, 255, 0.22);
+  stroke-width: 1.4;
+  transition: stroke 0.25s, stroke-width 0.25s;
+}
+
+.mind-line.is-active,
+.mind-line-out.is-active {
+  stroke: #3186ff;
+  stroke-width: 2.2;
+}
+
+.mind-root {
+  position: relative;
+  z-index: 2;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: #edf4ff;
+  border: 1px solid rgba(49, 134, 255, 0.28);
+}
+
+.mind-root strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  color: #0b57d0;
+}
+
+.mind-root span {
+  display: block;
+  margin-top: 3px;
+  font-size: 11px;
+  color: #45474d;
+}
+
+.mind-layers {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: 278px;
+  padding: 14px 70px;
+}
+
+.mind-node {
+  text-align: left;
+  padding: 8px 13px;
+  border-radius: 12px;
+  border: 1px solid rgba(33, 34, 38, 0.08);
+  background: #ffffff;
+  cursor: pointer;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  transition: border-color 0.2s, background-color 0.2s, transform 0.2s;
+}
+
+.mind-node strong {
+  font-size: 13px;
+  font-weight: 560;
+  color: #212226;
+}
+
+.mind-node span {
+  font-size: 11px;
+  color: #5f6368;
+}
+
+.mind-node.is-active {
+  background: #edf4ff;
+  border-color: #3186ff;
+}
+
+.mind-node.is-active strong {
+  color: #0b57d0;
+}
+
+.mind-leaves {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.mind-leaf {
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: #f3f7fb;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  color: #212226;
+}
+
+/* Stage 1: Quizzes-Style Animated ADK Reasoning Rows */
+.agent-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.agent-row {
+  width: 100%;
+  text-align: left;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: #f7f9fc;
+  padding: 11px 14px;
+  display: grid;
+  grid-template-columns: 28px 118px 1fr;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  opacity: 0.62;
+  transition: opacity 0.25s, background-color 0.25s, border-color 0.25s;
+}
+
+.agent-row.is-done {
+  opacity: 0.9;
+}
+
+.agent-row.is-active {
+  opacity: 1;
+}
+
+.agent-row--blue.is-active {
+  background: #edf4ff;
+  border-color: rgba(49, 134, 255, 0.35);
+}
+
+.agent-row--green.is-active {
+  background: #e8f5ec;
+  border-color: rgba(25, 185, 78, 0.35);
+}
+
+.agent-row__num {
+  font-size: 12px;
+  font-weight: 600;
+  color: #5f6368;
+  font-variant-numeric: tabular-nums;
+}
+
+.agent-row__tool {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  font-weight: 600;
+  color: #0b57d0;
+}
+
+.agent-row--green .agent-row__tool {
+  color: #137333;
+}
+
+.agent-row__text {
+  font-size: 13px;
+  line-height: 1.45;
+  color: #212226;
+}
+
+/* Stage 2: SyncPlanner Animated 3-Way Flow */
+.sync-lane {
+  display: grid;
+  grid-template-columns: 1fr 56px minmax(212px, 1.26fr) 56px 1fr;
+  align-items: center;
+  gap: 8px;
+  padding: 26px 0;
+}
+
+.sync-end,
+.sync-hub {
+  border-radius: 14px;
+  padding: 16px 12px;
+  text-align: center;
+  background: #f3f7fb;
+}
+
+.sync-hub {
+  background: #edf4ff;
+  border: 1px solid rgba(49, 134, 255, 0.3);
+}
+
+.sync-end__ico {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #3186ff;
+  margin-bottom: 8px;
+}
+
+.sync-end__ico svg {
+  width: 16px;
+  height: 16px;
+}
+
+.sync-end strong,
+.sync-hub strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: #212226;
+}
+
+.sync-hub strong {
+  color: #0b57d0;
+}
+
+.sync-end small,
+.sync-hub small {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+  color: #5f6368;
+}
+
+.sync-svg {
+  width: 100%;
+  height: 44px;
+}
+
+.sync-track {
+  fill: none;
+  stroke: rgba(49, 134, 255, 0.25);
+  stroke-width: 1.5;
+}
+
+.sync-pulse {
+  fill: none;
+  stroke: #3186ff;
+  stroke-width: 2;
+  stroke-dasharray: 18 180;
+  animation: sync-dash 2.4s linear infinite;
+}
+
+@keyframes sync-dash {
+  to { stroke-dashoffset: -198; }
+}
+
+/* Stage 5: Clean Screenshot Trio + Tabs + Zoom Lightbox */
+.stage-shots-wrap {
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+}
+
+.stage-shots {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(14px, 2.2vw, 24px);
+  align-items: end;
+  width: 100%;
+}
+
+.stage-shot {
+  margin: 0;
+  text-align: center;
+}
+
+.stage-shot__frame {
+  width: 100%;
+  border: 0;
+  border-radius: 20px;
+  background: #ffffff;
+  padding: 5px;
+  cursor: zoom-in;
+  box-shadow:
+    0 18px 40px -20px rgba(33, 34, 38, 0.22),
+    0 0 0 1px rgba(33, 34, 38, 0.05);
+  transition: transform 0.35s var(--ease-out);
+}
+
+.stage-shot:nth-child(2) .stage-shot__frame {
+  transform: translateY(-8px);
+}
+
+.stage-shot__frame:hover {
+  transform: translateY(-4px);
+}
+
+.stage-shot__frame img {
+  width: 100%;
+  border-radius: 15px;
+  display: block;
+}
+
+.stage-shot figcaption {
+  margin-top: 10px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #45474d;
+}
+
+.lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 150;
+  background: rgba(16, 18, 22, 0.78);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: none;
+  place-items: center;
+  padding: 24px;
+}
+
+.lightbox.is-open {
+  display: grid;
+}
+
+.lightbox__panel {
+  position: relative;
+  max-width: min(980px, 92vw);
+  max-height: 92vh;
+  background: #ffffff;
+  border-radius: 20px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.lightbox__panel img {
+  max-width: 100%;
+  max-height: calc(92vh - 86px);
+  width: auto;
+  height: auto;
+  border-radius: 12px;
+  object-fit: contain;
+}
+
+.lightbox__panel p {
+  margin: 10px 0 2px;
+  font-size: 13px;
+  color: #45474d;
+}
+
+.lightbox__close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid rgba(33, 34, 38, 0.12);
+  background: rgba(255, 255, 255, 0.94);
+  color: #212226;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.lightbox__close svg {
+  width: 17px;
+  height: 17px;
+}
+
+@media (max-width: 740px) {
+  .mind-canvas {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .mind-svg {
+    display: none;
+  }
+  .mind-layers {
+    padding: 0;
+  }
+  .agent-row {
+    grid-template-columns: 24px 1fr;
+  }
+  .agent-row__text {
+    grid-column: span 2;
+  }
+  .sync-lane {
+    grid-template-columns: 1fr;
+    padding: 8px 0;
+  }
+  .sync-svg {
+    display: none;
+  }
+  .stage-shots {
+    gap: 10px;
+  }
+  .stage-shot figcaption {
+    font-size: 11px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sync-pulse {
+    animation: none;
+  }
+}

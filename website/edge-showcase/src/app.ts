@@ -1,24 +1,20 @@
+import { $, ensureGlobalPointerListener, LifecycleRegistry } from './core/runtime';
+import { Lang, PAGE_META, VIDEO_REELS } from './data/content';
 import {
-  $,
-  $$,
-  ensureGlobalPointerListener,
-  LifecycleRegistry,
-} from './core/runtime';
-import { Lang, VIDEO_REELS, WHY_COPY } from './data/content';
-import { initFooterWord, initMagnetic, initCursor, initThemesAndNav, runPreloader } from './effects/chrome';
-import { initHorizontal, initPolishDemo, initWaveform } from './effects/craft';
-import { initAgentTrace, initArchInspector, initChapterRail, initSyncSimulator } from './effects/defense';
-import {
-  initGalleryFeatures,
-  initGalleryPhysics,
-  initGalleryVideo,
-  initIndexHover,
-  initMarquee,
-} from './effects/gallery';
+  initAgentStage,
+  initArchStage,
+  initHighlightsCarousel,
+  initLightbox,
+  initShotGroupSwitcher,
+  initSyncStage,
+} from './effects/anim-stages';
+import { initThemesAndNav, runPreloader } from './effects/chrome';
+import { initPolishDemo } from './effects/craft';
+import { initGalleryVideo } from './effects/gallery';
 import { initCopyBuildCommand, initEmbedding, initGemmaProbe } from './effects/gemma';
-import { initHeroCanvas, initHeroFade } from './effects/hero';
-import { initReveals, initScrollWords, splitHero, splitWords } from './effects/text';
-import { initConstellation, initStackCards } from './effects/weave';
+import { initHeroParallax, initHeroSlides } from './effects/hero-deck';
+import { initShowcaseCarousel } from './effects/showcase';
+import { initReveals } from './effects/text';
 import { renderAppMarkup } from './render/sections';
 
 const STORAGE_KEY = 'looma-edge-lang';
@@ -33,6 +29,12 @@ export class LoomaEdgeApp {
   }
 
   private detectInitialLang(): Lang {
+    try {
+      const param = new URLSearchParams(window.location.search).get('lang');
+      if (param === 'en' || param === 'zh') return param;
+    } catch {
+      // Ignore invalid URL query access.
+    }
     try {
       const saved = window.localStorage?.getItem(STORAGE_KEY);
       if (saved === 'en' || saved === 'zh') return saved;
@@ -66,73 +68,79 @@ export class LoomaEdgeApp {
 
     this.registry.disposeAll();
     this.registry = new LifecycleRegistry();
-    this.renderAndHydrate();
     document.body.classList.remove('is-loading');
     document.body.classList.add('is-loaded');
+    this.renderAndHydrate();
 
-    const scrollRaf = requestAnimationFrame(() => {
+    const restoreScroll = () => {
       const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-      window.scrollTo({ top: Math.round(prevRatio * maxScroll), behavior: 'instant' as ScrollBehavior });
-    });
-    this.registry.onCleanup(() => cancelAnimationFrame(scrollRaf));
+      window.scrollTo({ top: Math.round(prevRatio * maxScroll), behavior: 'instant' });
+    };
+    restoreScroll();
+    document.dispatchEvent(new CustomEvent('app:loaded', { detail: { lang: this.lang } }));
+
+    if (typeof requestAnimationFrame === 'function') {
+      const scrollRaf = requestAnimationFrame(() => {
+        restoreScroll();
+      });
+      this.registry.onCleanup(() => cancelAnimationFrame(scrollRaf));
+    }
   }
 
   destroy(): void {
+    const video = $<HTMLVideoElement>('#gVideo video', this.root);
+    if (video && !video.paused) {
+      try {
+        video.pause?.();
+      } catch {
+        // Ignore unimplemented pause in jsdom.
+      }
+    }
     this.registry.disposeAll();
+    this.root.innerHTML = '';
   }
 
   private renderAndHydrate(): void {
     document.documentElement.lang = this.lang === 'zh' ? 'zh-CN' : 'en';
-    document.title =
-      this.lang === 'zh'
-        ? 'Looma v0.5.0 — 本地优先 Markdown 笔记、端侧语义检索与 ADK 助手（项目答辩展示）'
-        : 'Looma v0.5.0 — Local-First Markdown Notes, Semantic Search & ADK Agent (Defense Showcase)';
+    document.title = PAGE_META[this.lang].title;
+    const metaDesc = $<HTMLMetaElement>('meta[name="description"]');
+    if (metaDesc) {
+      metaDesc.content = PAGE_META[this.lang].description;
+    }
     this.root.innerHTML = renderAppMarkup(this.lang);
 
     const reg = this.registry;
 
-    // 1. Text splitting first so element widths stabilize before interactive observers measure.
-    splitHero();
-    $$('.split', this.root).forEach(splitWords);
-
-    // 2. Global chrome & reveal observers
+    // 1. Global chrome & smooth section reveals
     initThemesAndNav(reg);
-    initChapterRail(reg);
     initReveals(reg);
-    initScrollWords($('#manifesto', this.root), WHY_COPY.manifesto[this.lang].keys, reg);
-    $$('.g-desc', this.root).forEach((el) => initScrollWords(el, [], reg));
 
-    // 3. Chapter animations & physics
-    initHeroCanvas(reg);
-    initHeroFade(reg);
-    initIndexHover(reg);
-    initGalleryPhysics(reg);
-    initGalleryVideo(VIDEO_REELS, this.lang, reg);
-    initGalleryFeatures(reg);
-    initMarquee(reg);
+    // 2. Inset rounded Hero ("Weave your thoughts.") + parallax cards
+    initHeroSlides(reg);
+    initHeroParallax(reg);
 
-    // 4. Craft, ADK Agent & Weave/Sync chapters
-    initWaveform(reg);
+    // 3. Edge-peeking Showcase carousel (Arch Mind-Map, ADK Stepper, Sync Flow, Morph, Video, Shots)
+    initShowcaseCarousel(this.lang, reg);
+    initArchStage(this.lang, reg);
+    initAgentStage(this.lang, reg);
+    initSyncStage(this.lang, reg);
     initPolishDemo(this.lang, reg);
-    initHorizontal(reg);
-    initAgentTrace(this.lang, reg);
-    initSyncSimulator(this.lang);
-    initConstellation(reg);
-    initStackCards(reg);
+    initGalleryVideo(VIDEO_REELS, this.lang, reg);
+    initShotGroupSwitcher(this.lang, reg);
+    initLightbox(reg);
 
-    // 5. EmbeddingGemma 2 + Architecture Inspector + Interactive controls + Footer
+    // 4. Sine-wave highlights carousel
+    initHighlightsCarousel(this.lang, reg);
+
+    // 5. Preserved EmbeddingGemma 2 dark 3D vector convergence & interactive probe
     initEmbedding(this.lang, reg);
-    initGemmaProbe(this.lang);
-    initArchInspector(this.lang);
-    initCopyBuildCommand(this.lang);
-    initFooterWord(reg);
-    initCursor(reg);
-    initMagnetic();
+    initGemmaProbe(this.lang, reg);
 
-    // 6. Wire bilingual switcher
+    // 6. Copy CI command & language switcher
+    initCopyBuildCommand(this.lang, reg);
     const langBtn = $<HTMLButtonElement>('#langToggle', this.root);
     if (langBtn) {
-      langBtn.addEventListener('click', () => {
+      reg.listen(langBtn, 'click', () => {
         this.setLang(this.lang === 'en' ? 'zh' : 'en');
       });
     }

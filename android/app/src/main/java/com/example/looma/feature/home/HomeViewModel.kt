@@ -73,12 +73,15 @@ class HomeViewModel internal constructor(
         ::toUiState,
     ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 
+    private fun currentState(): HomeUiState =
+        toUiState(index.listing.value, tree.value, notes.stalledRelocation.value, local.value)
+
     val isReady: Flow<Boolean> = uiState.map { !it.isLoading }.distinctUntilChanged()
 
     fun refresh(): Job = refresh(force = false)
 
     fun refreshFromUser() {
-        if (uiState.value.isBusy) return
+        if (currentState().isBusy) return
         local.update { it.copy(isRefreshing = true) }
         refresh(force = true)
     }
@@ -114,7 +117,7 @@ class HomeViewModel internal constructor(
     }
 
     fun navigateUp() {
-        val current = uiState.value.files
+        val current = currentState().files
         if (current.isAtRoot) return
         openFolder(current.path.parentFolder())
     }
@@ -126,7 +129,7 @@ class HomeViewModel internal constructor(
     suspend fun createNote(title: String): NoteId? {
         if (!tryAcquireBusy(HomeBusy.CreatingNote)) return null
         return try {
-            val folder = uiState.value.files.path
+            val folder = currentState().files.path
             val note = notes.create(title = title, folder = folder)
             val request = RecentReveal(++revealGeneration, note.id)
             local.update { it.copy(recentReveal = request) }
@@ -146,7 +149,7 @@ class HomeViewModel internal constructor(
     }
 
     fun onNoteClick(id: NoteId): NoteId? {
-        val current = uiState.value
+        val current = currentState()
         if (current.isBusy) return null
         val next = current.selection.tapNote(id) ?: return id
         local.update { it.copy(selection = next, dialog = null) }
@@ -154,13 +157,13 @@ class HomeViewModel internal constructor(
     }
 
     fun onNoteLongClick(id: NoteId) {
-        val current = uiState.value
+        val current = currentState()
         if (current.isBusy) return
         local.update { it.copy(selection = current.selection.longPressNote(id), dialog = null) }
     }
 
     fun onFolderClick(folder: VaultFolder) {
-        val current = uiState.value
+        val current = currentState()
         if (current.isBusy) return
         val next = current.selection.tapFolder(folder)
         if (next == null) {
@@ -171,7 +174,7 @@ class HomeViewModel internal constructor(
     }
 
     fun onFolderLongClick(folder: VaultFolder) {
-        val current = uiState.value
+        val current = currentState()
         if (current.isBusy) return
         local.update { it.copy(selection = current.selection.longPressFolder(folder), dialog = null) }
     }
@@ -181,7 +184,7 @@ class HomeViewModel internal constructor(
     }
 
     fun startRename() {
-        val current = uiState.value
+        val current = currentState()
         if (current.isBusy) return
         val item = current.selectedNotes.singleOrNull() ?: return
         local.update {
@@ -190,7 +193,7 @@ class HomeViewModel internal constructor(
     }
 
     fun startProperties() {
-        val current = uiState.value
+        val current = currentState()
         if (current.isBusy) return
         val item = current.selectedNotes.singleOrNull() ?: return
         val request = HomeFileDialog.LoadingProperties(item.id)
@@ -204,7 +207,7 @@ class HomeViewModel internal constructor(
                 null
             }
             val failureGeneration = if (properties == null) ++messageGeneration else 0L
-            val snapshot = uiState.value
+            val snapshot = currentState()
             val updated = snapshot.finishProperties(request, properties, failureGeneration)
             if (updated !== snapshot) {
                 local.update {
@@ -216,14 +219,14 @@ class HomeViewModel internal constructor(
     }
 
     fun startNewFolder() {
-        if (uiState.value.isBusy) return
+        if (currentState().isBusy) return
         local.update {
             it.copy(dialog = HomeFileDialog.NewFolder(id = nextDialogId()))
         }
     }
 
     fun startFolderRename() {
-        val current = uiState.value
+        val current = currentState()
         if (current.isBusy) return
         val folder = current.selectedFolder ?: return
         local.update {
@@ -232,7 +235,7 @@ class HomeViewModel internal constructor(
     }
 
     fun startFolderDelete() {
-        val current = uiState.value
+        val current = currentState()
         if (current.isBusy) return
         val folder = current.selectedFolder ?: return
         val vaultId = current.vault?.id ?: return
@@ -240,8 +243,9 @@ class HomeViewModel internal constructor(
             try {
                 val paths = notes.folderNotePaths(folder.path, vaultId)
                 local.update { state ->
-                    val latest = uiState.value
-                    if (latest.vault?.id != vaultId || latest.selectedFolder != folder) {
+                    val latestVaultId = index.listing.value?.vault?.id
+                    val selectedFolder = state.selection.keepAlive(tree.value).selectedFolder
+                    if (latestVaultId != vaultId || selectedFolder != folder) {
                         state
                     } else {
                         state.copy(
@@ -258,7 +262,7 @@ class HomeViewModel internal constructor(
     }
 
     fun startAbandonStalledRelocation() {
-        val current = uiState.value
+        val current = currentState()
         if (current.isBusy) return
         val stalled = current.stalledRelocation ?: return
         local.update {
@@ -267,7 +271,7 @@ class HomeViewModel internal constructor(
     }
 
     fun confirmAbandonStalledRelocation() {
-        val dialog = uiState.value.dialog as? HomeFileDialog.AbandonStalledRelocation ?: return
+        val dialog = currentState().dialog as? HomeFileDialog.AbandonStalledRelocation ?: return
         runDialogAction(dialog.id, refreshIndex = true) {
             notes.abandonStalledRelocation(dialog.stalled.journalId)
             homeMessage(HomeNotice.StalledRelocationAbandoned)
@@ -275,7 +279,7 @@ class HomeViewModel internal constructor(
     }
 
     fun abandonStalledRelocation() {
-        val stalled = uiState.value.stalledRelocation ?: notes.stalledRelocation.value ?: return
+        val stalled = currentState().stalledRelocation ?: notes.stalledRelocation.value ?: return
         runBusyAction {
             try {
                 notes.abandonStalledRelocation(stalled.journalId)
@@ -291,7 +295,7 @@ class HomeViewModel internal constructor(
     fun dismissDialog() = local.update { it.copy(dialog = null) }
 
     internal fun confirmRename(dialog: HomeFileDialog.Rename, name: String) {
-        val active = uiState.value.dialog as? HomeFileDialog.Rename ?: return
+        val active = currentState().dialog as? HomeFileDialog.Rename ?: return
         if (active.id != dialog.id) return
         val trimmed = trimmedNameOrError(active, name) ?: return
         runDialogAction(active.id, refreshIndex = false) {
@@ -304,10 +308,10 @@ class HomeViewModel internal constructor(
     }
 
     fun confirmNewFolder(name: String) {
-        val dialog = uiState.value.dialog as? HomeFileDialog.NewFolder ?: return
+        val dialog = currentState().dialog as? HomeFileDialog.NewFolder ?: return
         val trimmed = trimmedNameOrError(dialog, name) ?: return
         runDialogAction(dialog.id, refreshIndex = true) {
-            val folder = notes.createFolder(uiState.value.files.path, trimmed)
+            val folder = notes.createFolder(currentState().files.path, trimmed)
             homeMessage(
                 notice = HomeNotice.FolderCreated,
                 undo = HomeUndo.DeleteFolder(folder.path, folder.vaultId),
@@ -316,7 +320,7 @@ class HomeViewModel internal constructor(
     }
 
     fun confirmRenameFolder(name: String) {
-        val dialog = uiState.value.dialog as? HomeFileDialog.RenameFolder ?: return
+        val dialog = currentState().dialog as? HomeFileDialog.RenameFolder ?: return
         val trimmed = trimmedNameOrError(dialog, name) ?: return
         val previousName = dialog.path.relativePath.substringAfterLast('/')
         runDialogAction(dialog.id, refreshIndex = true) {
@@ -329,8 +333,9 @@ class HomeViewModel internal constructor(
     }
 
     fun confirmDeleteFolder() {
-        val dialog = uiState.value.dialog as? HomeFileDialog.DeleteFolder ?: return
-        val vaultId = uiState.value.vault?.id ?: return
+        val current = currentState()
+        val dialog = current.dialog as? HomeFileDialog.DeleteFolder ?: return
+        val vaultId = current.vault?.id ?: return
         runDialogAction(dialog.id, refreshIndex = true) {
             val result = notes.trashFolder(dialog.path, vaultId, dialog.paths)
             homeMessage(
@@ -349,7 +354,7 @@ class HomeViewModel internal constructor(
             local.update { it.copy(message = homeMessage(HomeNotice.InvalidMoveTarget)) }
             return
         }
-        val state = uiState.value
+        val state = currentState()
         if (state.isBusy) return
         when (val selection = state.selection) {
             HomeSelection.None -> Unit
@@ -408,7 +413,7 @@ class HomeViewModel internal constructor(
     }
 
     fun deleteSelected() {
-        val state = uiState.value
+        val state = currentState()
         val vaultId = state.vault?.id ?: return
         if (state.selectedNotes.isEmpty()) return
         runBusyAction {

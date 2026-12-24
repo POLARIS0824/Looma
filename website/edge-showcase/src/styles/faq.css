@@ -99,7 +99,7 @@
   font-weight: 470;
   line-height: 1.38;
   letter-spacing: -0.005em;
-  transition: color 0.3s, font-weight 0.35s var(--ease-out);
+  transition: color 0.3s, --grad 0.35s var(--ease-out);
 }
 
 .faq__item summary::-webkit-details-marker {
@@ -124,7 +124,7 @@
 
 .faq__item summary:hover,
 .faq__item[open] summary {
-  font-weight: 580;
+  --grad: 70;
 }
 
 .faq__item summary:focus-visible {
