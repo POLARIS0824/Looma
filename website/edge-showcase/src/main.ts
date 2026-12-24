@@ -1,6 +1,7 @@
 import './styles/base.css';
 import './styles/chrome.css';
 import './styles/notebook.css';
+import './styles/stages.css';
 import './styles/gemma.css';
 
 import { LoomaEdgeApp } from './app';

@@ -76,22 +76,35 @@
 
 .gt {
   grid-area: 1 / 1;
-  transition: opacity 0.8s var(--ease-out), transform 0.8s var(--ease-out);
+  color: #ffffff;
+  transition: opacity 0.32s var(--ease-out), transform 0.42s var(--ease-out), visibility 0s linear 0.32s;
+}
+
+.gt--a {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition: opacity 0.24s var(--ease-out), transform 0.32s var(--ease-out), visibility 0s linear 0s;
 }
 
 .gt--b {
   opacity: 0;
-  transform: translateY(20px);
+  visibility: hidden;
+  transform: translateY(16px);
 }
 
 .gemma.is-merged .gt--a {
   opacity: 0;
-  transform: translateY(-20px);
+  visibility: hidden;
+  transform: translateY(-16px);
+  transition: opacity 0.22s var(--ease-out), transform 0.28s var(--ease-out), visibility 0s linear 0.22s;
 }
 
 .gemma.is-merged .gt--b {
   opacity: 1;
+  visibility: visible;
   transform: none;
+  transition: opacity 0.36s var(--ease-out) 0.16s, transform 0.42s var(--ease-out) 0.16s, visibility 0s linear 0.16s;
 }
 
 .gemma__desc {
