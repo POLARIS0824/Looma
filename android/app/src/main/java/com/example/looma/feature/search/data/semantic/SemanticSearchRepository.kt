@@ -75,7 +75,19 @@ class SemanticSearchRepository(
                 if (change is IndexChange.Updated) onIndexUpdated(change)
             }
         }
+        scope.launch {
+            var lastVaultId: VaultId? = null
+            vaults.currentVault.collect { vault ->
+                val nextId = vault?.id
+                if (lastVaultId != null && lastVaultId != nextId) {
+                    store.evictCache()
+                }
+                lastVaultId = nextId
+            }
+        }
     }
+
+    fun evictCache() = store.evictCache()
 
     suspend fun enqueueModelDownload() = work.enqueueDownload()
 
@@ -279,23 +291,40 @@ class SemanticSearchRepository(
             check(queryVector.size == EmbeddingGemma.DIMENSIONS && queryVector.all { it.isFinite() })
 
             val checkActive = coroutineContext::ensureActive
-            val ranked = store.rank(vaultId = vault.id, query = queryVector, ids = ids, checkActive = checkActive)
-            val rankedIds = ranked.mapTo(HashSet(ranked.size)) { it.id }
             val stale = mutableListOf<NoteId>()
-            if (store.initialized(vault.id)) {
-                stale += store.missing(vault.id, ids - rankedIds, checkActive).filterNot(store::isSkipped)
-            }
             val rootDir = File(vault.rootPath).canonicalFile
-            val results = buildList {
+            val remainingIds = ids.toMutableSet()
+            val results = ArrayList<SemanticResult>(effectiveLimit)
+            var checkedMissing = false
+
+            while (results.size < effectiveLimit && remainingIds.isNotEmpty()) {
+                checkActive()
+                val needed = effectiveLimit - results.size
+                val rankLimit = minOf(remainingIds.size, maxOf(needed * 2, needed + OVERFETCH_BUFFER))
+                val ranked = store.rank(
+                    vaultId = vault.id,
+                    query = queryVector,
+                    ids = remainingIds,
+                    limit = rankLimit,
+                    checkActive = checkActive,
+                )
+                if (!checkedMissing) {
+                    checkedMissing = true
+                    if (store.initialized(vault.id)) {
+                        stale += store.missing(vault.id, ids, checkActive).filterNot(store::isSkipped)
+                    }
+                }
+                if (ranked.isEmpty()) break
                 for (passage in ranked) {
-                    if (size == effectiveLimit) break
+                    if (results.size == effectiveLimit) break
                     checkActive()
+                    remainingIds.remove(passage.id)
                     val note = (readNote(passage.id, vault, rootDir) as? ReadOutcome.Loaded)?.note ?: continue
                     if (!passage.anchor.matches(note.revision, note.content)) {
                         stale += passage.id
                         continue
                     }
-                    add(
+                    results.add(
                         SemanticResult(
                             id = passage.id,
                             anchor = passage.anchor,
@@ -305,6 +334,7 @@ class SemanticSearchRepository(
                         ),
                     )
                 }
+                if (ranked.size < rankLimit) break
             }
             if (!SemanticVaultTarget(vault).matches(vaults.currentVault.first())) return@withContext emptyList()
             if (stale.isNotEmpty()) {
@@ -372,5 +402,9 @@ class SemanticSearchRepository(
         data object Missing : ReadOutcome
         data object Changed : ReadOutcome
         data object Unreadable : ReadOutcome
+    }
+
+    private companion object {
+        const val OVERFETCH_BUFFER = 8
     }
 }
