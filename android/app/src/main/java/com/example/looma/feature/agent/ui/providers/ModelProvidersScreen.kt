@@ -1,9 +1,6 @@
 package com.example.looma.feature.agent.ui.providers
 
-import android.net.Uri
 import android.text.format.Formatter
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -86,6 +83,7 @@ import com.example.looma.core.ui.components.FeatureStatus
 import com.example.looma.core.ui.components.FeatureStatusCard
 import com.example.looma.core.ui.components.FeatureStatusTone
 import com.example.looma.core.ui.components.SectionHeader
+import com.example.looma.core.ui.picker.rememberDocumentPicker
 import com.example.looma.feature.agent.domain.LocalImportState
 import com.example.looma.feature.agent.domain.LocalModelEntry
 import com.example.looma.feature.agent.domain.LocalModelState
@@ -101,9 +99,10 @@ internal fun ModelProvidersRoute(
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        uri?.let(viewModel::importLocal)
-    }
+    val pickLocalModel = rememberDocumentPicker(
+        mimeTypes = listOf("*/*"),
+        onPicked = viewModel::importLocal,
+    )
     ModelProvidersScreen(
         state = state,
         onAdd = onAdd,
@@ -112,7 +111,7 @@ internal fun ModelProvidersRoute(
         onDownloadLocal = viewModel::downloadLocal,
         onCancelDownloadLocal = viewModel::cancelDownloadLocal,
         onDeleteLocal = viewModel::deleteLocal,
-        onImportLocal = { picker.launch(arrayOf("*/*")) },
+        onImportLocal = pickLocalModel,
         onNavigateUp = onNavigateUp,
         modifier = modifier,
     )

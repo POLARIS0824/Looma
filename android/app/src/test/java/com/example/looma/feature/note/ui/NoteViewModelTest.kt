@@ -1,6 +1,5 @@
 package com.example.looma.feature.note.ui
 
-import android.net.Uri
 import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.SavedStateHandle
 import com.example.looma.core.model.NoteId
@@ -14,6 +13,7 @@ import com.example.looma.core.note.NoteWriteMode
 import com.example.looma.core.note.VaultFileException
 import com.example.looma.core.note.VaultFileFailure
 import com.example.looma.feature.imagebed.api.ImageInsertResult
+import com.example.looma.feature.imagebed.api.PickedMedia
 import com.example.looma.feature.note.FakeImageInserter
 import com.example.looma.feature.note.FakeNoteIndex
 import com.example.looma.feature.note.FakeNoteStore
@@ -664,7 +664,7 @@ class NoteViewModelTest {
         advanceUntilIdle()
 
         images.autoComplete = false
-        vm.insertImage(Uri.parse("content://looma/photo.png"))
+        vm.insertImage(PickedMedia(bytes = byteArrayOf(1, 2, 3), displayName = "photo.png", mimeType = "image/png"))
         runCurrent()
         assertTrue(vm.uiState.value.isInsertingImage)
 
@@ -687,7 +687,7 @@ class NoteViewModelTest {
         advanceUntilIdle()
 
         images.autoComplete = false
-        vm.insertImage(Uri.parse("content://looma/photo.png"))
+        vm.insertImage(PickedMedia(bytes = byteArrayOf(1, 2, 3), displayName = "photo.png", mimeType = "image/png"))
         runCurrent()
 
         vm.commitTitle("Renamed")

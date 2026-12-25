@@ -455,6 +455,7 @@ private fun vaultProblemText(problem: VaultProblem): String = stringResource(
         VaultProblem.OutsidePrimaryStorage,
         VaultProblem.Missing,
         VaultProblem.NotReadWritable,
+        VaultProblem.PathTooLong,
         -> Res.string.settings_vault_unavailable
     },
 )

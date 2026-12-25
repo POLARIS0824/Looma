@@ -1,6 +1,5 @@
 package com.example.looma.core.ui.markdown
 
-import android.graphics.BitmapFactory
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -31,8 +30,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
-import androidx.exifinterface.media.ExifInterface
 import coil3.compose.AsyncImage
+import com.example.looma.core.media.ImageDimensions
 import com.example.looma.shared.resources.Res
 import com.example.looma.shared.resources.ic_retry
 import com.example.looma.shared.resources.markdown_image
@@ -181,18 +180,7 @@ private fun rememberImageSource(link: String, attempt: Int, readAspectRatio: Boo
 }
 
 private fun ImageSource.aspectRatio(): Float? = when (this) {
-    is ImageSource.Local -> runCatching {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(path, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
-        val rotation = when (bounds.outMimeType) {
-            "image/jpeg", "image/webp", "image/heic", "image/heif" ->
-                runCatching { ExifInterface(path).rotationDegrees }.getOrDefault(0)
-            else -> 0
-        }
-        if (rotation % 180 == 0) bounds.outWidth.toFloat() / bounds.outHeight
-        else bounds.outHeight.toFloat() / bounds.outWidth
-    }.getOrNull()
+    is ImageSource.Local -> ImageDimensions.readLocalFile(path)?.aspectRatio
     is ImageSource.Remote -> null
 }
 

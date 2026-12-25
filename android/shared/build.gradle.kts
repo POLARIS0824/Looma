@@ -85,9 +85,12 @@ kotlin {
         val androidMain by getting {
             dependsOn(jvmCommonMain)
             dependencies {
+                implementation(libs.androidx.activity.compose)
                 implementation(libs.androidx.appcompat)
                 implementation(libs.androidx.core.ktx)
+                implementation(libs.androidx.exifinterface)
                 implementation(libs.sora.editor)
+                api(libs.ratex.compose)
             }
         }
 
@@ -103,6 +106,7 @@ kotlin {
             dependencies {
                 implementation(libs.jna)
                 implementation(libs.jna.platform)
+                api(libs.ratex.compose)
             }
         }
 

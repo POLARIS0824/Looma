@@ -1,6 +1,5 @@
 package com.example.looma.feature.note.ui
 
-import android.net.Uri
 import android.os.Bundle
 import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.SavedStateHandle
@@ -9,7 +8,10 @@ import androidx.lifecycle.viewModelScope
 import com.example.looma.core.model.NoteId
 import com.example.looma.core.model.NotePath
 import com.example.looma.core.model.PassageAnchor
+import com.example.looma.feature.imagebed.api.ImageInsertFailure
+import com.example.looma.feature.imagebed.api.ImageInsertResult
 import com.example.looma.feature.imagebed.api.ImageInserter
+import com.example.looma.feature.imagebed.api.PickedMedia
 import com.example.looma.feature.note.NoteStoragePort
 import com.example.looma.feature.note.NoteWikiPort
 import com.example.looma.feature.note.api.NoteInsertion
@@ -78,10 +80,16 @@ class NoteViewModel(
 
     fun refreshWiki() = session.refreshWiki()
 
-    fun insertImage(uri: Uri, onInserted: () -> Unit = {}) {
+    fun insertImage(media: PickedMedia, onInserted: () -> Unit = {}) {
         session.insertImageWith(
-            insert = { noteId -> images.insert(uri, noteId) },
+            insert = { noteId -> images.insert(media, noteId) },
             onInserted = onInserted,
+        )
+    }
+
+    fun reportImageInsertFailure(failure: ImageInsertFailure, detail: String? = null) {
+        session.insertImageWith(
+            insert = { ImageInsertResult.Failed(failure, detail) },
         )
     }
 

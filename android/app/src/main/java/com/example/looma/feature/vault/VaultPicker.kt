@@ -12,15 +12,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
+import com.example.looma.core.ui.picker.rememberDirectoryPicker
 import com.example.looma.core.vault.VaultStorageAccess
 import java.io.File
 
-/**
- * 选择文件夹时的完整流程
- * 1. 没有权限时先申请。Android 11 及以上跳到「所有文件访问」设置页，更低版本弹出权限请求。
- * 2. 有权限后打开系统的文件夹选择器。
- * 3. 把选中的目录交给调用方。
- */
 @Composable
 fun rememberVaultFolderChooser(
     storage: VaultStorageAccess,
@@ -30,9 +25,7 @@ fun rememberVaultFolderChooser(
     val context = LocalContext.current
     val currentOnPicked by rememberUpdatedState(onPicked)
     val currentOnError by rememberUpdatedState(onError)
-    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        val directory = storage.resolveVaultDirectory(uri)
+    val openDirectoryPicker = rememberDirectoryPicker(storage = storage) { directory ->
         if (directory != null) currentOnPicked(directory) else currentOnError(VaultSetupError.INVALID_FOLDER)
     }
     val missingAccess = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -41,7 +34,7 @@ fun rememberVaultFolderChooser(
         VaultSetupError.PERMISSION_STORAGE
     }
     val afterPermission = {
-        if (storage.hasAccess()) folderPicker.launch(null) else currentOnError(missingAccess)
+        if (storage.hasAccess()) openDirectoryPicker() else currentOnError(missingAccess)
     }
     val settingsLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -50,10 +43,10 @@ fun rememberVaultFolderChooser(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { afterPermission() }
 
-    return remember(context, storage, folderPicker, settingsLauncher, legacyLauncher) {
+    return remember(context, storage, openDirectoryPicker, settingsLauncher, legacyLauncher) {
         {
             when {
-                storage.hasAccess() -> folderPicker.launch(null)
+                storage.hasAccess() -> openDirectoryPicker()
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> {
                     val appSettings = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
                         .setData(Uri.parse("package:${context.packageName}"))

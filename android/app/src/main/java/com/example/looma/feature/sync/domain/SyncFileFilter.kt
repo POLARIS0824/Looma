@@ -1,5 +1,7 @@
 package com.example.looma.feature.sync.domain
 
+import com.example.looma.core.note.hasTrailingSpaceOrDot
+import com.example.looma.core.note.isWindowsReservedDeviceName
 import java.util.Locale
 
 object SyncFileFilter {
@@ -30,6 +32,8 @@ object SyncFileFilter {
         for (segment in segments) {
             if (segment.isEmpty() || segment == "." || segment == "..") return false
             if (segment.startsWith('.')) return false
+            if (hasTrailingSpaceOrDot(segment)) return false
+            if (isWindowsReservedDeviceName(segment)) return false
             if (segment.any { it in FORBIDDEN_CHARS || it.isISOControl() }) return false
             if (segment.toByteArray(Charsets.UTF_8).size > 255) return false
         }

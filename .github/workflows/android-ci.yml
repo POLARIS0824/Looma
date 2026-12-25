@@ -106,6 +106,10 @@ jobs:
         shell: pwsh
         run: .\gradlew.bat :shared:desktopTest :desktopApp:compileKotlin :desktopApp:test verifyTypography verifyFeatureBoundaries --stacktrace
 
+      - name: Verify RaTeX math renderer support on Windows
+        shell: pwsh
+        run: .\gradlew.bat :shared:desktopTest --tests "com.example.looma.core.ui.markdown.MathRendererDesktopTest" --rerun-tasks --stacktrace
+
       - name: Verify Windows MSI and EXE packaging
         shell: pwsh
         run: .\gradlew.bat :desktopApp:packageMsi :desktopApp:packageExe --stacktrace

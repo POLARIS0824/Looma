@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.looma.core.ui.picker.PickedDocumentHandle
 import com.example.looma.feature.agent.data.AgentProviderRepository
 import com.example.looma.feature.agent.data.local.LocalModelEngineManager
 import com.example.looma.feature.agent.data.local.LocalModelRepository
@@ -100,6 +101,23 @@ internal class ModelProvidersViewModel(
         viewModelScope.launch {
             try {
                 localEngine.importFromUri(uri)
+                localImport.value = LocalImportState.Idle
+                selectLocalModel(LocalModelRepository.IMPORTED_MODEL_ID)
+            } catch (cancel: CancellationException) {
+                localImport.value = LocalImportState.Idle
+                throw cancel
+            } catch (_: Throwable) {
+                localImport.value = LocalImportState.Failed
+            }
+        }
+    }
+
+    fun importLocal(document: PickedDocumentHandle) {
+        if (localImport.value == LocalImportState.Running) return
+        localImport.value = LocalImportState.Running
+        viewModelScope.launch {
+            try {
+                localEngine.importFromDocument(document)
                 localImport.value = LocalImportState.Idle
                 selectLocalModel(LocalModelRepository.IMPORTED_MODEL_ID)
             } catch (cancel: CancellationException) {

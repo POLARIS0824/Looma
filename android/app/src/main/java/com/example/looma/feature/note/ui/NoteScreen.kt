@@ -1,8 +1,5 @@
 package com.example.looma.feature.note.ui
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.fadeIn
@@ -117,6 +114,8 @@ import com.example.looma.feature.note.ui.components.NoteStatusScaffold
 import com.example.looma.feature.note.ui.components.NoteTopBar
 import com.example.looma.feature.note.ui.editor.NoteBodyEditor
 import com.example.looma.feature.note.ui.editor.NoteEditorController
+import com.example.looma.core.ui.picker.rememberImagePicker
+import com.example.looma.feature.imagebed.api.PickedMedia
 import com.example.looma.feature.note.ui.editor.NoteFormatBar
 import com.example.looma.feature.note.ui.editor.NoteTitleField
 import com.example.looma.feature.note.ui.editor.WikiLinkPanel
@@ -158,20 +157,25 @@ fun NoteRoute(
     val navTransition = LocalNavAnimatedContentScope.current.transition
     val editorActive = !navTransition.isRunning && navTransition.currentState == EnterExitState.Visible
 
-    val imagePicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickVisualMedia(),
-    ) { uri ->
-        uri?.let {
-            viewModel.insertImage(it) {
+    val pickImage = rememberImagePicker(
+        onPicked = { picked ->
+            viewModel.insertImage(
+                PickedMedia(
+                    bytes = picked.bytes,
+                    displayName = picked.displayName,
+                    mimeType = picked.mimeType,
+                ),
+            ) {
                 controller.requestFocus()
             }
-        }
-    }
-    val pickImage = {
-        imagePicker.launch(
-            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-        )
-    }
+        },
+        onTooLarge = {
+            viewModel.reportImageInsertFailure(ImageInsertFailure.ImageTooLarge)
+        },
+        onError = { detail ->
+            viewModel.reportImageInsertFailure(ImageInsertFailure.Storage, detail)
+        },
+    )
 
     LifecycleEventEffect(Lifecycle.Event.ON_START) { viewModel.onStart() }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { viewModel.onBackground() }

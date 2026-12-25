@@ -21,7 +21,6 @@ import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
-import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardOpenOption.READ
 import java.nio.file.attribute.BasicFileAttributes
 import java.util.Properties
@@ -89,7 +88,7 @@ internal class VaultRelocation(
         val target = File(abandoned, journalId)
         if (exists(target)) conflict(target)
         archiveCaseHop(journal)
-        Files.move(journal.toPath(), target.toPath(), ATOMIC_MOVE)
+        moveAtomicallyWithRetry(journal.toPath(), target.toPath(), replaceExisting = false)
         journal.parentFile?.let(::syncDirectory)
         syncDirectory(abandoned)
     }
@@ -205,13 +204,13 @@ internal class VaultRelocation(
                 !Files.isSymbolicLink(paths.source.toPath()) &&
                 !Files.isSymbolicLink(paths.destination.toPath())
             if (canRestoreSource) {
-                Files.move(paths.hop.toPath(), paths.source.toPath(), ATOMIC_MOVE)
+                moveAtomicallyWithRetry(paths.hop.toPath(), paths.source.toPath(), replaceExisting = false)
                 paths.parent.takeIf { Files.isDirectory(it.toPath(), NOFOLLOW_LINKS) }?.let(::syncDirectory)
                 afterIo("archive-case-hop")
             } else {
                 createDirectories(paths.recovered)
                 if (exists(paths.original)) conflict(paths.original)
-                Files.move(paths.hop.toPath(), paths.original.toPath(), ATOMIC_MOVE)
+                moveAtomicallyWithRetry(paths.hop.toPath(), paths.original.toPath(), replaceExisting = false)
             }
         }
         if (exists(paths.recovered)) {
@@ -629,14 +628,14 @@ internal class VaultRelocation(
                 if (exactExists(source)) {
                     checkState(plan, journal.name)
                     if (exactExists(destination) || exactExists(hop)) conflict(destination)
-                    Files.move(source.toPath(), hop.toPath())
+                    moveAtomicallyWithRetry(source.toPath(), hop.toPath(), replaceExisting = false)
                     source.parentFile?.let(::syncDirectory)
                     afterIo("move")
                 }
                 if (exactExists(hop)) {
                     checkState(plan, journal.name)
                     if (exactExists(destination)) conflict(destination)
-                    Files.move(hop.toPath(), destination.toPath())
+                    moveAtomicallyWithRetry(hop.toPath(), destination.toPath(), replaceExisting = false)
                     destination.parentFile?.let(::syncDirectory)
                     if (!sharesParent(move)) source.parentFile?.let(::syncDirectory)
                     afterIo("move")
@@ -652,7 +651,7 @@ internal class VaultRelocation(
                 }
                 checkState(guarded, journal.name)
                 if (exactExists(destination)) conflict(destination)
-                Files.move(source.toPath(), destination.toPath())
+                moveAtomicallyWithRetry(source.toPath(), destination.toPath(), replaceExisting = false)
                 source.parentFile?.let(::syncDirectory)
                 if (source.parentFile != destination.parentFile) destination.parentFile?.let(::syncDirectory)
                 afterIo("move")
@@ -701,7 +700,7 @@ internal class VaultRelocation(
         val id = staging.name.removePrefix("staging-")
         writeDurably(File(staging, "intent.properties"), bytes)
         val journal = File(directory, "op-$id")
-        Files.move(staging.toPath(), journal.toPath(), ATOMIC_MOVE)
+        moveAtomicallyWithRetry(staging.toPath(), journal.toPath(), replaceExisting = false)
         return journal
     }
 

@@ -26,7 +26,10 @@ internal data class FolderTrashResult(
     val directoryRemoved: Boolean,
 )
 
-internal class VaultPathRules(root: File) {
+internal class VaultPathRules(
+    root: File,
+    private val maxPathLength: Int? = defaultMaxPathLength(),
+) {
     val rootDir: File = root.canonicalFile
 
     init {
@@ -65,7 +68,7 @@ internal class VaultPathRules(root: File) {
                 if (candidate.createNewFile()) return candidate
             } else {
                 try {
-                    Files.move(staged.toPath(), candidate.toPath())
+                    moveAtomicallyWithRetry(staged.toPath(), candidate.toPath(), replaceExisting = false)
                     return candidate
                 } catch (_: FileAlreadyExistsException) {
                     continue
@@ -187,9 +190,11 @@ internal class VaultPathRules(root: File) {
                 setProperty(KEY_DELETED_AT, deletedAt.toEpochMilli().toString())
             },
         )
-        if (!note.renameTo(trashFile)) {
+        try {
+            moveAtomicallyWithRetry(note.toPath(), trashFile.toPath(), replaceExisting = true)
+        } catch (e: IOException) {
             metaFile.delete()
-            throw VaultFileException(VaultFileFailure.IO)
+            throw VaultFileException(VaultFileFailure.IO, e)
         }
         return TrashRecord(trashId, originalPath, deletedAt, trashFile, metaFile)
     }
@@ -214,7 +219,7 @@ internal class VaultPathRules(root: File) {
             if (!parent.isDirectory && !parent.mkdirs()) throw VaultFileException(VaultFileFailure.IO)
         }
         try {
-            Files.move(record.file.toPath(), destination.toPath())
+            moveAtomicallyWithRetry(record.file.toPath(), destination.toPath(), replaceExisting = false)
         } catch (error: FileAlreadyExistsException) {
             throw VaultFileException(VaultFileFailure.RESTORE_CONFLICT, error)
         } catch (error: IOException) {
@@ -241,11 +246,19 @@ internal class VaultPathRules(root: File) {
             throw VaultFileException(VaultFileFailure.INVALID_PATH)
         }
         val invalidSegment = relative.split('/').any {
-            it.isBlank() || it == "." || it == ".." || it.startsWith('.')
+            it.isBlank() ||
+                it == "." ||
+                it == ".." ||
+                it.startsWith('.') ||
+                hasTrailingSpaceOrDot(it) ||
+                isWindowsReservedDeviceName(it)
         }
         if (invalidSegment) throw VaultFileException(VaultFileFailure.INVALID_PATH)
         val resolved = File(rootDir, relative).canonicalFile
         if (resolved == rootDir || !resolved.isInside(rootDir)) {
+            throw VaultFileException(VaultFileFailure.INVALID_PATH)
+        }
+        if (maxPathLength != null && resolved.path.length > maxPathLength) {
             throw VaultFileException(VaultFileFailure.INVALID_PATH)
         }
         return resolved
@@ -307,7 +320,7 @@ internal class VaultPathRules(root: File) {
         val temp = File(file.parentFile, "${file.name}.tmp")
         try {
             temp.outputStream().use { data.store(it, "Looma trash metadata") }
-            if (!temp.renameTo(file)) throw IOException("rename failed")
+            moveAtomicallyWithRetry(temp.toPath(), file.toPath(), replaceExisting = true)
         } catch (e: IOException) {
             temp.delete()
             throw VaultFileException(VaultFileFailure.IO, e)
@@ -337,7 +350,10 @@ internal class VaultPathRules(root: File) {
         if (name.isEmpty() || name == "." || name == "..") {
             throw VaultFileException(VaultFileFailure.INVALID_NAME)
         }
-        if (name.length > MAX_NAME_LENGTH || name.any { it in FORBIDDEN_CHARS || it.isISOControl() }) {
+        if (name.length > MAX_NAME_LENGTH ||
+            name.any { it in FORBIDDEN_CHARS || it.isISOControl() } ||
+            isWindowsReservedDeviceName(name)
+        ) {
             throw VaultFileException(VaultFileFailure.INVALID_NAME)
         }
         return name
@@ -357,10 +373,16 @@ internal class VaultPathRules(root: File) {
 }
 
 internal fun safeFilename(raw: String, fallback: String): String {
-    val name = raw.trim()
+    val sanitized = raw.trim()
         .removeMarkdownSuffix()
         .replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_")
         .trim(' ', '.')
         .take(VaultPathRules.MAX_NAME_LENGTH)
-    return name.ifBlank { fallback }
+        .trimEnd(' ', '.')
+    val candidate = sanitized.ifBlank { fallback }
+    return if (isWindowsReservedDeviceName(candidate)) {
+        "_$candidate".take(VaultPathRules.MAX_NAME_LENGTH).trimEnd(' ', '.')
+    } else {
+        candidate
+    }
 }
