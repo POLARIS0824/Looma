@@ -4,9 +4,11 @@
 
 # Looma
 
-**Local-first Markdown notes for Android with on-device semantic search and an ADK vault agent.**
+### Weave your thoughts.
 
-Your notes stay plain `.md` files in a folder you pick. Open the same folder in Obsidian and nothing changes.
+Local-first Markdown notes for Android with on-device semantic search and a vault agent that works even offline.
+
+Named after the loom, Looma weaves scattered ideas into a connected web — while every note stays a plain `.md` file in a folder you pick. Open the same folder in Obsidian and nothing changes.
 
 [![Android CI](https://github.com/POLARIS0824/Looma/actions/workflows/android-ci.yml/badge.svg)](https://github.com/POLARIS0824/Looma/actions/workflows/android-ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/POLARIS0824/Looma?label=release)](https://github.com/POLARIS0824/Looma/releases/latest)
@@ -37,23 +39,32 @@ English · [简体中文](README.zh-CN.md)
 
 ## Features
 
-**Notes that stay yours**
+**Your notes, your files**
 
 - Every note is a UTF-8 `.md` file. Room stores only an index that Looma rebuilds from the files.
 - Obsidian syntax works, including `[[wiki links]]`, `[[note|alias]]`, `![[image.png|300]]`, `#tags`, YAML frontmatter, and `$` and `$$` LaTeX math.
-- Renaming a note rewrites every link that points to it. The **Backlinks** panel lists every note that links in.
 - Writes are atomic. If another app changes the same file, Looma saves a conflict copy and keeps both versions.
 - Deleted notes move to `.looma/trash/` inside the vault, so you can restore them later.
 
-**Search by words or by meaning**
+**Markdown, beautifully rendered**
+
+- Source editing runs on `sora-editor` with a configurable formatting toolbar and automatic debounced saves.
+- Reading mode renders Markdown, `$` and `$$` LaTeX math, interactive task checklists, and embedded images.
+- Inserted images save next to your notes by default. An optional S3 image bed uploads inserted images to an S3-compatible bucket and links them by URL.
+
+**Search by meaning**
 
 - Keyword search matches titles, bodies, and tags, and highlights the match in context.
 - Semantic search embeds passages with EmbeddingGemma 2 on the device CPU through LiteRT-LM. The query "drink to make at home" finds the cold brew recipe.
+
+**Ideas, woven together**
+
 - **Weave connections** suggests unlinked related notes across languages and inserts a `[[link]]` after you preview it.
+- Renaming a note rewrites every link that points to it. The **Backlinks** panel lists every note that links in.
 
-**Ask your notes**
+**Ask your vault, even offline**
 
-- **Agent** runs on Google ADK 2.2.0 with read-only vault tools (`search_notes`, `read_note`, `semantic_search`), streamed replies, thinking effort control, and one-tap **Save as note**.
+- Ask questions about your notes and get streamed replies with vault citations, thinking effort control, and one-tap **Save as note**. Under the hood, **Agent** runs on Google ADK 2.2.0 with read-only vault tools (`search_notes`, `read_note`, `semantic_search`).
 - Run **Gemma 4 E2B**, **Gemma 4 E4B**, or an imported `.litertlm` file offline on your phone through LiteRT-LM, or connect cloud APIs (OpenAI Chat Completions, Anthropic Messages, and Gemini generateContent) in **Settings** > **Models & providers**.
 - Conversations persist per vault through ADK's Room session service, long threads compact automatically, AppSearch indexes cross-session memory on the device, and `SkillToolset` loads built-in and `.looma/skills/` workflow guides.
 - Looma encrypts API keys with the Android Keystore and keeps them on the device. Related note excerpts leave the phone only when you ask a cloud provider.
@@ -63,16 +74,11 @@ English · [简体中文](README.zh-CN.md)
 - Two-way sync with Cloudflare R2 or any S3-compatible bucket using the same file layout as Obsidian Remotely Save (unencrypted).
 - First sync previews uploads, downloads, and conflicts and deletes nothing. Remote note deletions move unchanged `.md` files into `.looma/trash/`.
 - Sync runs in the background through WorkManager with a foreground progress notification.
-
-**Editing and media**
-
-- Source editing runs on `sora-editor` with a configurable formatting toolbar and automatic debounced saves.
-- Inserted images save next to your notes by default. An optional S3 image bed uploads inserted images to an S3-compatible bucket and links them by URL.
 - The Android Keystore encrypts vault sync and S3 image bed credentials with AES-256-GCM under separate keys.
 
-**Built with Material 3 Expressive**
+**Material 3 Expressive**
 
-- Dynamic color, preset palettes, shape morphing, predictive back, and shared element transitions.
+- Dynamic color, preset palettes, dark mode, shape morphing, predictive back, and shared element transitions.
 - English and Simplified Chinese, switchable in the app.
 
 ## Get started
