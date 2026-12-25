@@ -6,7 +6,7 @@ English · [简体中文](faq.zh-CN.md)
 
 Looma reads and writes `.md` files in place with `java.io.File`, so other apps such as Obsidian and Syncthing see the same files. Scoped storage APIs would force a copy of the vault or a slow document provider. Looma touches only the folder you connect.
 
-On Android 9 and 10, Looma asks for the storage permission instead.
+On Android 9 and 10 (API 28 and 29), Looma asks for `READ_EXTERNAL_STORAGE` and `WRITE_EXTERNAL_STORAGE` instead. On Android 11 and later, Looma requests `MANAGE_EXTERNAL_STORAGE`.
 
 ## Does Looma send my notes anywhere?
 
@@ -47,7 +47,12 @@ The v0.3.0 **Ask** feature used a custom agent loop and Firebase AI Logic. Relea
 
 ## Are there limits on file size?
 
-Yes. A note can be up to 2 MiB, an inserted image up to 12 MiB, a synced non-note file up to 20 MiB, and a file name up to 72 characters.
+Yes. The limits below are enforced in the code:
+
+- **Markdown note:** 2 MiB (`MAX_MARKDOWN_BYTES`).
+- **Inserted image:** 12 MiB (`MAX_IMAGE_BYTES`).
+- **Synced file:** 100 MiB (`SyncFileFilter.MAX_SYNC_FILE_BYTES`).
+- **Note or folder name:** 72 characters, excluding the `.md` suffix (`VaultPathRules.MAX_NAME_LENGTH`).
 
 ## Is there an iOS or desktop app?
 

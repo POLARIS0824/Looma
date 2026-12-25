@@ -26,7 +26,7 @@ Source code under `android/app/src/main/java/com/example/looma/` splits into `co
 ```mermaid
 flowchart TD
 	Nav["navigation/<br/>LoomaRoute, LoomaNavGraph, LoomaNavigationRail"] --> Feature["feature/*<br/>home, note, search, agent, sync, imagebed, settings, vault"]
-	Feature --> Core["core/*<br/>note, index, vault, markdown, model, localmodel, s3, security, ui"]
+	Feature --> Core["core/*<br/>note, index, vault, markdown, model, localmodel, http, s3, security, ui"]
 	Feature --> Provider["Model provider API<br/>configured by the user"]
 	Core --> Files["Vault folder<br/>*.md files and .looma/"]
 	Core --> IndexDb["Room: looma_index.db<br/>notes, tags, links"]
@@ -71,7 +71,7 @@ When **Semantic search** is on, Home ranks notes by passage similarity. **Weave 
 
 - **On-device LiteRT-LM models.** `GenerationModelCatalog` reads `assets/models/generation.json` (Gemma 4 E2B and E4B). `LocalModelRepository` and `GenerationModelDownloadWorker` reuse `core/localmodel/ModelFileDownloader` for resumable SHA-256 downloads and support SAF `.litertlm` imports. `LocalModelEngineManager` initializes `Backend.GPU()` first with persisted fallback to `Backend.CPU()`, coordinates memory with `EmbeddingGemma` through `LocalModelSession.leaseGeneration`, and caches incremental KV conversations. `LiteRtLmAdkModel` implements the ADK `Model` interface with Gemma 4 `channels["thought"]` streaming, `ThinkingConfig` budgets, and constrained tool decoding.
 - **Cloud providers.** `AgentProviderStore` keeps provider connections, models, disabled skill names, and the selected model in a Preferences DataStore file named `looma_agent`. Looma encrypts API keys with `CredentialCipher`. `AgentModelFactory` routes remote targets to `OpenAiChatModel`, `AnthropicMessagesModel`, or `GeminiContentModel` over `NativeModelClient` in `ProviderHttp.kt`.
-- **Sessions, compaction, skills, and memory.** `RoomSessionService` persists conversations per vault (`userId = vaultId`). `EventsCompactionConfig` applies sliding-window summarization (tighter on device than on cloud) through a fault-tolerant summarizer wrapper. `LoomaSkillSource` combines ADK `AssetSkillSource` (`assets/skills/`) with `NewFileSystemSource` (`.looma/skills/`). `AppSearchMemoryService` indexes completed turns locally for cross-session recall.
+- **Sessions, compaction, skills, and memory.** `RoomSessionService` persists conversations per vault (`userId = vaultId`). Cloud runs allow up to 8 agent steps and compact every 6 events (overlap 2); on-device runs allow up to 5 agent steps and compact every 4 events (overlap 1). `EventsCompactionConfig` uses `SafeEventSummarizer` so a summary failure does not break the turn. `LoomaSkillSource` combines ADK `AssetSkillSource` (`assets/skills/`) with `NewFileSystemSource` (`.looma/skills/`). `AppSearchMemoryService` indexes completed turns locally for cross-session recall.
 
 ## Vault sync
 

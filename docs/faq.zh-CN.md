@@ -6,7 +6,7 @@
 
 Looma 通过 `java.io.File` 原地读写 `.md` 文件，让 Obsidian、Syncthing 等其他应用直接看到同一份文件。分区存储 API 会迫使应用复制整个笔记库，或经过较慢的文档提供器读写。Looma 只访问你主动连接的笔记库文件夹。
 
-在 Android 9 与 Android 10 上，Looma 请求常规存储读写权限。
+在 Android 9 与 Android 10（API 28、29）上，Looma 请求 `READ_EXTERNAL_STORAGE` 与 `WRITE_EXTERNAL_STORAGE` 权限；在 Android 11 及以上版本请求 `MANAGE_EXTERNAL_STORAGE`。
 
 ## Looma 会把我的笔记发送到网络吗？
 
@@ -43,11 +43,16 @@ Looma 通过 `java.io.File` 原地读写 `.md` 文件，让 Obsidian、Syncthing
 
 ## v0.5.0 的助手（Agent）与 v0.3.0 的 Ask 有什么区别？
 
-v0.3.0 的 **Ask** 使用自研工具循环并集成 Firebase AI Logic。0.5.0 将其重建为基于 Google ADK 2.2.0 的**助手**，去除了 Firebase 依赖，统一支持端侧 LiteRT-LM（Gemma 4 E2B/E4B 及 SAF 导入）与云端 API 服务商，并提供按笔记库隔离的 Room 对话历史、内置与自定义技能、滑动窗口上下文压缩及端侧 AppSearch 跨会话记忆。助手对笔记库保持只读，仅在你点击**另存为笔记**时写入文件。详见[使用助手向笔记库提问](guides/agent.zh-CN.md)。
+v0.3.0 的 **Ask** 使用自研工具循环并集成 Firebase AI Logic。0.5.0 将其重建为基于 Google ADK 2.2.0 的**助手**，去除了 Firebase 依赖，统一支持端侧 LiteRT-LM（Gemma 4 E2B/E4B 及 SAF 导入）与云端 API 服务商，并提供按笔记库隔离的 Room 对话历史、内置与自定义技能、滑动窗口上下文压缩及端侧 AppSearch 跨会话记忆。助手对笔记库保持只读，仅在你点击**保存为笔记**时写入文件。详见[使用助手向笔记库提问](guides/agent.zh-CN.md)。
 
 ## 文件大小和文件名有限制吗？
 
-有。单篇笔记上限 2 MiB，插入图片上限 12 MiB，同步非笔记文件上限 20 MiB，文件名长度上限 72 个字符。
+有。代码中对各项大小与长度的上限如下：
+
+- **单篇 Markdown 笔记：** 2 MiB（`MAX_MARKDOWN_BYTES`）。
+- **插入图片：** 12 MiB（`MAX_IMAGE_BYTES`）。
+- **同步文件：** 100 MiB（`SyncFileFilter.MAX_SYNC_FILE_BYTES`）。
+- **笔记或文件夹名称：** 72 个字符，不含 `.md` 后缀（`VaultPathRules.MAX_NAME_LENGTH`）。
 
 ## 有 iOS 或桌面端应用吗？
 

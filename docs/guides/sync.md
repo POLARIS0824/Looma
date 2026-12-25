@@ -17,7 +17,7 @@ You need these items:
 1. Open **Settings** > **Vault sync**, then tap **Configure**.
 2. Enter **Endpoint**, **Region**, **Bucket**, **Access key**, and **Secret key**. For R2, enter `auto` as the region.
 3. Optional. Enter a **Remote prefix**, such as `vault/`, to keep the vault inside one folder of the bucket.
-4. Turn on **Path style access** for Cloudflare R2 jurisdiction endpoints, MinIO, and most self-hosted servers. Leave it off for virtual-hosted AWS S3 endpoints.
+4. Leave **Path style access** off for standard AWS S3 and Cloudflare R2 virtual-hosted endpoints. Turn it on for Cloudflare R2 jurisdiction endpoints, MinIO, and self-hosted servers that require `endpoint/bucket/key` URLs.
 5. Tap **Test** and wait for **Connection succeeded**. Looma checks list, upload, and delete permissions with a probe object.
 6. Tap **Save**, then tap **Preview first sync**.
 
@@ -27,9 +27,9 @@ The preview lists the files to upload, the files to download, and the conflicts.
 
 | First sync preview | Sync status |
 |:---:|:---:|
-| <img src="../assets/screenshots/sync-preview.png" width="240" alt="First sync preview listing files to upload"> | <img src="../assets/screenshots/sync.png" width="240" alt="Vault sync status after syncing 15 files"> |
+| <img src="../assets/screenshots/sync-preview.png" width="240" alt="First sync preview listing 14 files to upload"> | <img src="../assets/screenshots/sync.png" width="240" alt="Vault sync status after syncing 14 files with zero conflicts"> |
 
-After the first sync, tap **Sync now** whenever you want to sync. Sync runs as a WorkManager job with a foreground notification, so it continues if you leave the app. If a note is deleted on the remote bucket, Looma moves your unchanged local `.md` copy to `.looma/trash/` so you can restore it.
+After the first sync, tap **Sync now** whenever you want to sync. Sync runs as a WorkManager job with a foreground notification, so it continues if you leave the app. Files larger than 100 MiB are skipped (`SyncFileFilter.MAX_SYNC_FILE_BYTES`). If a note is deleted on the remote bucket, Looma moves your unchanged local `.md` copy to `.looma/trash/` so you can restore it.
 
 ## Sync with Obsidian on a computer
 
@@ -48,7 +48,7 @@ You can use the same bucket for both **Vault sync** and the **S3 image bed** by 
 
 1. Open **Settings** > **S3 image bed**.
 2. Tap **Configure S3** and enter **Endpoint**, **Region**, **Bucket**, **Access key**, **Secret key**, **Path prefix**, and **Public URL**. For Cloudflare R2, set **Region** to `auto`. The public URL is the base address readers use to load the image (for example, a custom domain or an enabled `r2.dev` public domain).
-3. Turn on **Path style access** for R2 endpoints and self-hosted servers. Leave it off for virtual-hosted AWS S3 endpoints.
+3. Leave **Path style access** off for standard AWS S3 and Cloudflare R2 virtual-hosted endpoints. Turn it on for R2 jurisdiction endpoints, MinIO, and self-hosted servers.
 4. Turn on **Public read ACL** only if your bucket requires `x-amz-acl: public-read`. Leave it off for R2 public buckets.
 5. Under **Image upload destination**, choose **Image bed**.
 6. In a note, tap the image button on the toolbar and pick a photo.

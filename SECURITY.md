@@ -13,7 +13,7 @@ Only the latest release receives security fixes.
 
 Do not open a public issue for a security problem.
 
-Report it through [GitHub private vulnerability reporting](https://github.com/POLARIS0824/HUST-Software-Engineering-Project/security/advisories/new). Include the affected version, the steps to reproduce the issue, and the expected impact.
+Report it through [GitHub private vulnerability reporting](https://github.com/POLARIS0824/Looma/security/advisories/new). Include the affected version, the steps to reproduce the issue, and the expected impact.
 
 You receive a reply within 7 days. After a fix ships, the advisory is published with credit to you unless you ask to stay anonymous.
 

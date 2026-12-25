@@ -4,7 +4,7 @@ This guide covers how to report a problem, set up the project, run checks, and o
 
 ## Report a bug or request a feature
 
-Search the [existing issues](https://github.com/POLARIS0824/HUST-Software-Engineering-Project/issues) first. If nothing matches, open a new issue with the bug report or feature request template.
+Search the [existing issues](https://github.com/POLARIS0824/Looma/issues) first. If nothing matches, open a new issue with the bug report or feature request template.
 
 Include these details in a bug report:
 

@@ -17,7 +17,7 @@
 1. 打开**设置** > **笔记库同步**，点**配置**。
 2. 填写 **Endpoint**、**Region**、**Bucket**、**Access key** 与 **Secret key**。Cloudflare R2 的 **Region** 填 `auto`。
 3. 可选：填写 **远程前缀**（例如 `vault/`），把笔记库隔离在存储桶的单个目录前缀下。
-4. 使用 Cloudflare R2 区域 Endpoint、MinIO 或常见自建 S3 服务时，开启 **Path-style 访问**；使用虚拟主机风格地址的 AWS S3 时保持关闭。
+4. 使用标准 AWS S3 或 Cloudflare R2 虚拟主机地址时，保持 **Path Style 访问**关闭；使用 Cloudflare R2 区域 Endpoint、MinIO 或要求 `endpoint/bucket/key` 地址的自建 S3 服务时开启。
 5. 点**测试**并等待提示**连接成功**。Looma 会通过临时探针对象校验列举、上传和删除权限。
 6. 点**保存**，然后点**预览首次同步**。
 
@@ -27,9 +27,9 @@
 
 | 首次同步预览 | 同步完成状态 |
 |:---:|:---:|
-| <img src="../assets/screenshots/sync-preview.png" width="240" alt="首次同步预览面板"> | <img src="../assets/screenshots/sync.png" width="240" alt="完成 15 个文件同步后的状态页"> |
+| <img src="../assets/screenshots/sync-preview.png" width="240" alt="首次同步预览面板，待上传 14 个文件"> | <img src="../assets/screenshots/sync.png" width="240" alt="完成 14 个文件同步且零冲突的状态页"> |
 
-首次同步完成后，随时可以点**立即同步**执行增量同步。同步通过 WorkManager 前台服务在后台运行，切出应用也不会中断。如果远端删除了某篇笔记，Looma 会把本地未修改的 `.md` 文件移入 `.looma/trash/`，方便随时还原。
+首次同步完成后，随时可以点**立即同步**执行增量同步。同步通过 WorkManager 前台服务在后台运行，切出应用也不会中断。超过 100 MiB 的单个文件会被跳过（`SyncFileFilter.MAX_SYNC_FILE_BYTES`）。如果远端删除了某篇笔记，Looma 会把本地未修改的 `.md` 文件移入 `.looma/trash/`，方便随时还原。
 
 ## 与电脑端 Obsidian 互通
 
@@ -47,9 +47,9 @@ Looma 不会同步 `.looma/` 和 `.obsidian/`，各设备保留独立的应用�
 **笔记库同步**与 **S3 图床**可以共用同一个存储桶，只要设置互不重叠的前缀即可，例如同步用 `vault/`、图床用 `images/`。
 
 1. 打开**设置** > **S3 图床**。
-2. 点**配置 S3**，填写 **Endpoint**、**Region**、**Bucket**、**Access key**、**Secret key**、**路径前缀**和**公网 URL**。Cloudflare R2 的 **Region** 填 `auto`。**公网 URL** 是阅读模式加载图片时使用的公开访问根地址（如绑定的自定义域名或已开启的 `r2.dev` 域名）。
-3. 使用 Cloudflare R2 或自建服务时开启 **Path-style 访问**；使用虚拟主机风格的 AWS S3 时关闭。
-4. 仅在存储桶要求 `x-amz-acl: public-read` 时开启**公开读 ACL**；Cloudflare R2 公开桶保持关闭。
+2. 点**配置 S3**，填写 **Endpoint**、**区域**、**存储桶**、**Access Key**、**Secret Key**、**路径前缀**和**公开访问地址**。Cloudflare R2 的**区域**填 `auto`。**公开访问地址**是阅读模式加载图片时使用的公开根地址（如绑定的自定义域名或已开启的 `r2.dev` 域名）。
+3. 使用标准 AWS S3 或 Cloudflare R2 虚拟主机地址时关闭 **Path Style 访问**；使用 R2 区域 Endpoint、MinIO 或自建服务时开启。
+4. 仅在存储桶要求 `x-amz-acl: public-read` 时开启**公共读 ACL**；Cloudflare R2 公开桶保持关闭。
 5. 在**图片上传目标**中选择**图床**。
 6. 在笔记编辑工具栏点击插入图片并选择照片。
 
@@ -69,6 +69,6 @@ Looma 会按图片内容 SHA-256 的前 16 位十六进制字符命名文件、�
 | 找不到存储桶 | 检查 Bucket 名称、Region 和 Endpoint 是否匹配。 |
 | 设备时间与服务器偏差过大 | 在手机系统设置中开启自动日期和时间。 |
 | 无法连接远程存储桶 | 检查网络连接与 Endpoint URL。 |
-| 请先完成或放弃未完成的移动操作 | 返回首页，完成或放弃挂起的重命名或移动任务后再同步。 |
+| 同步前请先在首页处理或放弃未完成的移动操作 | 返回首页，完成或放弃挂起的重命名或移动任务后再同步。 |
 
 发生双端并发修改时，冲突副本会以 `<文件名> (conflicted copy yyyy-MM-dd HHmmss).md` 形式保存在笔记库中。手动合并内容后删除副本即可。

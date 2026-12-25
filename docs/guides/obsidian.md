@@ -49,6 +49,7 @@ Looma stores its internal state in `.looma/` inside the vault.
 | `.looma/conflicts/` | Backups saved before you overwrite a changed file. |
 | `.looma/operations/` | A journal that finishes an interrupted rename or move. |
 | `.looma/abandoned-operations/` | Journals from interrupted moves that you chose to abandon. |
+| `.looma/sync-tmp/` | Temporary staging files created during R2 or S3 vault sync. |
 
 Add `.looma/` to Obsidian's excluded files list if you do not want to see it in Obsidian.
 

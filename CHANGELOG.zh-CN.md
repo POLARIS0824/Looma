@@ -8,7 +8,7 @@
 
 ### 新增
 
-- **笔记库助手（Agent）。** 基于 Google ADK 2.2.0 重建笔记库问答助手，提供只读工具（`search_notes`、`read_note`、`semantic_search`）、流式输出、思考强度调节与一键**另存为笔记**。
+- **笔记库助手（Agent）。** 基于 Google ADK 2.2.0 重建笔记库问答助手，提供只读工具（`search_notes`、`read_note`、`semantic_search`）、流式输出、思考强度调节与一键**保存为笔记**。
 - **端侧 LiteRT-LM 模型。** 在**设置** > **模型与服务商**中支持 Gemma 4 E2B 与 E4B 断点续传下载（SHA-256 校验）及本地 `.litertlm` 文件 SAF 导入，内置 GPU 优先与持久化 CPU 回退、Gemma 4 思考通道与预算控制，以及与 `EmbeddingGemma` 协同的低内存租约管理。
 - **ADK 会话、压缩、技能与记忆。** 接入按笔记库隔离的对话历史持久化（`RoomSessionService`）、滑动窗口上下文压缩（`EventsCompactionConfig`）、内置与 `.looma/skills/` 自定义技能（`SkillToolset`）及端侧跨会话记忆（`AppSearchMemoryService` 与 `LoadMemoryTool`）。
 - **云端模型服务商。** 支持 OpenAI Chat Completions、Anthropic Messages 与 Gemini generateContent 协议，内置 OpenAI、Anthropic、Gemini、DeepSeek、OpenRouter 与 OpenCode Go 预设，API key 由 Android Keystore 加密存储。
@@ -73,8 +73,8 @@
 
 - 本地优先 Markdown 笔记库、双链与反向链接、重命名自动改写引用、标签与关键词搜索、LaTeX 与 GFM 阅读渲染、回收站、冲突副本、Material 3 Expressive 主题与中英双语切换。
 
-[0.5.0]: https://github.com/POLARIS0824/HUST-Software-Engineering-Project/compare/v0.4.0...v0.5.0
-[0.4.0]: https://github.com/POLARIS0824/HUST-Software-Engineering-Project/compare/v0.3.0...v0.4.0
-[0.3.0]: https://github.com/POLARIS0824/HUST-Software-Engineering-Project/compare/v0.2.0...v0.3.0
-[0.2.0]: https://github.com/POLARIS0824/HUST-Software-Engineering-Project/compare/v0.1.0...v0.2.0
-[0.1.0]: https://github.com/POLARIS0824/HUST-Software-Engineering-Project/releases/tag/v0.1.0
+[0.5.0]: https://github.com/POLARIS0824/Looma/compare/v0.4.0...v0.5.0
+[0.4.0]: https://github.com/POLARIS0824/Looma/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/POLARIS0824/Looma/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/POLARIS0824/Looma/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/POLARIS0824/Looma/releases/tag/v0.1.0

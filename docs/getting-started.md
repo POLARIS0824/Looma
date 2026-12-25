@@ -6,7 +6,7 @@ In this tutorial, you connect a vault, write a linked note, and find it by meani
 
 ## Install Looma
 
-1. Download the APK from the [latest release](https://github.com/POLARIS0824/HUST-Software-Engineering-Project/releases), or [build it from source](../README.md#build-from-source).
+1. Download the APK from the [latest release](https://github.com/POLARIS0824/Looma/releases), or [build it from source](../README.md#build-from-source).
 2. Open the APK on your phone and allow the install.
 
 Looma opens on the **Choose a Looma vault** screen.
@@ -24,7 +24,7 @@ A vault is a folder of Markdown files. You can start with an empty folder, an Ob
 
 Home opens and lists the notes and folders in your vault. Looma reads files in place. It does not copy or import them.
 
-<img src="assets/screenshots/home.png" width="240" alt="Home with recent notes, folders, and note cards">
+<img src="assets/screenshots/home.png" width="240" alt="Home with symmetrical folders and note cards">
 
 ## Write a note
 
@@ -69,11 +69,11 @@ Semantic search finds notes that share an idea even when the words or languages 
 
 4. Go back to Home, search for `drink to make at home`, and turn on **Semantic search**.
 
-Keyword search finds nothing for that query. Semantic search puts **Cold brew** first.
+Keyword search finds nothing for that query. Semantic search puts **Cold brew coffee** first.
 
 | Keyword search | Semantic search |
 |:---:|:---:|
-| <img src="assets/screenshots/keyword-search.png" width="240" alt="Keyword search with no matching notes"> | <img src="assets/screenshots/semantic-search.png" width="240" alt="Semantic search results with Cold brew first"> |
+| <img src="assets/screenshots/keyword-search.png" width="240" alt="Keyword search showing no matching notes for drink to make at home"> | <img src="assets/screenshots/semantic-search.png" width="240" alt="Semantic search results showing Cold brew coffee first in the English demo vault"> |
 
 5. Open `研究/端侧语义检索架构.md` in the sample vault and tap the sparkle icon (**Weave connections**) in the top bar.
 

@@ -26,7 +26,7 @@ Android 工程在 `android/settings.gradle.kts` 中定义两个 Gradle 模块：
 ```mermaid
 flowchart TD
 	Nav["navigation/<br/>LoomaRoute, LoomaNavGraph, LoomaNavigationRail"] --> Feature["feature/*<br/>home, note, search, agent, sync, imagebed, settings, vault"]
-	Feature --> Core["core/*<br/>note, index, vault, markdown, model, localmodel, s3, security, ui"]
+	Feature --> Core["core/*<br/>note, index, vault, markdown, model, localmodel, http, s3, security, ui"]
 	Feature --> Provider["模型服务商 API<br/>用户自行配置"]
 	Core --> Files["笔记库目录<br/>*.md 文件与 .looma/"]
 	Core --> IndexDb["Room: looma_index.db<br/>笔记、标签、链接"]
@@ -67,11 +67,11 @@ Looma 按标题切分笔记段落，通过 `litertlm-android` 在 CPU（`Backend
 
 ## 笔记库助手
 
-`feature/agent/` 包含**助手**对话页、历史会话弹窗、技能弹窗以及统一的模型与服务商管理页。`AdkAgentRuntime` 运行封装在 Google ADK 2.2.0 `App` 与 `InMemoryRunner` 内的 `LlmAgent`，挂载只读笔记工具（`search_notes`、`read_note`、`semantic_search`）、ADK 内置 `LoadMemoryTool` 以及 `SkillToolset`。助手不包含写入工具，仅在用户点击**另存为笔记**时通过 `NoteStore` 落盘。
+`feature/agent/` 包含**助手**对话页、历史会话弹窗、技能弹窗以及统一的模型与服务商管理页。`AdkAgentRuntime` 运行封装在 Google ADK 2.2.0 `App` 与 `InMemoryRunner` 内的 `LlmAgent`，挂载只读笔记工具（`search_notes`、`read_note`、`semantic_search`）、ADK 内置 `LoadMemoryTool` 以及 `SkillToolset`。助手不包含写入工具，仅在用户点击**保存为笔记**时通过 `NoteStore` 落盘。
 
 - **端侧 LiteRT-LM 模型。** `GenerationModelCatalog` 读取 `assets/models/generation.json`（Gemma 4 E2B 与 E4B）。`LocalModelRepository` 与 `GenerationModelDownloadWorker` 复用 `core/localmodel/ModelFileDownloader` 实现断点续传与 SHA-256 校验，并支持 SAF 导入本地 `.litertlm`。`LocalModelEngineManager` 优先初始化 `Backend.GPU()`，失败时持久化回退至 `Backend.CPU()`，通过 `LocalModelSession.leaseGeneration` 与 `EmbeddingGemma` 协调低内存互斥，并复用增量 KV 对话上下文。`LiteRtLmAdkModel` 实现 ADK `Model` 接口，支持 Gemma 4 `channels["thought"]` 思考通道、`ThinkingConfig` 思考预算与受限工具解码。
 - **云端模型服务商。** `AgentProviderStore` 将服务商连接、模型列表、禁用技能名与选中模型保存在 Preferences DataStore 文件 `looma_agent` 中，API key 由 `CredentialCipher` 加密。`AgentModelFactory` 通过 `ProviderHttp.kt` 中的 `NativeModelClient` 将云端请求路由至 `OpenAiChatModel`、`AnthropicMessagesModel` 或 `GeminiContentModel`。
-- **会话、压缩、技能与记忆。** `RoomSessionService` 按笔记库隔离持久化对话记录（`userId = vaultId`）。`EventsCompactionConfig` 通过容错摘要包装器执行滑动窗口上下文压缩（端侧窗口较云端更紧凑）。`LoomaSkillSource` 合并 ADK `AssetSkillSource`（`assets/skills/`）与 `NewFileSystemSource`（`.looma/skills/`）。`AppSearchMemoryService` 在端侧为已完成的对话建立跨会话记忆索引。
+- **会话、压缩、技能与记忆。** `RoomSessionService` 按笔记库隔离持久化对话记录（`userId = vaultId`）。云端运行最多 8 步、每 6 条事件触发滑动窗口压缩（重叠 2 条）；端侧运行最多 5 步、每 4 条事件触发压缩（重叠 1 条）。`EventsCompactionConfig` 通过 `SafeEventSummarizer` 容错，避免摘要失败中断对话。`LoomaSkillSource` 合并 ADK `AssetSkillSource`（`assets/skills/`）与 `NewFileSystemSource`（`.looma/skills/`）。`AppSearchMemoryService` 在端侧为已完成的对话建立跨会话记忆索引。
 
 ## 笔记库双向同步
 

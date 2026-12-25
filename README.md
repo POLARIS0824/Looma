@@ -8,8 +8,8 @@
 
 Your notes stay plain `.md` files in a folder you pick. Open the same folder in Obsidian and nothing changes.
 
-[![Android CI](https://github.com/POLARIS0824/HUST-Software-Engineering-Project/actions/workflows/android-ci.yml/badge.svg)](https://github.com/POLARIS0824/HUST-Software-Engineering-Project/actions/workflows/android-ci.yml)
-[![Latest release](https://img.shields.io/github/v/release/POLARIS0824/HUST-Software-Engineering-Project?label=release)](https://github.com/POLARIS0824/HUST-Software-Engineering-Project/releases/latest)
+[![Android CI](https://github.com/POLARIS0824/Looma/actions/workflows/android-ci.yml/badge.svg)](https://github.com/POLARIS0824/Looma/actions/workflows/android-ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/POLARIS0824/Looma?label=release)](https://github.com/POLARIS0824/Looma/releases/latest)
 [![License: GPL v3](https://img.shields.io/badge/license-GPLv3-blue.svg)](LICENSE)
 ![Android 9.0+](https://img.shields.io/badge/Android-9.0%2B-3DDC84?logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7F52FF?logo=kotlin&logoColor=white)
@@ -17,9 +17,11 @@ Your notes stay plain `.md` files in a folder you pick. Open the same folder in 
 
 English · [简体中文](README.zh-CN.md)
 
-<img src="docs/assets/demo.gif" width="300" alt="Looma demo showing vault browsing, reading mode, and semantic search">
+<a href="docs/assets/demo.mp4">
+  <img src="docs/assets/demo.gif" width="720" alt="Looma 60-second promo preview showing plain Markdown vaults, LaTeX rendering, on-device semantic search, Weave connections, ADK vault agent, and R2/S3 sync">
+</a>
 
-[Watch the full demo video (4.5 min)](docs/assets/demo.mp4)
+[Watch the 60s promo video (1080p, with sound)](docs/assets/demo.mp4)
 
 </div>
 
@@ -27,11 +29,11 @@ English · [简体中文](README.zh-CN.md)
 
 | Home | Reading mode | Semantic search | Weave connections |
 |:---:|:---:|:---:|:---:|
-| <img src="docs/assets/screenshots/home.png" width="200" alt="Home screen with recent notes, folders, and note cards"> | <img src="docs/assets/screenshots/note-read.png" width="200" alt="A note with rendered LaTeX formula and inline code"> | <img src="docs/assets/screenshots/semantic-search.png" width="200" alt="Cross-lingual semantic search results for a query with no keyword match"> | <img src="docs/assets/screenshots/weave.png" width="200" alt="Weave sheet suggesting related notes with matching passages"> |
+| <img src="docs/assets/screenshots/home.png" width="200" alt="Home screen with symmetrical folders and rich note cards"> | <img src="docs/assets/screenshots/note-read.png" width="200" alt="Reading mode with rendered LaTeX formula, interactive checklist, wiki links, and backlinks"> | <img src="docs/assets/screenshots/semantic-search.png" width="200" alt="On-device semantic search results for a query with no keyword match"> | <img src="docs/assets/screenshots/weave.png" width="200" alt="Weave sheet suggesting related notes with matching passages"> |
 | **ADK Agent** | **Custom skills** | **Models & providers** | **Vault sync preview** |
-| <img src="docs/assets/screenshots/agent.png" width="200" alt="Google ADK agent answer with multi-step tool calls and vault citations"> | <img src="docs/assets/screenshots/skills.png" width="200" alt="Built-in and custom vault SKILL.md toggles"> | <img src="docs/assets/screenshots/models.png" width="200" alt="On-device Gemma 4 LiteRT-LM models and connected cloud provider"> | <img src="docs/assets/screenshots/sync-preview.png" width="200" alt="First sync preview listing files to upload to Cloudflare R2"> |
-| **Tasks and checklists** | **Source editing** | **Dark theme** | **Dark reading mode** |
-| <img src="docs/assets/screenshots/note-tasks.png" width="200" alt="Reading mode with interactive checkboxes and inline code"> | <img src="docs/assets/screenshots/note-edit.png" width="200" alt="Edit mode with raw Markdown and the format toolbar"> | <img src="docs/assets/screenshots/dark-home.png" width="200" alt="Home in the dark theme"> | <img src="docs/assets/screenshots/dark-read.png" width="200" alt="Reading mode in the dark theme"> |
+| <img src="docs/assets/screenshots/agent.png" width="200" alt="Google ADK agent answer with expanded multi-step tool calls and vault citations"> | <img src="docs/assets/screenshots/skills.png" width="200" alt="Built-in and custom vault SKILL.md toggles"> | <img src="docs/assets/screenshots/models.png" width="200" alt="On-device Gemma 4 LiteRT-LM models and cloud API provider settings"> | <img src="docs/assets/screenshots/sync-preview.png" width="200" alt="First sync preview listing files to upload before syncing"> |
+| **Vault sync** | **Source editing** | **Dark theme** | **Dark task list** |
+| <img src="docs/assets/screenshots/sync.png" width="200" alt="Vault sync status after syncing 14 files with zero conflicts"> | <img src="docs/assets/screenshots/note-edit.png" width="200" alt="Edit mode with raw Markdown, wiki links, LaTeX math, and the format toolbar"> | <img src="docs/assets/screenshots/dark-home.png" width="200" alt="Home in the dark theme"> | <img src="docs/assets/screenshots/note-tasks.png" width="200" alt="Interactive task checklist in the dark theme"> |
 
 ## Features
 
@@ -75,7 +77,7 @@ English · [简体中文](README.zh-CN.md)
 
 ## Get started
 
-1. Download the APK from [Releases](https://github.com/POLARIS0824/HUST-Software-Engineering-Project/releases), or [build it from source](#build-from-source).
+1. Download the APK from [Releases](https://github.com/POLARIS0824/Looma/releases), or [build it from source](#build-from-source).
 2. Open Looma and tap **Choose folder**.
 3. Grant all-files access, then pick a folder in `Documents`. An existing Obsidian vault works.
 4. Tap **Connect**.
@@ -87,7 +89,7 @@ To try Looma with sample notes, copy [`docs/sample-vault/`](docs/sample-vault) t
 You need JDK 25 and Android SDK Platform 37.
 
 ```bash
-git clone https://github.com/POLARIS0824/HUST-Software-Engineering-Project.git looma
+git clone https://github.com/POLARIS0824/Looma.git looma
 cd looma/android
 ./gradlew assembleDebug
 ```

@@ -8,8 +8,8 @@
 
 笔记就是你选定文件夹里的 `.md` 文件。用 Obsidian 打开同一个文件夹，内容完全一致。
 
-[![Android CI](https://github.com/POLARIS0824/HUST-Software-Engineering-Project/actions/workflows/android-ci.yml/badge.svg)](https://github.com/POLARIS0824/HUST-Software-Engineering-Project/actions/workflows/android-ci.yml)
-[![Latest release](https://img.shields.io/github/v/release/POLARIS0824/HUST-Software-Engineering-Project?label=release)](https://github.com/POLARIS0824/HUST-Software-Engineering-Project/releases/latest)
+[![Android CI](https://github.com/POLARIS0824/Looma/actions/workflows/android-ci.yml/badge.svg)](https://github.com/POLARIS0824/Looma/actions/workflows/android-ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/POLARIS0824/Looma?label=release)](https://github.com/POLARIS0824/Looma/releases/latest)
 [![License: GPL v3](https://img.shields.io/badge/license-GPLv3-blue.svg)](LICENSE)
 ![Android 9.0+](https://img.shields.io/badge/Android-9.0%2B-3DDC84?logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7F52FF?logo=kotlin&logoColor=white)
@@ -17,9 +17,11 @@
 
 [English](README.md) · 简体中文
 
-<img src="docs/assets/demo.gif" width="300" alt="Looma 演示，展示浏览笔记库、阅读模式和语义搜索">
+<a href="docs/assets/demo.mp4">
+  <img src="docs/assets/demo.gif" width="720" alt="Looma 60 秒宣传片预览，展示纯 Markdown 笔记库、LaTeX 排版、端侧语义搜索、Weave 关联、ADK 助手与 R2/S3 同步">
+</a>
 
-[观看完整演示视频（4 分半）](docs/assets/demo.mp4)
+[观看完整宣传视频（60 秒，1080p，含配乐）](docs/assets/demo.mp4)
 
 </div>
 
@@ -29,11 +31,11 @@
 
 | 首页 | 阅读模式 | 语义搜索 | Weave 关联 |
 |:---:|:---:|:---:|:---:|
-| <img src="docs/assets/screenshots/home.png" width="200" alt="首页"> | <img src="docs/assets/screenshots/note-read.png" width="200" alt="阅读模式中的公式与行内代码"> | <img src="docs/assets/screenshots/semantic-search.png" width="200" alt="跨语言语义搜索结果"> | <img src="docs/assets/screenshots/weave.png" width="200" alt="Weave 推荐相关笔记与命中段落"> |
+| <img src="docs/assets/screenshots/home.png" width="200" alt="首页对称文件夹与富媒体笔记卡片"> | <img src="docs/assets/screenshots/note-read.png" width="200" alt="阅读模式中的 LaTeX 公式、互动复选框、双链与反向链接"> | <img src="docs/assets/screenshots/semantic-search.png" width="200" alt="端侧语义搜索结果"> | <img src="docs/assets/screenshots/weave.png" width="200" alt="Weave 推荐相关笔记与命中段落"> |
 | **ADK 助手** | **自定义技能** | **模型与服务商** | **首次同步预览** |
-| <img src="docs/assets/screenshots/agent.png" width="200" alt="Google ADK 助手多跳工具调用与路径引用"> | <img src="docs/assets/screenshots/skills.png" width="200" alt="内置技能与笔记库自定义 SKILL.md 开关"> | <img src="docs/assets/screenshots/models.png" width="200" alt="端侧 Gemma 4 LiteRT-LM 模型与云端服务商"> | <img src="docs/assets/screenshots/sync-preview.png" width="200" alt="Cloudflare R2 首次同步安全预览"> |
-| **任务清单** | **源码编辑** | **深色主题** | **深色阅读模式** |
-| <img src="docs/assets/screenshots/note-tasks.png" width="200" alt="任务复选框与笔记排版"> | <img src="docs/assets/screenshots/note-edit.png" width="200" alt="编辑模式与格式工具栏"> | <img src="docs/assets/screenshots/dark-home.png" width="200" alt="深色首页"> | <img src="docs/assets/screenshots/dark-read.png" width="200" alt="深色阅读模式"> |
+| <img src="docs/assets/screenshots/agent.png" width="200" alt="Google ADK 助手展开的工具调用与路径引用"> | <img src="docs/assets/screenshots/skills.png" width="200" alt="内置技能与笔记库自定义 SKILL.md 开关"> | <img src="docs/assets/screenshots/models.png" width="200" alt="端侧 Gemma 4 LiteRT-LM 模型与云端服务商配置入口"> | <img src="docs/assets/screenshots/sync-preview.png" width="200" alt="首次同步安全预览列表"> |
+| **同步完成** | **源码编辑** | **深色主题** | **深色任务清单** |
+| <img src="docs/assets/screenshots/sync.png" width="200" alt="同步 14 个文件且零冲突的就绪状态"> | <img src="docs/assets/screenshots/note-edit.png" width="200" alt="编辑模式中的 Markdown 源码、双链、LaTeX 公式与格式工具栏"> | <img src="docs/assets/screenshots/dark-home.png" width="200" alt="深色首页"> | <img src="docs/assets/screenshots/note-tasks.png" width="200" alt="深色主题下的互动任务清单"> |
 
 ## 功能
 
@@ -53,7 +55,7 @@
 
 **向笔记库提问**
 
-- **助手**（Agent）基于 Google ADK 2.2.0，使用只读工具（`search_notes`、`read_note`、`semantic_search`）检索笔记库并流式输出回答，支持调节思考强度和一键将回答另存为笔记。
+- **助手**（Agent）基于 Google ADK 2.2.0，使用只读工具（`search_notes`、`read_note`、`semantic_search`）检索笔记库并流式输出回答，支持调节思考强度和一键**保存为笔记**。
 - 在 **设置** > **模型与服务商** 中，可下载 **Gemma 4 E2B** 或 **Gemma 4 E4B**，或导入本地 `.litertlm` 文件通过 LiteRT-LM 离线运行；也可连接 OpenAI Chat Completions、Anthropic Messages 和 Gemini generateContent 云端 API。
 - 内置按笔记库隔离的 Room 对话历史、滑动窗口上下文压缩、端侧 AppSearch 跨会话记忆，以及支持内置与 `.looma/skills/` 自定义技能的 `SkillToolset`。
 - Looma 使用 Android Keystore 加密保存 API key，密钥不离开本机。使用端侧模型时数据完全不出设备；仅在调用云端模型时才发送相关笔记片段。
@@ -77,7 +79,7 @@
 
 ## 开始使用
 
-1. 从 [Releases](https://github.com/POLARIS0824/HUST-Software-Engineering-Project/releases) 下载 APK，或[从源码构建](#从源码构建)。
+1. 从 [Releases](https://github.com/POLARIS0824/Looma/releases) 下载 APK，或[从源码构建](#从源码构建)。
 2. 打开 Looma，点 **选择文件夹**（**Choose folder**）。
 3. 授予所有文件访问权限，然后在 `Documents` 中选一个文件夹。现有的 Obsidian 笔记库也可以。
 4. 点 **连接**（**Connect**）。
@@ -89,7 +91,7 @@
 需要 JDK 25 和 Android SDK Platform 37。
 
 ```bash
-git clone https://github.com/POLARIS0824/HUST-Software-Engineering-Project.git looma
+git clone https://github.com/POLARIS0824/Looma.git looma
 cd looma/android
 ./gradlew assembleDebug
 ```

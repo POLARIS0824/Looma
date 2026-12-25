@@ -6,10 +6,10 @@
 
 ## 安装 Looma
 
-1. 从 [Releases](https://github.com/POLARIS0824/HUST-Software-Engineering-Project/releases) 下载最新 APK，或[从源码构建](../README.zh-CN.md#从源码构建)。
+1. 从 [Releases](https://github.com/POLARIS0824/Looma/releases) 下载最新 APK，或[从源码构建](../README.zh-CN.md#从源码构建)。
 2. 在手机上打开 APK 并允许安装。
 
-打开 Looma 后会进入**选择笔记库**页面。
+打开 Looma 后会进入**选择 Looma 笔记库**页面。
 
 <img src="assets/screenshots/vault-gate.png" width="240" alt="选择笔记库引导页">
 
@@ -20,11 +20,11 @@
 1. 点**选择文件夹**。
 2. 在系统权限页面打开**允许管理所有文件**，然后返回。
 3. 打开 `Documents`，选中目标文件夹，点**使用此文件夹**，再点**允许**。
-4. 确认卡片显示**待确认**，然后点**连接**。
+4. 确认卡片显示**待连接**（提示**等待确认**），然后点**连接**。
 
 随后会进入首页并列出文件夹与笔记。Looma 原地读写文件，不会复制或导入你的笔记。
 
-<img src="assets/screenshots/home.png" width="240" alt="首页显示最近笔记、文件夹和笔记卡片">
+<img src="assets/screenshots/home.png" width="240" alt="首页显示对称文件夹和笔记卡片">
 
 ## 写一篇笔记
 
@@ -73,7 +73,7 @@
 
 | 关键词搜索 | 语义搜索 |
 |:---:|:---:|
-| <img src="assets/screenshots/keyword-search.png" width="240" alt="关键词搜索无结果"> | <img src="assets/screenshots/semantic-search.png" width="240" alt="语义搜索将冷萃配方排在首位"> |
+| <img src="assets/screenshots/keyword-search.png" width="240" alt="英文演示库搜索 drink to make at home 时关键词无结果"> | <img src="assets/screenshots/semantic-search.png" width="240" alt="英文演示库语义搜索将 Cold brew coffee 排在首位"> |
 
 5. 打开示例笔记库中的 `研究/端侧语义检索架构.md`，点击顶栏的 **Weave 关联**图标。
 
