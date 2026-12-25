@@ -138,7 +138,7 @@ class NoteBufferTest {
         assertEquals(TextRange(4, 4), binding.appliedSelections.last())
 
         binding.undoResult = true
-        binding.onUndo = { buffer.content.undo() }
+        binding.onUndo = { buffer.engine.undo() }
         buffer.undo()
         assertEquals(1, binding.undoCalls)
         assertEquals("abc", buffer.snapshot())
