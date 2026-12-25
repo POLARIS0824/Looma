@@ -19,11 +19,11 @@ Named after the loom, Looma weaves scattered ideas into a connected web — whil
 
 English · [简体中文](README.zh-CN.md)
 
-<a href="docs/assets/demo.mp4">
-  <img src="docs/assets/demo.gif" width="720" alt="Looma 60-second promo preview showing plain Markdown vaults, LaTeX rendering, on-device semantic search, Weave connections, ADK vault agent, and R2/S3 sync">
-</a>
 
-[Watch the 60s promo video (1080p, with sound)](docs/assets/demo.mp4)
+
+https://github.com/user-attachments/assets/5d1df17a-4f44-4ea6-9662-262be266a7ac
+
+
 
 </div>
 
