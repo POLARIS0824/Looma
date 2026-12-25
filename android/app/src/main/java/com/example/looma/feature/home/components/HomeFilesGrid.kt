@@ -33,9 +33,12 @@ import com.example.looma.shared.resources.home_folder_actions_description
 import com.example.looma.shared.resources.home_section_folders
 import com.example.looma.shared.resources.home_section_notes
 import com.example.looma.shared.resources.home_section_recents
+import com.example.looma.shared.resources.home_select_note_label
 import com.example.looma.core.model.FolderPath
 import com.example.looma.core.model.NoteId
 import com.example.looma.core.model.VaultFolder
+import com.example.looma.core.ui.components.LoomaContextMenuItem
+import com.example.looma.core.ui.components.PlatformContextMenuArea
 import com.example.looma.core.ui.components.SectionHeader
 import com.example.looma.core.ui.notecard.FadedMarkdownPreview
 import com.example.looma.core.ui.notecard.NoteCard
@@ -58,6 +61,8 @@ internal fun HomeFilesGrid(
     onFolderLongClick: (VaultFolder) -> Unit,
     onNoteClick: (NoteId) -> Unit,
     onNoteLongClick: (NoteId) -> Unit,
+    onNoteCtrlClick: (NoteId) -> Unit = onNoteLongClick,
+    onNoteShiftClick: (NoteId) -> Unit = onNoteLongClick,
     modifier: Modifier = Modifier,
     gridState: LazyStaggeredGridState = rememberLazyStaggeredGridState(),
     contentPadding: PaddingValues = PaddingValues(0.dp),
@@ -76,6 +81,7 @@ internal fun HomeFilesGrid(
     val motion = MaterialTheme.motionScheme
     val notePreviewType = LoomaTokens.type.notePreview
     val folderActionsLabel = stringResource(Res.string.home_folder_actions_description)
+    val selectNoteLabel = stringResource(Res.string.home_select_note_label)
     NoteGrid(
         isGridMode = isGridMode,
         modifier = modifier.consumeWindowInsets(contentPadding).testTag("home_files_grid"),
@@ -191,31 +197,48 @@ internal fun HomeFilesGrid(
         ) { note ->
             val isSelected = note.id in selection.noteIds
             val tags = remember(note.tags) { note.tags.take(2).map { AnnotatedString("#$it") } }
-            NoteCard(
-                title = AnnotatedString(note.title),
-                isSelected = isSelected,
-                onClick = { onNoteClick(note.id) },
-                onLongClick = { onNoteLongClick(note.id) },
-                coverPath = note.coverPath,
-                tags = tags,
-                modifier = Modifier
-                    .testTag("home_note_card")
-                    .animateItem(
-                        fadeInSpec = motion.defaultEffectsSpec(),
-                        placementSpec = motion.defaultSpatialSpec(),
-                        fadeOutSpec = motion.fastEffectsSpec(),
+            PlatformContextMenuArea(
+                items = {
+                    listOf(
+                        LoomaContextMenuItem(
+                            label = note.title,
+                            onClick = { onNoteClick(note.id) },
+                        ),
+                        LoomaContextMenuItem(
+                            label = selectNoteLabel,
+                            onClick = { onNoteCtrlClick(note.id) },
+                        ),
                     )
-                    .sharedCardBounds(key = note.id),
-            ) { colors ->
-                FadedMarkdownPreview(
-                    markdown = note.markdownSnippet,
-                    bodyColor = colors.body,
-                    containerColor = colors.container,
-                    emptyTextStyle = notePreviewType.body,
-                    previewTypography = notePreviewType,
-                    onSelectedContainer = isSelected,
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 160.dp),
-                )
+                },
+            ) {
+                NoteCard(
+                    title = AnnotatedString(note.title),
+                    isSelected = isSelected,
+                    onClick = { onNoteClick(note.id) },
+                    onLongClick = { onNoteLongClick(note.id) },
+                    onCtrlClick = { onNoteCtrlClick(note.id) },
+                    onShiftClick = { onNoteShiftClick(note.id) },
+                    coverPath = note.coverPath,
+                    tags = tags,
+                    modifier = Modifier
+                        .testTag("home_note_card")
+                        .animateItem(
+                            fadeInSpec = motion.defaultEffectsSpec(),
+                            placementSpec = motion.defaultSpatialSpec(),
+                            fadeOutSpec = motion.fastEffectsSpec(),
+                        )
+                        .sharedCardBounds(key = note.id),
+                ) { colors ->
+                    FadedMarkdownPreview(
+                        markdown = note.markdownSnippet,
+                        bodyColor = colors.body,
+                        containerColor = colors.container,
+                        emptyTextStyle = notePreviewType.body,
+                        previewTypography = notePreviewType,
+                        onSelectedContainer = isSelected,
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 160.dp),
+                    )
+                }
             }
         }
     }
@@ -237,18 +260,33 @@ private fun LazyStaggeredGridScope.folderSection(
             key = { "folder:${it.path.relativePath}" },
             contentType = { "folder-card" },
         ) { folder ->
-            HomeFolderCard(
-                item = folder,
-                isSelected = folder.path == selectedFolder,
-                onClick = { onFolderClick(folder) },
-                onLongClick = { onFolderLongClick(folder) },
-                actionsLabel = actionsLabel,
-                modifier = Modifier.animateItem(
-                    fadeInSpec = motion.defaultEffectsSpec(),
-                    placementSpec = motion.defaultSpatialSpec(),
-                    fadeOutSpec = motion.fastEffectsSpec(),
-                ),
-            )
+            PlatformContextMenuArea(
+                items = {
+                    listOf(
+                        LoomaContextMenuItem(
+                            label = folder.name,
+                            onClick = { onFolderClick(folder) },
+                        ),
+                        LoomaContextMenuItem(
+                            label = actionsLabel,
+                            onClick = { onFolderLongClick(folder) },
+                        ),
+                    )
+                },
+            ) {
+                HomeFolderCard(
+                    item = folder,
+                    isSelected = folder.path == selectedFolder,
+                    onClick = { onFolderClick(folder) },
+                    onLongClick = { onFolderLongClick(folder) },
+                    actionsLabel = actionsLabel,
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = motion.defaultEffectsSpec(),
+                        placementSpec = motion.defaultSpatialSpec(),
+                        fadeOutSpec = motion.fastEffectsSpec(),
+                    ),
+                )
+            }
         }
     } else {
         item(

@@ -48,6 +48,10 @@ import com.example.looma.core.model.NoteId
 import com.example.looma.core.model.PassageAnchor
 import com.example.looma.core.ui.components.LoadingPage
 import com.example.looma.core.ui.components.isCompactWindow
+import com.example.looma.core.ui.input.DesktopShortcut
+import com.example.looma.core.ui.input.desktopShortcuts
+import com.example.looma.core.ui.navigation.ListDetailSceneStrategy
+import com.example.looma.core.ui.navigation.rememberListDetailSceneStrategy
 import com.example.looma.core.ui.notecard.LocalSharedTransitionScope
 import com.example.looma.core.ui.theme.LoomaTokens
 import com.example.looma.core.vault.VaultStatus
@@ -147,6 +151,13 @@ fun LoomaNavGraph(
         }
     }
 
+    val homeMetadata = remember(fadeMetadata) {
+        fadeMetadata + ListDetailSceneStrategy.listPane()
+    }
+    val detailNoteMetadata = remember(noteMetadata) {
+        noteMetadata + ListDetailSceneStrategy.detailPane()
+    }
+
     val pushRoute: (LoomaRoute) -> Unit = { target ->
         if (backStack.lastOrNull() != target) {
             backStack.add(target)
@@ -180,7 +191,7 @@ fun LoomaNavGraph(
             }
             entry<LoomaRoute.Home>(
                 clazzContentKey = { "home/${readyVault?.id?.value.orEmpty()}" },
-                metadata = fadeMetadata,
+                metadata = homeMetadata,
             ) {
                 val searchViewModel: HomeSearchViewModel = viewModel(
                     factory = app.search.homeSearchViewModelFactory(),
@@ -328,7 +339,7 @@ fun LoomaNavGraph(
             }
             entry<LoomaRoute.Note>(
                 clazzContentKey = { it.visitId },
-                metadata = noteMetadata,
+                metadata = detailNoteMetadata,
             ) { route ->
                 val noteViewModel: NoteViewModel = viewModel(
                     factory = app.note.noteViewModelFactory(
@@ -414,7 +425,10 @@ fun LoomaNavGraph(
         }
         Unit
     }
-    val sceneStrategies = remember { listOf(SinglePaneSceneStrategy<NavKey>()) }
+    val listDetailStrategy = rememberListDetailSceneStrategy<NavKey>()
+    val sceneStrategies = remember(listDetailStrategy) {
+        listOf(listDetailStrategy, SinglePaneSceneStrategy<NavKey>())
+    }
     val sceneState = rememberSceneState(
         entries = entries,
         sceneStrategies = sceneStrategies,
@@ -455,7 +469,14 @@ fun LoomaNavGraph(
                 }
             }
         },
-        modifier = modifier,
+        modifier = modifier.desktopShortcuts { shortcut ->
+            if (shortcut == DesktopShortcut.NavigateBack && backStack.size > 1) {
+                navigateUp()
+                true
+            } else {
+                false
+            }
+        },
     ) {
         val directionMultiplier = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
         SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {

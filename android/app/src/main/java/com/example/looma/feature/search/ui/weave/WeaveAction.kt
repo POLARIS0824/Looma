@@ -2,8 +2,6 @@
 
 package com.example.looma.feature.search.ui.weave
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
@@ -36,7 +34,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.unit.dp
@@ -69,6 +66,7 @@ import com.example.looma.core.ui.components.DelayedLoadingIndicator
 import com.example.looma.core.ui.components.ErrorBanner
 import com.example.looma.core.ui.components.ErrorBannerAction
 import com.example.looma.core.ui.components.rememberExpandedSheetState
+import com.example.looma.core.ui.input.rememberPlainTextClipboard
 import com.example.looma.core.ui.theme.LoomaTokens
 import com.example.looma.feature.note.api.NoteWeaveHost
 import com.example.looma.feature.search.data.semantic.SemanticSearchPort
@@ -106,7 +104,7 @@ internal fun WeaveAction(
     }
     if (!uiState.visible) return
 
-    val context = LocalContext.current
+    val copyToClipboard = rememberPlainTextClipboard()
     val sheetState = rememberExpandedSheetState()
     val expandedOverridesState = rememberUpdatedState(uiState.expandedOverrides)
     val allExpandedState = rememberUpdatedState(uiState.allExpanded)
@@ -135,8 +133,7 @@ internal fun WeaveAction(
                         val items = ready?.suggestions?.items.orEmpty()
                         if (items.isNotEmpty()) {
                             val payload = items.joinToString("\n") { "- [[${it.reference}]]" }
-                            context.getSystemService(ClipboardManager::class.java)
-                                ?.setPrimaryClip(ClipData.newPlainText("links", payload))
+                            copyToClipboard("links", payload)
                             viewModel.markCopied()
                         }
                     },

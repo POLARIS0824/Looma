@@ -47,6 +47,7 @@ import com.example.looma.shared.resources.editor_wikilink_search
 import com.example.looma.shared.resources.ic_close
 import com.example.looma.shared.resources.ic_search
 import com.example.looma.core.model.wiki.WikiNote
+import com.example.looma.core.ui.input.isRepeatKeyEvent
 import com.example.looma.core.ui.theme.LoomaTokens
 import com.example.looma.feature.note.domain.WikiLinkMatcher
 
@@ -84,7 +85,7 @@ internal fun WikiLinkPanel(
                         .onPreviewKeyEvent { event ->
                             when (event.key) {
                                 Key.Enter, Key.NumPadEnter -> {
-                                    if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) {
+                                    if (event.type == KeyEventType.KeyDown && !event.isRepeatKeyEvent) {
                                         matches.firstOrNull()?.let(onPick)
                                     }
                                     true

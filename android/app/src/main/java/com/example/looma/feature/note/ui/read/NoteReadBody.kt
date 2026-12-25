@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -87,37 +88,39 @@ internal fun NoteReadBody(
             }
         }
         CompositionLocalProvider(LocalUriHandler provides handler) {
-            MarkdownBody(
-                preview = ready,
-                onCheckboxToggle = { position, checked ->
-                    val current = currentPreview.value
-                    if (currentPreviewIsCurrent.value && current is PreparedMarkdown.Ready) {
-                        currentCheckboxToggle.value(current, position, checked)
-                    }
-                },
-                modifier = Modifier
-                    .testTag("note_read_body")
-                    .widthIn(max = PageMaxWidth)
-                    .fillMaxWidth(),
-                wikiTargets = wikiTargets,
-                onWikiLinkClick = { target ->
-                    if (currentPreviewIsCurrent.value) {
-                        currentWikiLinkClick.value(target)
-                    }
-                },
-                scrollState = scrollState,
-                contentPadding = contentPadding,
-                header = title,
-                footer = if (preview is PreparedMarkdown.Opening || wiki.backlinks.isEmpty()) null else {
-                    {
-                        BacklinksSection(
-                            backlinks = wiki.backlinks,
-                            onOpen = onOpenNote,
-                            modifier = Modifier.padding(top = 8.dp),
-                        )
-                    }
-                },
-            )
+            SelectionContainer {
+                MarkdownBody(
+                    preview = ready,
+                    onCheckboxToggle = { position, checked ->
+                        val current = currentPreview.value
+                        if (currentPreviewIsCurrent.value && current is PreparedMarkdown.Ready) {
+                            currentCheckboxToggle.value(current, position, checked)
+                        }
+                    },
+                    modifier = Modifier
+                        .testTag("note_read_body")
+                        .widthIn(max = PageMaxWidth)
+                        .fillMaxWidth(),
+                    wikiTargets = wikiTargets,
+                    onWikiLinkClick = { target ->
+                        if (currentPreviewIsCurrent.value) {
+                            currentWikiLinkClick.value(target)
+                        }
+                    },
+                    scrollState = scrollState,
+                    contentPadding = contentPadding,
+                    header = title,
+                    footer = if (preview is PreparedMarkdown.Opening || wiki.backlinks.isEmpty()) null else {
+                        {
+                            BacklinksSection(
+                                backlinks = wiki.backlinks,
+                                onOpen = onOpenNote,
+                                modifier = Modifier.padding(top = 8.dp),
+                            )
+                        }
+                    },
+                )
+            }
         }
         NoteReadScrollbar(
             state = scrollState,

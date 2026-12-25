@@ -153,6 +153,8 @@ internal data class HomeBrowseActions(
     val onSortSelect: (NoteSort) -> Unit = {},
     val onNoteClick: (NoteId) -> Unit = {},
     val onNoteLongClick: (NoteId) -> Unit = {},
+    val onNoteCtrlClick: (NoteId) -> Unit = {},
+    val onNoteShiftClick: (NoteId) -> Unit = {},
     val onFolderClick: (VaultFolder) -> Unit = {},
     val onFolderLongClick: (VaultFolder) -> Unit = {},
     val onBackgroundClick: () -> Unit = {},
@@ -240,6 +242,8 @@ fun HomeRoute(
                 onSortSelect = viewModel::setSort,
                 onNoteClick = { viewModel.onNoteClick(it)?.let(onOpenNote) },
                 onNoteLongClick = viewModel::onNoteLongClick,
+                onNoteCtrlClick = viewModel::onNoteCtrlClick,
+                onNoteShiftClick = viewModel::onNoteShiftClick,
                 onFolderClick = viewModel::onFolderClick,
                 onFolderLongClick = viewModel::onFolderLongClick,
                 onBackgroundClick = viewModel::clearSelection,
@@ -665,6 +669,8 @@ private fun HomeContent(
                     onFolderLongClick = actions.onFolderLongClick,
                     onNoteClick = actions.onNoteClick,
                     onNoteLongClick = actions.onNoteLongClick,
+                    onNoteCtrlClick = actions.onNoteCtrlClick,
+                    onNoteShiftClick = actions.onNoteShiftClick,
                     modifier = Modifier
                         .fillMaxSize()
                         .then(

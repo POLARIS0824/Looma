@@ -1,6 +1,5 @@
 package com.example.looma.feature.note.ui.editor
 
-import android.os.SystemClock
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -48,6 +47,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import com.example.looma.shared.resources.Res
 import com.example.looma.shared.resources.editor_title_hint
+import com.example.looma.core.ui.input.MonotonicClock
 import com.example.looma.feature.note.domain.titleEditFor
 import com.example.looma.feature.note.ui.NoteTitleError
 import kotlinx.coroutines.delay
@@ -213,7 +213,7 @@ private fun NoteTextField(
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     do {
-                        lastTouch = SystemClock.uptimeMillis()
+                        lastTouch = MonotonicClock.uptimeMillis()
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                     } while (event.changes.any { it.pressed })
                 }

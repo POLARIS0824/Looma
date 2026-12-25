@@ -44,6 +44,8 @@ kotlin {
                 api("org.jetbrains.compose.material3:material3:${libs.versions.composeMultiplatform.get()}")
                 api("org.jetbrains.compose.ui:ui:${libs.versions.composeMultiplatform.get()}")
                 api("org.jetbrains.compose.components:components-resources:${libs.versions.composeMultiplatform.get()}")
+                api(libs.androidx.navigation3.runtime)
+                api(libs.androidx.navigation3.ui)
                 api(libs.androidx.datastore.preferences.core)
                 api(libs.kotlinx.coroutines.core)
                 api(libs.kotlinx.serialization.core)
