@@ -9,7 +9,6 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
-import androidx.annotation.StringRes
 import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
@@ -25,13 +24,20 @@ import com.example.looma.feature.search.data.semantic.SemanticSearchWork.Compani
 import com.example.looma.feature.search.data.semantic.SemanticSearchWork.Companion.VAULT_CHANGED
 import com.example.looma.feature.search.data.semantic.SemanticSearchWork.Companion.VAULT_ID
 import com.example.looma.feature.search.data.semantic.SemanticSearchWork.Companion.VAULT_PATH
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.semantic_work_cancel
+import com.example.looma.shared.resources.semantic_work_channel
+import com.example.looma.shared.resources.semantic_work_download
+import com.example.looma.shared.resources.semantic_work_index
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.getString
 
 class SemanticModelDownloadWorker(context: Context, parameters: WorkerParameters) :
-    SemanticSearchWorker(context, parameters, R.string.semantic_work_download) {
+    SemanticSearchWorker(context, parameters, Res.string.semantic_work_download) {
 
     override suspend fun performWork() {
         repository.downloadModel { completed -> updateProgress(completed, 100) }
@@ -39,7 +45,7 @@ class SemanticModelDownloadWorker(context: Context, parameters: WorkerParameters
 }
 
 class SemanticVaultIndexWorker(context: Context, parameters: WorkerParameters) :
-    SemanticSearchWorker(context, parameters, R.string.semantic_work_index) {
+    SemanticSearchWorker(context, parameters, Res.string.semantic_work_index) {
 
     override suspend fun performWork() {
         val target = SemanticVaultTarget(
@@ -53,7 +59,7 @@ class SemanticVaultIndexWorker(context: Context, parameters: WorkerParameters) :
 abstract class SemanticSearchWorker(
     context: Context,
     parameters: WorkerParameters,
-    @StringRes private val title: Int,
+    private val title: StringResource,
 ) : CoroutineWorker(context, parameters) {
     protected val repository: SemanticSearchRepository
         get() = (applicationContext as LoomaApp).search.semantic
@@ -99,11 +105,11 @@ abstract class SemanticSearchWorker(
         lastUpdateAt = now
     }
 
-    private fun foregroundInfo(completed: Int, total: Int): ForegroundInfo {
+    private suspend fun foregroundInfo(completed: Int, total: Int): ForegroundInfo {
         val context = applicationContext
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, context.getString(R.string.semantic_work_channel), NotificationManager.IMPORTANCE_LOW),
+            NotificationChannel(CHANNEL_ID, getString(Res.string.semantic_work_channel), NotificationManager.IMPORTANCE_LOW),
         )
         val cancel = cancelIntent(context)
         val openApp = PendingIntent.getActivity(
@@ -116,12 +122,12 @@ abstract class SemanticSearchWorker(
         )
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_search)
-            .setContentTitle(context.getString(title))
+            .setContentTitle(getString(title))
             .setContentIntent(openApp)
             .setOnlyAlertOnce(true)
             .setOngoing(true)
             .setProgress(total, completed, total == 0)
-            .addAction(0, context.getString(R.string.semantic_work_cancel), cancel)
+            .addAction(0, getString(Res.string.semantic_work_cancel), cancel)
             .build()
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ForegroundInfo(id.hashCode(), notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)

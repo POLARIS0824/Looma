@@ -34,13 +34,43 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.dialog_cancel
+import com.example.looma.shared.resources.dialog_confirm
+import com.example.looma.shared.resources.dialog_create
+import com.example.looma.shared.resources.dialog_save
+import com.example.looma.shared.resources.home_error_action
+import com.example.looma.shared.resources.home_error_duplicate_name
+import com.example.looma.shared.resources.home_error_empty_name
+import com.example.looma.shared.resources.home_error_invalid_name
+import com.example.looma.shared.resources.home_folder_delete_confirm
+import com.example.looma.shared.resources.home_folder_delete_message
+import com.example.looma.shared.resources.home_folder_delete_message_empty
+import com.example.looma.shared.resources.home_folder_delete_retains_files
+import com.example.looma.shared.resources.home_folder_delete_title
+import com.example.looma.shared.resources.home_folder_rename_hint
+import com.example.looma.shared.resources.home_folder_rename_title
+import com.example.looma.shared.resources.home_info_characters
+import com.example.looma.shared.resources.home_info_checklist
+import com.example.looma.shared.resources.home_info_checklist_value
+import com.example.looma.shared.resources.home_info_modified
+import com.example.looma.shared.resources.home_info_path
+import com.example.looma.shared.resources.home_info_size
+import com.example.looma.shared.resources.home_info_title
+import com.example.looma.shared.resources.home_info_words
+import com.example.looma.shared.resources.home_new_folder_hint
+import com.example.looma.shared.resources.home_new_folder_title
+import com.example.looma.shared.resources.home_rename_hint
+import com.example.looma.shared.resources.home_rename_title
+import com.example.looma.shared.resources.home_stalled_relocation_abandon
+import com.example.looma.shared.resources.home_stalled_relocation_abandon_message
+import com.example.looma.shared.resources.home_stalled_relocation_abandon_title
 import com.example.looma.core.note.NoteProperties
 import com.example.looma.core.note.StalledRelocation
 import com.example.looma.core.ui.format.formatDateTime
@@ -60,10 +90,10 @@ internal fun HomeFileDialogs(
 
         is HomeFileDialog.Rename -> key(dialog.id) {
             HomeTextInputDialog(
-                title = stringResource(R.string.home_rename_title),
-                hint = stringResource(R.string.home_rename_hint),
+                title = stringResource(Res.string.home_rename_title),
+                hint = stringResource(Res.string.home_rename_hint),
                 initialValue = dialog.initialName,
-                confirmLabel = stringResource(R.string.dialog_save),
+                confirmLabel = stringResource(Res.string.dialog_save),
                 error = dialog.error,
                 busy = isActionRunning,
                 onConfirm = { name -> actions.onConfirmRename(dialog, name) },
@@ -78,10 +108,10 @@ internal fun HomeFileDialogs(
 
         is HomeFileDialog.NewFolder -> key(dialog.id) {
             HomeTextInputDialog(
-                title = stringResource(R.string.home_new_folder_title),
-                hint = stringResource(R.string.home_new_folder_hint),
+                title = stringResource(Res.string.home_new_folder_title),
+                hint = stringResource(Res.string.home_new_folder_hint),
                 initialValue = "",
-                confirmLabel = stringResource(R.string.dialog_create),
+                confirmLabel = stringResource(Res.string.dialog_create),
                 error = dialog.error,
                 busy = isActionRunning,
                 onConfirm = actions.onConfirmNewFolder,
@@ -91,10 +121,10 @@ internal fun HomeFileDialogs(
 
         is HomeFileDialog.RenameFolder -> key(dialog.id) {
             HomeTextInputDialog(
-                title = stringResource(R.string.home_folder_rename_title),
-                hint = stringResource(R.string.home_folder_rename_hint),
+                title = stringResource(Res.string.home_folder_rename_title),
+                hint = stringResource(Res.string.home_folder_rename_hint),
                 initialValue = dialog.initialName,
-                confirmLabel = stringResource(R.string.dialog_save),
+                confirmLabel = stringResource(Res.string.dialog_save),
                 error = dialog.error,
                 busy = isActionRunning,
                 onConfirm = actions.onConfirmRenameFolder,
@@ -191,7 +221,7 @@ internal fun HomeTextInputDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) {
-                Text(stringResource(R.string.dialog_cancel))
+                Text(stringResource(Res.string.dialog_cancel))
             }
         },
     )
@@ -205,34 +235,34 @@ internal fun HomePropertiesDialog(
     val context = LocalContext.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.home_info_title)) },
+        title = { Text(stringResource(Res.string.home_info_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 PropertyRow(
-                    label = stringResource(R.string.home_info_path),
+                    label = stringResource(Res.string.home_info_path),
                     value = properties.path.relativePath.replace('/', '›'),
                 )
                 PropertyRow(
-                    label = stringResource(R.string.home_info_size),
+                    label = stringResource(Res.string.home_info_size),
                     value = Formatter.formatShortFileSize(context, properties.sizeBytes),
                 )
                 PropertyRow(
-                    label = stringResource(R.string.home_info_modified),
+                    label = stringResource(Res.string.home_info_modified),
                     value = formatDateTime(properties.modifiedAt),
                 )
                 PropertyRow(
-                    label = stringResource(R.string.home_info_words),
+                    label = stringResource(Res.string.home_info_words),
                     value = properties.words.toString(),
                 )
                 PropertyRow(
-                    label = stringResource(R.string.home_info_characters),
+                    label = stringResource(Res.string.home_info_characters),
                     value = properties.characters.toString(),
                 )
                 if (properties.checkboxesTotal > 0) {
                     PropertyRow(
-                        label = stringResource(R.string.home_info_checklist),
+                        label = stringResource(Res.string.home_info_checklist),
                         value = stringResource(
-                            R.string.home_info_checklist_value,
+                            Res.string.home_info_checklist_value,
                             properties.checkboxesDone,
                             properties.checkboxesTotal,
                         ),
@@ -242,7 +272,7 @@ internal fun HomePropertiesDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) {
-                Text(stringResource(R.string.dialog_confirm))
+                Text(stringResource(Res.string.dialog_confirm))
             }
         },
     )
@@ -286,7 +316,7 @@ internal fun HomeDeleteFolderDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = stringResource(R.string.home_folder_delete_title, folderName),
+                text = stringResource(Res.string.home_folder_delete_title, folderName),
                 style = MaterialTheme.typography.headlineSmall,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -297,19 +327,19 @@ internal fun HomeDeleteFolderDialog(
                 Text(
                     text = if (noteCount > 0) {
                         pluralStringResource(
-                            R.plurals.home_folder_delete_message,
+                            Res.plurals.home_folder_delete_message,
                             noteCount,
                             noteCount,
                         )
                     } else {
-                        stringResource(R.string.home_folder_delete_message_empty)
+                        stringResource(Res.string.home_folder_delete_message_empty)
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 if (noteCount > 0) {
                     Text(
-                        text = stringResource(R.string.home_folder_delete_retains_files),
+                        text = stringResource(Res.string.home_folder_delete_retains_files),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
@@ -326,14 +356,14 @@ internal fun HomeDeleteFolderDialog(
         confirmButton = {
             TextButton(onClick = onConfirm, enabled = !busy, shapes = ButtonDefaults.shapes()) {
                 Text(
-                    text = stringResource(R.string.home_folder_delete_confirm),
+                    text = stringResource(Res.string.home_folder_delete_confirm),
                     color = MaterialTheme.colorScheme.error,
                 )
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) {
-                Text(stringResource(R.string.dialog_cancel))
+                Text(stringResource(Res.string.dialog_cancel))
             }
         },
     )
@@ -351,7 +381,7 @@ internal fun HomeAbandonStalledRelocationDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = stringResource(R.string.home_stalled_relocation_abandon_title),
+                text = stringResource(Res.string.home_stalled_relocation_abandon_title),
                 style = MaterialTheme.typography.headlineSmall,
             )
         },
@@ -359,7 +389,7 @@ internal fun HomeAbandonStalledRelocationDialog(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = stringResource(
-                        R.string.home_stalled_relocation_abandon_message,
+                        Res.string.home_stalled_relocation_abandon_message,
                         stalled.sourcePath,
                         stalled.destinationPath,
                         stalled.journalId,
@@ -379,14 +409,14 @@ internal fun HomeAbandonStalledRelocationDialog(
         confirmButton = {
             TextButton(onClick = onConfirm, enabled = !busy, shapes = ButtonDefaults.shapes()) {
                 Text(
-                    text = stringResource(R.string.home_stalled_relocation_abandon),
+                    text = stringResource(Res.string.home_stalled_relocation_abandon),
                     color = MaterialTheme.colorScheme.error,
                 )
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) {
-                Text(stringResource(R.string.dialog_cancel))
+                Text(stringResource(Res.string.dialog_cancel))
             }
         },
     )
@@ -395,10 +425,10 @@ internal fun HomeAbandonStalledRelocationDialog(
 @Composable
 private fun fileErrorText(error: HomeFileError): String = stringResource(
     when (error) {
-        HomeFileError.EMPTY_NAME -> R.string.home_error_empty_name
-        HomeFileError.INVALID_NAME -> R.string.home_error_invalid_name
-        HomeFileError.NAME_TAKEN -> R.string.home_error_duplicate_name
-        HomeFileError.RESTORE_CONFLICT -> R.string.home_error_duplicate_name
-        HomeFileError.GENERIC -> R.string.home_error_action
+        HomeFileError.EMPTY_NAME -> Res.string.home_error_empty_name
+        HomeFileError.INVALID_NAME -> Res.string.home_error_invalid_name
+        HomeFileError.NAME_TAKEN -> Res.string.home_error_duplicate_name
+        HomeFileError.RESTORE_CONFLICT -> Res.string.home_error_duplicate_name
+        HomeFileError.GENERIC -> Res.string.home_error_action
     },
 )

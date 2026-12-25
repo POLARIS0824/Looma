@@ -81,18 +81,16 @@ val verifyFeatureBoundaries = tasks.register("verifyFeatureBoundaries") {
         val featureImport = Regex("""^import com\.example\.looma\.feature\.(\w+)\.(\w+)""")
         val dataImport = Regex("""^import com\.example\.looma\.data\.""")
         val indexImport = Regex("""^import com\.example\.looma\.core\.index\.""")
-        val strictAndroidImport = Regex("""^import (android|androidx)\.""")
+        val androidImport = Regex("""^import (android|androidx)\.""")
         val sharedForbiddenAndroidImport = Regex(
-            """^import (android\.|androidx\.(?!(room|sqlite|datastore)\.)|androidx\.room\.withTransaction\b|androidx\.datastore\.preferences\.(preferencesDataStore|preferencesDataStoreFile|SharedPreferencesMigration)\b)""",
+            """^import (android\.|androidx\.(?!(compose|room|sqlite|datastore)\.)|androidx\.room\.withTransaction\b|androidx\.datastore\.preferences\.(preferencesDataStore|preferencesDataStoreFile|SharedPreferencesMigration)\b|com\.example\.looma\.R\b)""",
         )
-        val desktopForbiddenAndroidImport = Regex(
-            """^import (android\.|androidx\.(?!(compose|room|sqlite|datastore)\.)|androidx\.room\.withTransaction\b|androidx\.datastore\.preferences\.(preferencesDataStore|preferencesDataStoreFile|SharedPreferencesMigration)\b)""",
-        )
+        val desktopForbiddenAndroidImport = sharedForbiddenAndroidImport
         val jvmImport = Regex("""^import (java|javax)\.""")
         val offenders = mutableListOf<String>()
         roots.forEach { (label, sourceDir) ->
             if (!sourceDir.exists()) return@forEach
-            val forbidAndroidAll = label in forbidAndroidLabels
+            val forbidSharedAndroid = label in forbidAndroidLabels
             val forbidDesktopAndroid = label in forbidNonComposeAndroidxLabels
             val forbidJvmAll = label in forbidJvmLabels
             sourceDir.walkTopDown()
@@ -105,12 +103,12 @@ val verifyFeatureBoundaries = tasks.register("verifyFeatureBoundaries") {
                         else -> null
                     }
                     val forbidIndex = relative.startsWith("core/note/") || relative.startsWith("core/model/")
-                    val strictMarkdownBoundary = relative.startsWith("core/markdown/")
+                    val forbidPureMarkdownAndroid = relative.startsWith("core/markdown/")
                     file.readLines().forEachIndexed { index, line ->
                         val trimmed = line.trim()
-                        if (strictMarkdownBoundary && strictAndroidImport.containsMatchIn(trimmed)) {
+                        if (forbidPureMarkdownAndroid && androidImport.containsMatchIn(trimmed)) {
                             offenders += "$label/$relative:${index + 1}  $trimmed"
-                        } else if (forbidAndroidAll && sharedForbiddenAndroidImport.containsMatchIn(trimmed)) {
+                        } else if (forbidSharedAndroid && sharedForbiddenAndroidImport.containsMatchIn(trimmed)) {
                             offenders += "$label/$relative:${index + 1}  $trimmed"
                         }
                         if (forbidDesktopAndroid && desktopForbiddenAndroidImport.containsMatchIn(trimmed)) {

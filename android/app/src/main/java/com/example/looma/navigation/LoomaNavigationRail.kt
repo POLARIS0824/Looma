@@ -1,7 +1,8 @@
 package com.example.looma.navigation
 
-import androidx.annotation.DrawableRes
-import androidx.annotation.StringRes
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.DrawableResource
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,25 +22,39 @@ import androidx.compose.material3.WideNavigationRailValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.app_name
+import com.example.looma.shared.resources.drawer_agent
+import com.example.looma.shared.resources.drawer_notes
+import com.example.looma.shared.resources.drawer_settings
+import com.example.looma.shared.resources.drawer_trash
+import com.example.looma.shared.resources.ic_delete
+import com.example.looma.shared.resources.ic_menu
+import com.example.looma.shared.resources.ic_neurology
+import com.example.looma.shared.resources.ic_note
+import com.example.looma.shared.resources.ic_settings
+import com.example.looma.shared.resources.nav_collapse_rail
+import com.example.looma.shared.resources.nav_expand_rail
+import com.example.looma.shared.resources.nav_rail_collapsed
+import com.example.looma.shared.resources.nav_rail_expanded
 import com.example.looma.core.ui.theme.LoomaTokens
 import kotlinx.coroutines.launch
 
 enum class LoomaDestination(
-    @StringRes val label: Int,
-    @DrawableRes val icon: Int,
+    val label: StringResource,
+    val icon: DrawableResource,
 ) {
-    Notes(R.string.drawer_notes, R.drawable.ic_note),
-    Agent(R.string.drawer_agent, R.drawable.ic_neurology),
-    Trash(R.string.drawer_trash, R.drawable.ic_delete),
-    Settings(R.string.drawer_settings, R.drawable.ic_settings),
+    Notes(Res.string.drawer_notes, Res.drawable.ic_note),
+    Agent(Res.string.drawer_agent, Res.drawable.ic_neurology),
+    Trash(Res.string.drawer_trash, Res.drawable.ic_delete),
+    Settings(Res.string.drawer_settings, Res.drawable.ic_settings),
 }
 
 @Composable
@@ -94,7 +109,7 @@ private fun RailItems(
 
 @Composable
 private fun RailTitle(vaultName: String) {
-    val appName = stringResource(R.string.app_name)
+    val appName = stringResource(Res.string.app_name)
     Column(
         modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -121,10 +136,10 @@ private fun RailTitle(vaultName: String) {
 private fun RailToggle(state: WideNavigationRailState, expanded: Boolean, vaultName: String) {
     val scope = rememberCoroutineScope()
     val description = stringResource(
-        if (expanded) R.string.nav_collapse_rail else R.string.nav_expand_rail,
+        if (expanded) Res.string.nav_collapse_rail else Res.string.nav_expand_rail,
     )
     val stateText = stringResource(
-        if (expanded) R.string.nav_rail_expanded else R.string.nav_rail_collapsed,
+        if (expanded) Res.string.nav_rail_expanded else Res.string.nav_rail_collapsed,
     )
     Column {
         IconButton(
@@ -134,7 +149,7 @@ private fun RailToggle(state: WideNavigationRailState, expanded: Boolean, vaultN
                 .padding(start = 24.dp)
                 .semantics { stateDescription = stateText },
         ) {
-            Icon(painter = painterResource(R.drawable.ic_menu), contentDescription = description)
+            Icon(painter = painterResource(Res.drawable.ic_menu), contentDescription = description)
         }
         if (expanded) RailTitle(vaultName)
     }

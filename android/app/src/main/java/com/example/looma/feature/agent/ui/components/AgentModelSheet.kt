@@ -1,6 +1,7 @@
 package com.example.looma.feature.agent.ui.components
 
-import androidx.annotation.StringRes
+import org.jetbrains.compose.resources.StringResource
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
@@ -70,8 +71,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
@@ -84,8 +85,30 @@ import androidx.compose.ui.unit.dp
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.agent_effort_always_on
+import com.example.looma.shared.resources.agent_effort_high
+import com.example.looma.shared.resources.agent_effort_hint
+import com.example.looma.shared.resources.agent_effort_low
+import com.example.looma.shared.resources.agent_effort_medium
+import com.example.looma.shared.resources.agent_effort_off
+import com.example.looma.shared.resources.agent_effort_on
+import com.example.looma.shared.resources.agent_effort_title
+import com.example.looma.shared.resources.agent_effort_unsupported
+import com.example.looma.shared.resources.agent_manage_models
+import com.example.looma.shared.resources.agent_model_description
+import com.example.looma.shared.resources.agent_model_description_local
+import com.example.looma.shared.resources.agent_model_sheet_title
+import com.example.looma.shared.resources.agent_models_empty
+import com.example.looma.shared.resources.dialog_cancel
+import com.example.looma.shared.resources.ic_arrow_back
+import com.example.looma.shared.resources.ic_chevron_right
+import com.example.looma.shared.resources.ic_close
+import com.example.looma.shared.resources.models_imported_name
+import com.example.looma.shared.resources.models_on_device_label
+import com.example.looma.shared.resources.nav_back
 import com.example.looma.core.ui.theme.LoomaTokens
+import com.example.looma.feature.agent.domain.AgentModelLabel
 import com.example.looma.feature.agent.domain.AgentModelOption
 import com.example.looma.feature.agent.domain.AgentModelSelection
 import com.example.looma.feature.agent.domain.ThinkingEffort
@@ -114,12 +137,11 @@ private val ConsumeRemainingVerticalScroll = object : NestedScrollConnection {
 private fun AgentModelOption.matches(selection: AgentModelSelection?): Boolean =
     selection != null && selection.connectionId == connectionId && selection.modelId == modelId
 
-@StringRes
-private fun effortLabelRes(effort: ThinkingEffort): Int = when (effort) {
-    ThinkingEffort.OFF -> R.string.agent_effort_off
-    ThinkingEffort.LOW -> R.string.agent_effort_low
-    ThinkingEffort.MEDIUM -> R.string.agent_effort_medium
-    ThinkingEffort.HIGH -> R.string.agent_effort_high
+private fun effortLabelRes(effort: ThinkingEffort): StringResource = when (effort) {
+    ThinkingEffort.OFF -> Res.string.agent_effort_off
+    ThinkingEffort.LOW -> Res.string.agent_effort_low
+    ThinkingEffort.MEDIUM -> Res.string.agent_effort_medium
+    ThinkingEffort.HIGH -> Res.string.agent_effort_high
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -167,13 +189,13 @@ internal fun AgentModelSheet(
                 shapes = IconButtonDefaults.shapes(),
             ) {
                 SwapIcon(
-                    iconRes = if (isEffort) R.drawable.ic_arrow_back else R.drawable.ic_close,
-                    contentDescription = stringResource(if (isEffort) R.string.nav_back else android.R.string.cancel),
+                    iconRes = if (isEffort) Res.drawable.ic_arrow_back else Res.drawable.ic_close,
+                    contentDescription = stringResource(if (isEffort) Res.string.nav_back else Res.string.dialog_cancel),
                 )
             }
             SwapText(
                 text = stringResource(
-                    if (isEffort) R.string.agent_effort_title else R.string.agent_model_sheet_title,
+                    if (isEffort) Res.string.agent_effort_title else Res.string.agent_model_sheet_title,
                 ),
                 modifier = Modifier.align(Alignment.Center).semantics { heading() },
                 style = MaterialTheme.typography.titleMedium,
@@ -222,7 +244,7 @@ private fun ModelPage(
     ) {
         if (models.isEmpty()) {
             Text(
-                stringResource(R.string.agent_models_empty),
+                stringResource(Res.string.agent_models_empty),
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 16.dp),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -232,9 +254,9 @@ private fun ModelPage(
             if (selection != null) {
                 Text(
                     text = if (selection.isLocal) {
-                        stringResource(R.string.agent_model_description_local)
+                        stringResource(Res.string.agent_model_description_local)
                     } else {
-                        stringResource(R.string.agent_model_description, selection.connectionName)
+                        stringResource(Res.string.agent_model_description, selection.connectionName)
                     },
                     modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 12.dp, bottom = 4.dp),
                     style = MaterialTheme.typography.bodyMedium,
@@ -248,7 +270,7 @@ private fun ModelPage(
             modifier = Modifier.padding(top = 16.dp).align(Alignment.CenterHorizontally),
             shapes = ButtonDefaults.shapes(),
         ) {
-            Text(stringResource(R.string.agent_manage_models))
+            Text(stringResource(Res.string.agent_manage_models))
         }
     }
 }
@@ -332,7 +354,11 @@ private fun ModelWheel(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = model.displayName,
+                            text = when (val label = model.displayLabel) {
+                                AgentModelLabel.OnDevice -> stringResource(Res.string.models_on_device_label)
+                                AgentModelLabel.ImportedModel -> stringResource(Res.string.models_imported_name)
+                                is AgentModelLabel.Text -> label.value
+                            },
                             modifier = Modifier.weight(1f, fill = false),
                             style = MaterialTheme.typography.titleMedium,
                             color = labelColor,
@@ -341,7 +367,7 @@ private fun ModelWheel(
                         )
                         Text(
                             text = if (model.isLocal || model.preset == null) {
-                                stringResource(R.string.models_on_device_label)
+                                stringResource(Res.string.models_on_device_label)
                             } else {
                                 stringResource(model.preset.labelRes())
                             },
@@ -360,7 +386,7 @@ private fun ModelWheel(
                             )
                         } else if (selection.effort != ThinkingEffort.OFF) {
                             Text(
-                                text = stringResource(R.string.agent_effort_always_on),
+                                text = stringResource(Res.string.agent_effort_always_on),
                                 modifier = Modifier.padding(horizontal = 8.dp),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -388,7 +414,7 @@ private fun EffortMeterButton(efforts: List<ThinkingEffort>, current: ThinkingEf
         Modifier
             .heightIn(min = 48.dp)
             .clip(CircleShape)
-            .clickable(onClickLabel = stringResource(R.string.agent_effort_title), onClick = onClick)
+            .clickable(onClickLabel = stringResource(Res.string.agent_effort_title), onClick = onClick)
             .padding(start = 10.dp, end = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -411,7 +437,7 @@ private fun EffortMeterButton(efforts: List<ThinkingEffort>, current: ThinkingEf
             maxLines = 1,
         )
         Icon(
-            painter = painterResource(R.drawable.ic_chevron_right),
+            painter = painterResource(Res.drawable.ic_chevron_right),
             contentDescription = null,
             modifier = Modifier.size(18.dp),
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -428,14 +454,14 @@ private fun EffortPage(selection: AgentModelSelection?, onEffort: (ThinkingEffor
     ) {
         if (selection == null || efforts.size < 2) {
             Text(
-                stringResource(R.string.agent_effort_unsupported),
+                stringResource(Res.string.agent_effort_unsupported),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             return@Column
         }
         val label = if (efforts.size == 2 && selection.effort != ThinkingEffort.OFF) {
-            stringResource(R.string.agent_effort_on)
+            stringResource(Res.string.agent_effort_on)
         } else {
             stringResource(effortLabelRes(selection.effort))
         }
@@ -452,9 +478,9 @@ private fun EffortPage(selection: AgentModelSelection?, onEffort: (ThinkingEffor
             ) {
                 efforts.forEachIndexed { index, effort ->
                     val optionLabel = if (effort == ThinkingEffort.OFF) {
-                        stringResource(R.string.agent_effort_off)
+                        stringResource(Res.string.agent_effort_off)
                     } else {
-                        stringResource(R.string.agent_effort_on)
+                        stringResource(Res.string.agent_effort_on)
                     }
                     FilledTonalToggleButton(
                         checked = selection.effort == effort,
@@ -544,7 +570,7 @@ private fun EffortPage(selection: AgentModelSelection?, onEffort: (ThinkingEffor
             )
         }
         Text(
-            stringResource(R.string.agent_effort_hint),
+            stringResource(Res.string.agent_effort_hint),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

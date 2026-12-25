@@ -71,9 +71,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -83,7 +83,52 @@ import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.action_undo
+import com.example.looma.shared.resources.action_undo_failed
+import com.example.looma.shared.resources.action_undone
+import com.example.looma.shared.resources.editor_rename_links
+import com.example.looma.shared.resources.home_close_menu_description
+import com.example.looma.shared.resources.home_create_menu_description
+import com.example.looma.shared.resources.home_create_note_description
+import com.example.looma.shared.resources.home_delete_partial
+import com.example.looma.shared.resources.home_empty_vault
+import com.example.looma.shared.resources.home_error_action
+import com.example.looma.shared.resources.home_error_create
+import com.example.looma.shared.resources.home_error_duplicate_name
+import com.example.looma.shared.resources.home_error_load
+import com.example.looma.shared.resources.home_error_unreadable
+import com.example.looma.shared.resources.home_folder_kept_no_notes
+import com.example.looma.shared.resources.home_folder_kept_partial
+import com.example.looma.shared.resources.home_folder_kept_trashed
+import com.example.looma.shared.resources.home_folder_snackbar_deleted
+import com.example.looma.shared.resources.home_folder_snackbar_deleted_empty
+import com.example.looma.shared.resources.home_folder_snackbar_moved
+import com.example.looma.shared.resources.home_folder_snackbar_renamed
+import com.example.looma.shared.resources.home_move_invalid_target
+import com.example.looma.shared.resources.home_move_partial
+import com.example.looma.shared.resources.home_new_folder_description
+import com.example.looma.shared.resources.home_retry
+import com.example.looma.shared.resources.home_snackbar_deleted
+import com.example.looma.shared.resources.home_snackbar_folder_created
+import com.example.looma.shared.resources.home_snackbar_moved
+import com.example.looma.shared.resources.home_snackbar_renamed
+import com.example.looma.shared.resources.home_snackbar_renamed_failed
+import com.example.looma.shared.resources.home_sort_last_modified
+import com.example.looma.shared.resources.home_sort_sheet_title
+import com.example.looma.shared.resources.home_sort_title
+import com.example.looma.shared.resources.home_sort_title_descending
+import com.example.looma.shared.resources.home_stalled_relocation_abandon
+import com.example.looma.shared.resources.home_stalled_relocation_abandoned
+import com.example.looma.shared.resources.home_stalled_relocation_banner
+import com.example.looma.shared.resources.home_stalled_relocation_completed
+import com.example.looma.shared.resources.home_stalled_relocation_unfinished
+import com.example.looma.shared.resources.home_undo_partial
+import com.example.looma.shared.resources.home_untitled_note
+import com.example.looma.shared.resources.ic_add
+import com.example.looma.shared.resources.ic_check
+import com.example.looma.shared.resources.ic_close
+import com.example.looma.shared.resources.ic_folder_plus
 import com.example.looma.core.index.NoteSort
 import com.example.looma.core.model.NoteId
 import com.example.looma.core.model.VaultFolder
@@ -168,7 +213,7 @@ fun HomeRoute(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
-    val untitled = stringResource(R.string.home_untitled_note)
+    val untitled = stringResource(Res.string.home_untitled_note)
 
     val pickMoveTarget = rememberMoveTargetPicker(
         storage = storage,
@@ -285,7 +330,7 @@ internal fun HomeScreen(
     }
     val snackbarHostState = remember { SnackbarHostState() }
     val pullToRefreshState = rememberPullToRefreshState()
-    val undoLabel = stringResource(R.string.action_undo)
+    val undoLabel = stringResource(Res.string.action_undo)
     val currentBrowseActions by rememberUpdatedState(actions.browse)
     state.message?.let { message ->
         val text = homeNoticeText(message.notice)
@@ -412,45 +457,45 @@ internal fun HomeScreen(
 
 @Composable
 private fun homeNoticeText(notice: HomeNotice): String = when (notice) {
-    is HomeNotice.Deleted -> stringResource(R.string.home_snackbar_deleted, notice.count)
-    is HomeNotice.Moved -> stringResource(R.string.home_snackbar_moved, notice.count)
-    is HomeNotice.MovePartial -> stringResource(R.string.home_move_partial, notice.succeeded, notice.failed)
-    is HomeNotice.DeletePartial -> stringResource(R.string.home_delete_partial, notice.succeeded, notice.failed)
-    is HomeNotice.UndoPartial -> stringResource(R.string.home_undo_partial, notice.succeeded, notice.failed)
+    is HomeNotice.Deleted -> stringResource(Res.string.home_snackbar_deleted, notice.count)
+    is HomeNotice.Moved -> stringResource(Res.string.home_snackbar_moved, notice.count)
+    is HomeNotice.MovePartial -> stringResource(Res.string.home_move_partial, notice.succeeded, notice.failed)
+    is HomeNotice.DeletePartial -> stringResource(Res.string.home_delete_partial, notice.succeeded, notice.failed)
+    is HomeNotice.UndoPartial -> stringResource(Res.string.home_undo_partial, notice.succeeded, notice.failed)
     is HomeNotice.Renamed -> when {
-        notice.linksFailed > 0 -> stringResource(R.string.home_snackbar_renamed_failed, notice.linksFailed)
-        notice.linksUpdated > 0 -> stringResource(R.string.editor_rename_links, notice.linksUpdated)
-        else -> stringResource(R.string.home_snackbar_renamed)
+        notice.linksFailed > 0 -> stringResource(Res.string.home_snackbar_renamed_failed, notice.linksFailed)
+        notice.linksUpdated > 0 -> stringResource(Res.string.editor_rename_links, notice.linksUpdated)
+        else -> stringResource(Res.string.home_snackbar_renamed)
     }
-    HomeNotice.FolderCreated -> stringResource(R.string.home_snackbar_folder_created)
-    HomeNotice.FolderRenamed -> stringResource(R.string.home_folder_snackbar_renamed)
-    HomeNotice.FolderMoved -> stringResource(R.string.home_folder_snackbar_moved)
+    HomeNotice.FolderCreated -> stringResource(Res.string.home_snackbar_folder_created)
+    HomeNotice.FolderRenamed -> stringResource(Res.string.home_folder_snackbar_renamed)
+    HomeNotice.FolderMoved -> stringResource(Res.string.home_folder_snackbar_moved)
     is HomeNotice.FolderDeleted -> if (notice.notes > 0) {
-        pluralStringResource(R.plurals.home_folder_snackbar_deleted, notice.notes, notice.notes)
+        pluralStringResource(Res.plurals.home_folder_snackbar_deleted, notice.notes, notice.notes)
     } else {
-        stringResource(R.string.home_folder_snackbar_deleted_empty)
+        stringResource(Res.string.home_folder_snackbar_deleted_empty)
     }
     is HomeNotice.FolderKept -> when {
-        notice.failed > 0 -> stringResource(R.string.home_folder_kept_partial, notice.trashed, notice.failed)
-        notice.trashed > 0 -> pluralStringResource(R.plurals.home_folder_kept_trashed, notice.trashed, notice.trashed)
-        else -> stringResource(R.string.home_folder_kept_no_notes)
+        notice.failed > 0 -> stringResource(Res.string.home_folder_kept_partial, notice.trashed, notice.failed)
+        notice.trashed > 0 -> pluralStringResource(Res.plurals.home_folder_kept_trashed, notice.trashed, notice.trashed)
+        else -> stringResource(Res.string.home_folder_kept_no_notes)
     }
-    HomeNotice.CreateFailed -> stringResource(R.string.home_error_create)
-    HomeNotice.NameTaken -> stringResource(R.string.home_error_duplicate_name)
-    HomeNotice.ActionFailed -> stringResource(R.string.home_error_action)
-    HomeNotice.InvalidMoveTarget -> stringResource(R.string.home_move_invalid_target)
-    HomeNotice.Undone -> stringResource(R.string.action_undone)
-    HomeNotice.UndoFailed -> stringResource(R.string.action_undo_failed)
-    HomeNotice.StalledRelocationUnfinished -> stringResource(R.string.home_stalled_relocation_unfinished)
-    HomeNotice.StalledRelocationCompleted -> stringResource(R.string.home_stalled_relocation_completed)
-    HomeNotice.StalledRelocationAbandoned -> stringResource(R.string.home_stalled_relocation_abandoned)
+    HomeNotice.CreateFailed -> stringResource(Res.string.home_error_create)
+    HomeNotice.NameTaken -> stringResource(Res.string.home_error_duplicate_name)
+    HomeNotice.ActionFailed -> stringResource(Res.string.home_error_action)
+    HomeNotice.InvalidMoveTarget -> stringResource(Res.string.home_move_invalid_target)
+    HomeNotice.Undone -> stringResource(Res.string.action_undone)
+    HomeNotice.UndoFailed -> stringResource(Res.string.action_undo_failed)
+    HomeNotice.StalledRelocationUnfinished -> stringResource(Res.string.home_stalled_relocation_unfinished)
+    HomeNotice.StalledRelocationCompleted -> stringResource(Res.string.home_stalled_relocation_completed)
+    HomeNotice.StalledRelocationAbandoned -> stringResource(Res.string.home_stalled_relocation_abandoned)
 }
 
 @Composable
 private fun HomeSortSheet(current: NoteSort, onSelect: (NoteSort) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
         Text(
-            text = stringResource(R.string.home_sort_sheet_title),
+            text = stringResource(Res.string.home_sort_sheet_title),
             style = MaterialTheme.typography.titleLargeEmphasized,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
@@ -463,21 +508,21 @@ private fun HomeSortSheet(current: NoteSort, onSelect: (NoteSort) -> Unit) {
             verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
         ) {
             HomeSortOption(
-                label = stringResource(R.string.home_sort_last_modified),
+                label = stringResource(Res.string.home_sort_last_modified),
                 selected = current == NoteSort.LAST_MODIFIED,
                 index = 0,
                 count = 3,
                 onClick = { onSelect(NoteSort.LAST_MODIFIED) },
             )
             HomeSortOption(
-                label = stringResource(R.string.home_sort_title),
+                label = stringResource(Res.string.home_sort_title),
                 selected = current == NoteSort.TITLE,
                 index = 1,
                 count = 3,
                 onClick = { onSelect(NoteSort.TITLE) },
             )
             HomeSortOption(
-                label = stringResource(R.string.home_sort_title_descending),
+                label = stringResource(Res.string.home_sort_title_descending),
                 selected = current == NoteSort.TITLE_DESCENDING,
                 index = 2,
                 count = 3,
@@ -508,7 +553,7 @@ private fun HomeSortOption(
         leadingContent = if (selected) {
             {
                 Icon(
-                    painter = painterResource(R.drawable.ic_check),
+                    painter = painterResource(Res.drawable.ic_check),
                     contentDescription = null,
                     modifier = Modifier.size(22.dp),
                 )
@@ -604,7 +649,7 @@ private fun HomeContent(
             )
 
             state.files.isAtRoot && state.files.isEmpty -> MessagePage(
-                title = stringResource(R.string.home_empty_vault),
+                title = stringResource(Res.string.home_empty_vault),
                 modifier = Modifier.padding(contentInsets),
             )
 
@@ -649,13 +694,13 @@ private fun StalledRelocationBanner(
 ) {
     ErrorBanner(
         message = stringResource(
-            R.string.home_stalled_relocation_banner,
+            Res.string.home_stalled_relocation_banner,
             stalled.sourcePath,
             stalled.destinationPath,
         ),
     ) {
         ErrorBannerAction(
-            label = stringResource(R.string.home_stalled_relocation_abandon),
+            label = stringResource(Res.string.home_stalled_relocation_abandon),
             onClick = onAbandonClick,
             enabled = !isActionRunning,
         )
@@ -665,13 +710,13 @@ private fun StalledRelocationBanner(
 @Composable
 private fun HomeErrorBanner(error: HomeError, onRetryClick: () -> Unit) {
     val message = when (error) {
-        is HomeError.UnreadableNotes -> stringResource(R.string.home_error_unreadable, error.count)
-        HomeError.LoadFailed -> stringResource(R.string.home_error_load)
-        HomeError.CreateFailed -> stringResource(R.string.home_error_create)
+        is HomeError.UnreadableNotes -> stringResource(Res.string.home_error_unreadable, error.count)
+        HomeError.LoadFailed -> stringResource(Res.string.home_error_load)
+        HomeError.CreateFailed -> stringResource(Res.string.home_error_create)
     }
     ErrorBanner(message = message) {
         ErrorBannerAction(
-            label = stringResource(R.string.home_retry),
+            label = stringResource(Res.string.home_retry),
             onClick = onRetryClick,
         )
     }
@@ -707,10 +752,10 @@ private fun HomeActionMenu(
                 } else {
                     val open by remember { derivedStateOf { checkedProgress > 0.5f } }
                     Icon(
-                        painter = painterResource(if (open) R.drawable.ic_close else R.drawable.ic_add),
+                        painter = painterResource(if (open) Res.drawable.ic_close else Res.drawable.ic_add),
                         contentDescription = stringResource(
-                            if (open) R.string.home_close_menu_description
-                            else R.string.home_create_menu_description,
+                            if (open) Res.string.home_close_menu_description
+                            else Res.string.home_create_menu_description,
                         ),
                         modifier = with(ToggleFloatingActionButtonDefaults) {
                             Modifier.animateIcon(
@@ -728,16 +773,16 @@ private fun HomeActionMenu(
                 expanded = false
                 onCreateFolderClick()
             },
-            text = { Text(stringResource(R.string.home_new_folder_description)) },
-            icon = { Icon(painterResource(R.drawable.ic_folder_plus), contentDescription = null) },
+            text = { Text(stringResource(Res.string.home_new_folder_description)) },
+            icon = { Icon(painterResource(Res.drawable.ic_folder_plus), contentDescription = null) },
         )
         FloatingActionButtonMenuItem(
             onClick = {
                 expanded = false
                 onCreateNoteClick()
             },
-            text = { Text(stringResource(R.string.home_create_note_description)) },
-            icon = { Icon(painterResource(R.drawable.ic_add), contentDescription = null) },
+            text = { Text(stringResource(Res.string.home_create_note_description)) },
+            icon = { Icon(painterResource(Res.drawable.ic_add), contentDescription = null) },
         )
     }
 }

@@ -26,12 +26,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.home_breadcrumb_back_description
+import com.example.looma.shared.resources.home_breadcrumb_root
+import com.example.looma.shared.resources.home_search_placeholder
+import com.example.looma.shared.resources.ic_arrow_back
+import com.example.looma.shared.resources.ic_search
 import com.example.looma.core.ui.theme.LoomaTokens
 import com.example.looma.feature.home.HomeCrumb
 import kotlinx.coroutines.launch
@@ -49,13 +54,13 @@ internal fun HomeFolderTopBar(
     onToggleLayout: () -> Unit,
     onSortClick: () -> Unit,
 ) {
-    val rootLabel = stringResource(R.string.home_breadcrumb_root)
+    val rootLabel = stringResource(Res.string.home_breadcrumb_root)
     val (labels, parentPath) = remember(crumbs, rootLabel) {
         val resolved = crumbs.map { it.label ?: rootLabel }
         resolved to resolved.dropLast(1).joinToString(separator = " / ")
     }
     val scope = rememberCoroutineScope()
-    val searchPlaceholder = stringResource(R.string.home_search_placeholder, vaultName)
+    val searchPlaceholder = stringResource(Res.string.home_search_placeholder, vaultName)
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val bodyStyle = MaterialTheme.typography.bodyLarge
@@ -94,8 +99,8 @@ internal fun HomeFolderTopBar(
         navigationIcon = {
             IconButton(onClick = onNavigateUp, shapes = IconButtonDefaults.shapes()) {
                 Icon(
-                    painter = painterResource(R.drawable.ic_arrow_back),
-                    contentDescription = stringResource(R.string.home_breadcrumb_back_description),
+                    painter = painterResource(Res.drawable.ic_arrow_back),
+                    contentDescription = stringResource(Res.string.home_breadcrumb_back_description),
                 )
             }
         },
@@ -108,7 +113,7 @@ internal fun HomeFolderTopBar(
                         shapes = IconButtonDefaults.shapes(),
                     ) {
                         Icon(
-                            painter = painterResource(R.drawable.ic_search),
+                            painter = painterResource(Res.drawable.ic_search),
                             contentDescription = searchPlaceholder,
                         )
                     }

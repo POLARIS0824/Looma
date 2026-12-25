@@ -41,12 +41,13 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.editor_title_hint
 import com.example.looma.feature.note.domain.titleEditFor
 import com.example.looma.feature.note.ui.NoteTitleError
 import kotlinx.coroutines.delay
@@ -149,7 +150,7 @@ internal fun NoteTitleField(
             Box {
                 if (buffer.text.isEmpty()) {
                     Text(
-                        text = stringResource(R.string.editor_title_hint),
+                        text = stringResource(Res.string.editor_title_hint),
                         style = textStyle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

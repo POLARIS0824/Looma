@@ -33,8 +33,8 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -43,7 +43,13 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.home_open_note_label
+import com.example.looma.shared.resources.home_recent_searches
+import com.example.looma.shared.resources.home_search_hint
+import com.example.looma.shared.resources.home_search_no_match
+import com.example.looma.shared.resources.home_semantic_hint
+import com.example.looma.shared.resources.ic_search
 import com.example.looma.core.ui.components.DelayedLoadingIndicator
 import com.example.looma.core.ui.components.SectionHeader
 import com.example.looma.core.ui.components.rememberDelayedVisibility
@@ -82,7 +88,7 @@ internal fun HomeSearchResults(
             ) {
                 item(key = "recent-searches-header", contentType = "recent-header") {
                     SectionHeader(
-                        title = stringResource(R.string.home_recent_searches),
+                        title = stringResource(Res.string.home_recent_searches),
                         parentSpacing = RecentSearchItemInset,
                         modifier = Modifier.padding(horizontal = margin).padding(top = 8.dp),
                     )
@@ -96,7 +102,7 @@ internal fun HomeSearchResults(
                         onClick = { onRecentSearchClick(search) },
                         leadingContent = {
                             Icon(
-                                painter = painterResource(R.drawable.ic_search),
+                                painter = painterResource(Res.drawable.ic_search),
                                 contentDescription = null,
                             )
                         },
@@ -116,7 +122,7 @@ internal fun HomeSearchResults(
         }
 
         query.isBlank() -> HomeSearchHint(
-            stringResource(if (semanticSearch) R.string.home_semantic_hint else R.string.home_search_hint),
+            stringResource(if (semanticSearch) Res.string.home_semantic_hint else Res.string.home_search_hint),
         )
 
         isSearching -> Box(
@@ -127,7 +133,7 @@ internal fun HomeSearchResults(
         }
 
         results.isEmpty() -> SearchDelayedContent {
-            HomeSearchHint(stringResource(R.string.home_search_no_match))
+            HomeSearchHint(stringResource(Res.string.home_search_no_match))
         }
 
         else -> {
@@ -139,7 +145,7 @@ internal fun HomeSearchResults(
                     background = primaryContainer,
                 )
             }
-            val openLabel = stringResource(R.string.home_open_note_label)
+            val openLabel = stringResource(Res.string.home_open_note_label)
             val cardMetaStyle = LoomaTokens.type.cardMeta
             val notePreviewBodyStyle = LoomaTokens.type.notePreview.body
             val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant

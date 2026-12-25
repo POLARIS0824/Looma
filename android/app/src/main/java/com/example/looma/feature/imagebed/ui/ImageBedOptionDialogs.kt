@@ -38,10 +38,31 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.dialog_cancel
+import com.example.looma.shared.resources.dialog_save
+import com.example.looma.shared.resources.settings_image_link_custom_hint
+import com.example.looma.shared.resources.settings_image_link_custom_template
+import com.example.looma.shared.resources.settings_image_link_format_custom
+import com.example.looma.shared.resources.settings_image_link_format_dialog_title
+import com.example.looma.shared.resources.settings_image_link_format_html
+import com.example.looma.shared.resources.settings_image_link_format_markdown
+import com.example.looma.shared.resources.settings_image_link_format_plain
+import com.example.looma.shared.resources.settings_image_naming_preset_date_hash
+import com.example.looma.shared.resources.settings_image_naming_preset_date_name
+import com.example.looma.shared.resources.settings_image_naming_preset_hash
+import com.example.looma.shared.resources.settings_image_naming_preset_note_folder
+import com.example.looma.shared.resources.settings_image_naming_preset_timestamp_name
+import com.example.looma.shared.resources.settings_image_naming_presets
+import com.example.looma.shared.resources.settings_image_naming_preview
+import com.example.looma.shared.resources.settings_image_naming_sheet_title
+import com.example.looma.shared.resources.settings_image_naming_template_label
+import com.example.looma.shared.resources.settings_image_naming_variables
+import com.example.looma.shared.resources.settings_image_url_suffix
+import com.example.looma.shared.resources.settings_image_url_suffix_hint
 import com.example.looma.core.ui.components.rememberExpandedSheetState
 import com.example.looma.core.ui.theme.LoomaTokens
 import com.example.looma.feature.imagebed.domain.ImageLinkFormat
@@ -74,19 +95,19 @@ internal fun ImageNamingSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                text = stringResource(R.string.settings_image_naming_sheet_title),
+                text = stringResource(Res.string.settings_image_naming_sheet_title),
                 style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
-                text = stringResource(R.string.settings_image_naming_presets),
+                text = stringResource(Res.string.settings_image_naming_presets),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             ImageNamingPresetRow(templateState = templateState)
             OutlinedTextField(
                 state = templateState,
-                label = { Text(stringResource(R.string.settings_image_naming_template_label)) },
+                label = { Text(stringResource(Res.string.settings_image_naming_template_label)) },
                 labelPosition = TextFieldLabelPosition.Inside(),
                 shape = OutlinedTextFieldDefaults.roundedShape,
                 lineLimits = TextFieldLineLimits.SingleLine,
@@ -97,7 +118,7 @@ internal fun ImageNamingSheet(
                 pathPrefix = pathPrefix,
             )
             Text(
-                text = stringResource(R.string.settings_image_naming_variables),
+                text = stringResource(Res.string.settings_image_naming_variables),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -119,13 +140,13 @@ internal fun ImageNamingSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
             ) {
                 TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) {
-                    Text(stringResource(R.string.dialog_cancel))
+                    Text(stringResource(Res.string.dialog_cancel))
                 }
                 Button(
                     onClick = { onSave(templateState.text.toString()) },
                     shapes = ButtonDefaults.shapes(),
                 ) {
-                    Text(stringResource(R.string.dialog_save))
+                    Text(stringResource(Res.string.dialog_save))
                 }
             }
         }
@@ -160,7 +181,7 @@ private fun ImageNamingPreviewText(
         ImageNaming.preview(templateText, pathPrefix)
     }
     Text(
-        text = stringResource(R.string.settings_image_naming_preview, preview),
+        text = stringResource(Res.string.settings_image_naming_preview, preview),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -178,7 +199,7 @@ internal fun LinkFormatDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.settings_image_link_format_dialog_title)) },
+        title = { Text(stringResource(Res.string.settings_image_link_format_dialog_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -209,11 +230,11 @@ internal fun LinkFormatDialog(
                 if (selected == ImageLinkFormat.Custom) {
                     OutlinedTextField(
                         state = customState,
-                        label = { Text(stringResource(R.string.settings_image_link_custom_template)) },
+                        label = { Text(stringResource(Res.string.settings_image_link_custom_template)) },
                         labelPosition = TextFieldLabelPosition.Inside(),
                         shape = OutlinedTextFieldDefaults.roundedShape,
                         lineLimits = TextFieldLineLimits.SingleLine,
-                        supportingText = { Text(stringResource(R.string.settings_image_link_custom_hint)) },
+                        supportingText = { Text(stringResource(Res.string.settings_image_link_custom_hint)) },
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -224,12 +245,12 @@ internal fun LinkFormatDialog(
                 onClick = { onSave(selected, customState.text.toString()) },
                 shapes = ButtonDefaults.shapes(),
             ) {
-                Text(stringResource(R.string.dialog_save))
+                Text(stringResource(Res.string.dialog_save))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) {
-                Text(stringResource(R.string.dialog_cancel))
+                Text(stringResource(Res.string.dialog_cancel))
             }
         },
     )
@@ -244,15 +265,15 @@ internal fun UrlSuffixDialog(
     val suffixState = rememberTextFieldState(currentSuffix)
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.settings_image_url_suffix)) },
+        title = { Text(stringResource(Res.string.settings_image_url_suffix)) },
         text = {
             OutlinedTextField(
                 state = suffixState,
-                label = { Text(stringResource(R.string.settings_image_url_suffix)) },
+                label = { Text(stringResource(Res.string.settings_image_url_suffix)) },
                 labelPosition = TextFieldLabelPosition.Inside(),
                 shape = OutlinedTextFieldDefaults.roundedShape,
                 lineLimits = TextFieldLineLimits.SingleLine,
-                supportingText = { Text(stringResource(R.string.settings_image_url_suffix_hint)) },
+                supportingText = { Text(stringResource(Res.string.settings_image_url_suffix_hint)) },
                 modifier = Modifier.fillMaxWidth(),
             )
         },
@@ -261,12 +282,12 @@ internal fun UrlSuffixDialog(
                 onClick = { onSave(suffixState.text.toString()) },
                 shapes = ButtonDefaults.shapes(),
             ) {
-                Text(stringResource(R.string.dialog_save))
+                Text(stringResource(Res.string.dialog_save))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) {
-                Text(stringResource(R.string.dialog_cancel))
+                Text(stringResource(Res.string.dialog_cancel))
             }
         },
     )
@@ -274,20 +295,20 @@ internal fun UrlSuffixDialog(
 
 @Composable
 private fun namingPresetLabel(id: String): String = when (id) {
-    "hash" -> stringResource(R.string.settings_image_naming_preset_hash)
-    "date-hash" -> stringResource(R.string.settings_image_naming_preset_date_hash)
-    "date-name" -> stringResource(R.string.settings_image_naming_preset_date_name)
-    "timestamp-name" -> stringResource(R.string.settings_image_naming_preset_timestamp_name)
-    "note-folder" -> stringResource(R.string.settings_image_naming_preset_note_folder)
+    "hash" -> stringResource(Res.string.settings_image_naming_preset_hash)
+    "date-hash" -> stringResource(Res.string.settings_image_naming_preset_date_hash)
+    "date-name" -> stringResource(Res.string.settings_image_naming_preset_date_name)
+    "timestamp-name" -> stringResource(Res.string.settings_image_naming_preset_timestamp_name)
+    "note-folder" -> stringResource(Res.string.settings_image_naming_preset_note_folder)
     else -> id
 }
 
 @Composable
 internal fun linkFormatLabel(format: ImageLinkFormat): String = stringResource(
     when (format) {
-        ImageLinkFormat.Markdown -> R.string.settings_image_link_format_markdown
-        ImageLinkFormat.Html -> R.string.settings_image_link_format_html
-        ImageLinkFormat.PlainUrl -> R.string.settings_image_link_format_plain
-        ImageLinkFormat.Custom -> R.string.settings_image_link_format_custom
+        ImageLinkFormat.Markdown -> Res.string.settings_image_link_format_markdown
+        ImageLinkFormat.Html -> Res.string.settings_image_link_format_html
+        ImageLinkFormat.PlainUrl -> Res.string.settings_image_link_format_plain
+        ImageLinkFormat.Custom -> Res.string.settings_image_link_format_custom
     },
 )

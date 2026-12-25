@@ -27,20 +27,35 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import com.example.looma.LoomaGraph
+import com.example.looma.core.locale.AppLanguage
+import com.example.looma.core.locale.AppLocalePreferences
+import com.example.looma.core.locale.ProvideAppLocale
+import com.example.looma.core.locale.createDesktopLocaleDataStore
+import com.example.looma.core.ui.theme.LoomaTheme
 import com.example.looma.core.vault.VaultStatus
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.app_name
 import java.io.File
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.stringResource
 
 fun main() = application {
     val defaultVaultDir = remember { File(System.getProperty("user.home"), "Looma") }
     val (graph, vaultProvider) = remember { createDesktopGraph(defaultVaultDir) }
+    val localePreferences = remember {
+        val prefsFile = File(File(System.getProperty("user.home"), ".looma"), "looma_locale.preferences_pb")
+        AppLocalePreferences(createDesktopLocaleDataStore(prefsFile))
+    }
+    val language by localePreferences.language.collectAsState(initial = AppLanguage.System)
 
     Window(
         onCloseRequest = ::exitApplication,
         title = "Looma",
     ) {
-        MaterialTheme {
-            DesktopShell(graph = graph, vaultProvider = vaultProvider)
+        ProvideAppLocale(language = language) {
+            LoomaTheme {
+                DesktopShell(graph = graph, vaultProvider = vaultProvider)
+            }
         }
     }
 }
@@ -64,7 +79,7 @@ fun DesktopShell(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(
-                text = "Looma Desktop",
+                text = stringResource(Res.string.app_name),
                 style = MaterialTheme.typography.headlineMedium,
             )
 

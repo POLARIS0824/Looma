@@ -13,7 +13,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.editor_export_failed
+import com.example.looma.shared.resources.editor_exported
+import org.jetbrains.compose.resources.getString
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -98,10 +101,11 @@ private fun cleanupStage(stage: File) {
     stage.delete()
 }
 
-private fun reportExportResult(context: Context, success: Boolean) {
+private suspend fun reportExportResult(context: Context, success: Boolean) {
+    val message = getString(if (success) Res.string.editor_exported else Res.string.editor_export_failed)
     Toast.makeText(
         context,
-        if (success) R.string.editor_exported else R.string.editor_export_failed,
+        message,
         Toast.LENGTH_LONG,
     ).show()
 }

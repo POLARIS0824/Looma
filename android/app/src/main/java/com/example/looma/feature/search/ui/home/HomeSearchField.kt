@@ -33,10 +33,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.home_clear_search_description
+import com.example.looma.shared.resources.home_close_search_description
+import com.example.looma.shared.resources.home_search_placeholder
+import com.example.looma.shared.resources.ic_arrow_back
+import com.example.looma.shared.resources.ic_close
 import com.example.looma.core.ui.theme.searchInputFieldColors
 import kotlinx.coroutines.launch
 
@@ -81,7 +86,7 @@ fun HomeSearchField(
         onSearch = { input.submit(bar, onSearchSubmit) },
         placeholder = {
             Text(
-                text = stringResource(R.string.home_search_placeholder, vaultName),
+                text = stringResource(Res.string.home_search_placeholder, vaultName),
                 modifier = Modifier.clearAndSetSemantics {},
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -103,8 +108,8 @@ fun HomeSearchField(
                     shapes = IconButtonDefaults.shapes(),
                 ) {
                     Icon(
-                        painter = painterResource(R.drawable.ic_arrow_back),
-                        contentDescription = stringResource(R.string.home_close_search_description),
+                        painter = painterResource(Res.drawable.ic_arrow_back),
+                        contentDescription = stringResource(Res.string.home_close_search_description),
                     )
                 }
             }
@@ -131,8 +136,8 @@ fun HomeSearchField(
                         shapes = IconButtonDefaults.shapes(),
                     ) {
                         Icon(
-                            painter = painterResource(R.drawable.ic_close),
-                            contentDescription = stringResource(R.string.home_clear_search_description),
+                            painter = painterResource(Res.drawable.ic_close),
+                            contentDescription = stringResource(Res.string.home_clear_search_description),
                         )
                     }
                 }

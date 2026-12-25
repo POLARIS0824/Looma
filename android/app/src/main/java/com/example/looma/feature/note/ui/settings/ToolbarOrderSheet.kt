@@ -46,15 +46,65 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.DrawableResource
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.dialog_cancel
+import com.example.looma.shared.resources.dialog_save
+import com.example.looma.shared.resources.editor_bold
+import com.example.looma.shared.resources.editor_bullet_list
+import com.example.looma.shared.resources.editor_checklist
+import com.example.looma.shared.resources.editor_code_block
+import com.example.looma.shared.resources.editor_divider
+import com.example.looma.shared.resources.editor_h1
+import com.example.looma.shared.resources.editor_h2
+import com.example.looma.shared.resources.editor_h3
+import com.example.looma.shared.resources.editor_highlight
+import com.example.looma.shared.resources.editor_inline_code
+import com.example.looma.shared.resources.editor_insert_image
+import com.example.looma.shared.resources.editor_italic
+import com.example.looma.shared.resources.editor_link
+import com.example.looma.shared.resources.editor_numbered_list
+import com.example.looma.shared.resources.editor_quote
+import com.example.looma.shared.resources.editor_redo
+import com.example.looma.shared.resources.editor_strikethrough
+import com.example.looma.shared.resources.editor_table
+import com.example.looma.shared.resources.editor_undo
+import com.example.looma.shared.resources.editor_wikilink
+import com.example.looma.shared.resources.ic_drag_handle
+import com.example.looma.shared.resources.ic_editor_bold
+import com.example.looma.shared.resources.ic_editor_bullet_list
+import com.example.looma.shared.resources.ic_editor_checklist
+import com.example.looma.shared.resources.ic_editor_code
+import com.example.looma.shared.resources.ic_editor_code_block
+import com.example.looma.shared.resources.ic_editor_divider
+import com.example.looma.shared.resources.ic_editor_file
+import com.example.looma.shared.resources.ic_editor_h1
+import com.example.looma.shared.resources.ic_editor_h2
+import com.example.looma.shared.resources.ic_editor_h3
+import com.example.looma.shared.resources.ic_editor_highlight
+import com.example.looma.shared.resources.ic_editor_image
+import com.example.looma.shared.resources.ic_editor_italic
+import com.example.looma.shared.resources.ic_editor_link
+import com.example.looma.shared.resources.ic_editor_numbered_list
+import com.example.looma.shared.resources.ic_editor_quote
+import com.example.looma.shared.resources.ic_editor_redo
+import com.example.looma.shared.resources.ic_editor_strikethrough
+import com.example.looma.shared.resources.ic_editor_table
+import com.example.looma.shared.resources.ic_editor_undo
+import com.example.looma.shared.resources.ic_editor_wikilink
+import com.example.looma.shared.resources.settings_toolbar_order
+import com.example.looma.shared.resources.toolbar_move_down
+import com.example.looma.shared.resources.toolbar_move_up
+import com.example.looma.shared.resources.toolbar_reset
 import com.example.looma.core.ui.components.rememberExpandedSheetState
 import com.example.looma.core.ui.theme.LoomaTokens
 import com.example.looma.feature.note.domain.ToolbarItem
@@ -137,7 +187,7 @@ internal fun ToolbarOrderSheet(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                text = stringResource(R.string.settings_toolbar_order),
+                text = stringResource(Res.string.settings_toolbar_order),
                 style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.onSurface,
             )
@@ -242,8 +292,8 @@ internal fun ToolbarOrderSheet(
                     order.forEachIndexed { index, item ->
                         key(item) {
                             val label = stringResource(item.labelRes())
-                            val upLabel = stringResource(R.string.toolbar_move_up, label)
-                            val downLabel = stringResource(R.string.toolbar_move_down, label)
+                            val upLabel = stringResource(Res.string.toolbar_move_up, label)
+                            val downLabel = stringResource(Res.string.toolbar_move_down, label)
                             val isDragged = draggedItem == item
                             val listColors = if (isDragged) {
                                 ListItemDefaults.segmentedColors(
@@ -308,7 +358,7 @@ internal fun ToolbarOrderSheet(
                                 },
                                 trailingContent = {
                                     Icon(
-                                        painter = painterResource(R.drawable.ic_drag_handle),
+                                        painter = painterResource(Res.drawable.ic_drag_handle),
                                         contentDescription = null,
                                     )
                                 },
@@ -326,7 +376,7 @@ internal fun ToolbarOrderSheet(
                 },
                 shapes = ButtonDefaults.shapes(),
             ) {
-                Text(stringResource(R.string.toolbar_reset))
+                Text(stringResource(Res.string.toolbar_reset))
             }
             Row(
                 Modifier
@@ -338,7 +388,7 @@ internal fun ToolbarOrderSheet(
                     onClick = onDismiss,
                     shapes = ButtonDefaults.shapes(),
                 ) {
-                    Text(stringResource(R.string.dialog_cancel))
+                    Text(stringResource(Res.string.dialog_cancel))
                 }
                 Button(
                     onClick = {
@@ -346,7 +396,7 @@ internal fun ToolbarOrderSheet(
                     },
                     shapes = ButtonDefaults.shapes(),
                 ) {
-                    Text(stringResource(R.string.dialog_save))
+                    Text(stringResource(Res.string.dialog_save))
                 }
             }
         }
@@ -367,50 +417,50 @@ private fun toolbarEdgeScrollSpeed(
     }
 }
 
-private fun ToolbarItem.iconRes(): Int = when (this) {
-    ToolbarItem.Undo -> R.drawable.ic_editor_undo
-    ToolbarItem.Redo -> R.drawable.ic_editor_redo
-    ToolbarItem.WikiLink -> R.drawable.ic_editor_wikilink
-    ToolbarItem.Bold -> R.drawable.ic_editor_bold
-    ToolbarItem.Italic -> R.drawable.ic_editor_italic
-    ToolbarItem.Strikethrough -> R.drawable.ic_editor_strikethrough
-    ToolbarItem.Highlight -> R.drawable.ic_editor_highlight
-    ToolbarItem.Link -> R.drawable.ic_editor_link
-    ToolbarItem.InlineCode -> R.drawable.ic_editor_code
-    ToolbarItem.Heading1 -> R.drawable.ic_editor_h1
-    ToolbarItem.Heading2 -> R.drawable.ic_editor_h2
-    ToolbarItem.Heading3 -> R.drawable.ic_editor_h3
-    ToolbarItem.BulletList -> R.drawable.ic_editor_bullet_list
-    ToolbarItem.NumberedList -> R.drawable.ic_editor_numbered_list
-    ToolbarItem.Checklist -> R.drawable.ic_editor_checklist
-    ToolbarItem.Quote -> R.drawable.ic_editor_quote
-    ToolbarItem.CodeBlock -> R.drawable.ic_editor_code_block
-    ToolbarItem.Table -> R.drawable.ic_editor_table
-    ToolbarItem.Divider -> R.drawable.ic_editor_divider
-    ToolbarItem.InsertImage -> R.drawable.ic_editor_image
-    ToolbarItem.InsertFile -> R.drawable.ic_editor_file
+private fun ToolbarItem.iconRes(): DrawableResource = when (this) {
+    ToolbarItem.Undo -> Res.drawable.ic_editor_undo
+    ToolbarItem.Redo -> Res.drawable.ic_editor_redo
+    ToolbarItem.WikiLink -> Res.drawable.ic_editor_wikilink
+    ToolbarItem.Bold -> Res.drawable.ic_editor_bold
+    ToolbarItem.Italic -> Res.drawable.ic_editor_italic
+    ToolbarItem.Strikethrough -> Res.drawable.ic_editor_strikethrough
+    ToolbarItem.Highlight -> Res.drawable.ic_editor_highlight
+    ToolbarItem.Link -> Res.drawable.ic_editor_link
+    ToolbarItem.InlineCode -> Res.drawable.ic_editor_code
+    ToolbarItem.Heading1 -> Res.drawable.ic_editor_h1
+    ToolbarItem.Heading2 -> Res.drawable.ic_editor_h2
+    ToolbarItem.Heading3 -> Res.drawable.ic_editor_h3
+    ToolbarItem.BulletList -> Res.drawable.ic_editor_bullet_list
+    ToolbarItem.NumberedList -> Res.drawable.ic_editor_numbered_list
+    ToolbarItem.Checklist -> Res.drawable.ic_editor_checklist
+    ToolbarItem.Quote -> Res.drawable.ic_editor_quote
+    ToolbarItem.CodeBlock -> Res.drawable.ic_editor_code_block
+    ToolbarItem.Table -> Res.drawable.ic_editor_table
+    ToolbarItem.Divider -> Res.drawable.ic_editor_divider
+    ToolbarItem.InsertImage -> Res.drawable.ic_editor_image
+    ToolbarItem.InsertFile -> Res.drawable.ic_editor_file
 }
 
-private fun ToolbarItem.labelRes(): Int = when (this) {
-    ToolbarItem.Undo -> R.string.editor_undo
-    ToolbarItem.Redo -> R.string.editor_redo
-    ToolbarItem.WikiLink -> R.string.editor_wikilink
-    ToolbarItem.Bold -> R.string.editor_bold
-    ToolbarItem.Italic -> R.string.editor_italic
-    ToolbarItem.Strikethrough -> R.string.editor_strikethrough
-    ToolbarItem.Highlight -> R.string.editor_highlight
-    ToolbarItem.Link -> R.string.editor_link
-    ToolbarItem.InlineCode -> R.string.editor_inline_code
-    ToolbarItem.Heading1 -> R.string.editor_h1
-    ToolbarItem.Heading2 -> R.string.editor_h2
-    ToolbarItem.Heading3 -> R.string.editor_h3
-    ToolbarItem.BulletList -> R.string.editor_bullet_list
-    ToolbarItem.NumberedList -> R.string.editor_numbered_list
-    ToolbarItem.Checklist -> R.string.editor_checklist
-    ToolbarItem.Quote -> R.string.editor_quote
-    ToolbarItem.CodeBlock -> R.string.editor_code_block
-    ToolbarItem.Table -> R.string.editor_table
-    ToolbarItem.Divider -> R.string.editor_divider
-    ToolbarItem.InsertImage -> R.string.editor_insert_image
+private fun ToolbarItem.labelRes(): StringResource = when (this) {
+    ToolbarItem.Undo -> Res.string.editor_undo
+    ToolbarItem.Redo -> Res.string.editor_redo
+    ToolbarItem.WikiLink -> Res.string.editor_wikilink
+    ToolbarItem.Bold -> Res.string.editor_bold
+    ToolbarItem.Italic -> Res.string.editor_italic
+    ToolbarItem.Strikethrough -> Res.string.editor_strikethrough
+    ToolbarItem.Highlight -> Res.string.editor_highlight
+    ToolbarItem.Link -> Res.string.editor_link
+    ToolbarItem.InlineCode -> Res.string.editor_inline_code
+    ToolbarItem.Heading1 -> Res.string.editor_h1
+    ToolbarItem.Heading2 -> Res.string.editor_h2
+    ToolbarItem.Heading3 -> Res.string.editor_h3
+    ToolbarItem.BulletList -> Res.string.editor_bullet_list
+    ToolbarItem.NumberedList -> Res.string.editor_numbered_list
+    ToolbarItem.Checklist -> Res.string.editor_checklist
+    ToolbarItem.Quote -> Res.string.editor_quote
+    ToolbarItem.CodeBlock -> Res.string.editor_code_block
+    ToolbarItem.Table -> Res.string.editor_table
+    ToolbarItem.Divider -> Res.string.editor_divider
+    ToolbarItem.InsertImage -> Res.string.editor_insert_image
     ToolbarItem.InsertFile -> error("Unavailable toolbar item")
 }

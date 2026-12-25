@@ -62,7 +62,17 @@ data class AgentModelSelection(
     val effort: ThinkingEffort,
     val efforts: List<ThinkingEffort>,
     val isLocal: Boolean = connectionId == ON_DEVICE_CONNECTION_ID,
-)
+) {
+    val connectionLabel: AgentModelLabel
+        get() = if (isLocal) AgentModelLabel.OnDevice else AgentModelLabel.Text(connectionName)
+
+    val displayLabel: AgentModelLabel
+        get() = if (isLocal && displayName.isBlank()) {
+            AgentModelLabel.ImportedModel
+        } else {
+            AgentModelLabel.Text(displayName)
+        }
+}
 
 data class AgentSessionSummary(
     val sessionId: String,

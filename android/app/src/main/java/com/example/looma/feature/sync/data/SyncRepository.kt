@@ -1,7 +1,6 @@
 package com.example.looma.feature.sync.data
 
 import android.content.Context
-import com.example.looma.R
 import com.example.looma.core.model.Vault
 import com.example.looma.core.model.VaultId
 import com.example.looma.core.note.NoteStore
@@ -11,6 +10,7 @@ import com.example.looma.core.s3.S3Exception
 import com.example.looma.core.vault.VaultRepository
 import com.example.looma.feature.sync.domain.RemotePrefix
 import com.example.looma.feature.sync.domain.S3SyncConfig
+import com.example.looma.feature.sync.domain.SyncErrorMessage
 import com.example.looma.feature.sync.domain.SyncPhase
 import com.example.looma.feature.sync.domain.SyncRunOutcome
 import java.util.concurrent.ConcurrentHashMap
@@ -290,19 +290,6 @@ class SyncRepository internal constructor(
         return config.toEndpointConfig().targetKey(prefix)
     }
 
-    private fun mapErrorMessage(error: Throwable): String = when (error) {
-        is SyncStalledRelocationException -> context.getString(R.string.settings_sync_err_stalled_relocation)
-        is SyncNotConfiguredException -> context.getString(R.string.settings_sync_err_invalid_config)
-        is S3Exception -> when (error.kind) {
-            S3ErrorKind.InvalidConfig -> context.getString(R.string.settings_sync_err_invalid_config)
-            S3ErrorKind.AuthFailed -> context.getString(R.string.settings_sync_err_auth)
-            S3ErrorKind.BucketNotFound -> context.getString(R.string.settings_sync_err_bucket_not_found)
-            S3ErrorKind.ClockSkew -> context.getString(R.string.settings_sync_err_clock_skew)
-            S3ErrorKind.Network -> context.getString(R.string.settings_sync_err_network)
-            else -> error.message.takeIf { it.isNotBlank() } ?: context.getString(R.string.settings_sync_err_generic)
-        }
-        is IllegalStateException, is IllegalArgumentException ->
-            context.getString(R.string.settings_sync_err_vault_unavailable)
-        else -> error.message?.takeIf { it.isNotBlank() } ?: context.getString(R.string.settings_sync_err_generic)
-    }
+    private fun mapErrorMessage(error: Throwable): String =
+        SyncErrorMessage.fromThrowable(error).encode()
 }

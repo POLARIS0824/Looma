@@ -269,7 +269,6 @@ class AgentViewModelStreamingTest {
         runtime: AgentRuntime,
         flushIntervalMs: Long = AgentViewModel.STREAM_FLUSH_INTERVAL_MS,
     ): AgentViewModel = AgentViewModel(
-        context = app,
         repository = repository,
         localModels = localRepo,
         localEngine = localEngine,

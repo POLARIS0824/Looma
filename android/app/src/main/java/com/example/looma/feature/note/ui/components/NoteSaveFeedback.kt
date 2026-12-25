@@ -14,10 +14,24 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.editor_conflict
+import com.example.looma.shared.resources.editor_conflict_conflict_copy
+import com.example.looma.shared.resources.editor_discard_leave
+import com.example.looma.shared.resources.editor_export
+import com.example.looma.shared.resources.editor_leave_message
+import com.example.looma.shared.resources.editor_leave_title
+import com.example.looma.shared.resources.editor_overwrite
+import com.example.looma.shared.resources.editor_reload_from_disk
+import com.example.looma.shared.resources.editor_retry_save
+import com.example.looma.shared.resources.editor_save_failed
+import com.example.looma.shared.resources.editor_save_failed_conflict_copy
+import com.example.looma.shared.resources.editor_too_large
+import com.example.looma.shared.resources.editor_too_large_recovered
 import com.example.looma.core.ui.components.ErrorBanner
 import com.example.looma.core.ui.components.ErrorBannerAction
 import com.example.looma.core.ui.components.pageMargin
@@ -61,23 +75,23 @@ private fun SaveBannerContent(
     val copy = state.conflictCopy
     val copyName = copy?.relativePath?.substringAfterLast('/')
     val message = when {
-        state.exceedsSizeLimit && copyName != null -> stringResource(R.string.editor_too_large_recovered, copyName)
-        state.exceedsSizeLimit -> stringResource(R.string.editor_too_large)
-        state.isConflict && copyName != null -> stringResource(R.string.editor_conflict_conflict_copy, copyName)
-        state.isConflict -> stringResource(R.string.editor_conflict)
-        copyName != null -> stringResource(R.string.editor_save_failed_conflict_copy, copyName)
-        else -> stringResource(R.string.editor_save_failed)
+        state.exceedsSizeLimit && copyName != null -> stringResource(Res.string.editor_too_large_recovered, copyName)
+        state.exceedsSizeLimit -> stringResource(Res.string.editor_too_large)
+        state.isConflict && copyName != null -> stringResource(Res.string.editor_conflict_conflict_copy, copyName)
+        state.isConflict -> stringResource(Res.string.editor_conflict)
+        copyName != null -> stringResource(Res.string.editor_save_failed_conflict_copy, copyName)
+        else -> stringResource(Res.string.editor_save_failed)
     }
     ErrorBanner(
         message = message,
         modifier = Modifier.padding(horizontal = pageMargin(), vertical = 4.dp),
     ) {
         if (state.exceedsSizeLimit) {
-            ErrorBannerAction(label = stringResource(R.string.editor_export), onClick = onExport)
+            ErrorBannerAction(label = stringResource(Res.string.editor_export), onClick = onExport)
         }
         if (state.isConflict) {
             ErrorBannerAction(
-                label = stringResource(R.string.editor_reload_from_disk),
+                label = stringResource(Res.string.editor_reload_from_disk),
                 onClick = onReload,
             )
         }
@@ -98,8 +112,8 @@ internal fun NoteLeaveDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.editor_leave_title)) },
-        text = { Text(stringResource(R.string.editor_leave_message)) },
+        title = { Text(stringResource(Res.string.editor_leave_title)) },
+        text = { Text(stringResource(Res.string.editor_leave_message)) },
         confirmButton = {
             TextButton(onClick = if (state.isConflict) onOverwrite else onRetry, shapes = ButtonDefaults.shapes()) {
                 Text(stringResource(actionLabel(state)))
@@ -107,13 +121,13 @@ internal fun NoteLeaveDialog(
         },
         dismissButton = {
             TextButton(onClick = onDiscard, shapes = ButtonDefaults.shapes()) {
-                Text(stringResource(R.string.editor_discard_leave))
+                Text(stringResource(Res.string.editor_discard_leave))
             }
         },
     )
 }
 
-private fun actionLabel(state: NoteUiState): Int =
-    if (state.isConflict) R.string.editor_overwrite else R.string.editor_retry_save
+private fun actionLabel(state: NoteUiState): StringResource =
+    if (state.isConflict) Res.string.editor_overwrite else Res.string.editor_retry_save
 
 private class LastShownHolder(var value: NoteUiState)

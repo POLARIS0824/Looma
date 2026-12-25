@@ -34,9 +34,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.unit.dp
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.dialog_cancel
+import com.example.looma.shared.resources.dialog_save
+import com.example.looma.shared.resources.settings_image_bed_credentials_unavailable
+import com.example.looma.shared.resources.settings_sync_access_key
+import com.example.looma.shared.resources.settings_sync_bucket
+import com.example.looma.shared.resources.settings_sync_credentials_hint
+import com.example.looma.shared.resources.settings_sync_endpoint
+import com.example.looma.shared.resources.settings_sync_endpoint_hint
+import com.example.looma.shared.resources.settings_sync_invalid_prefix
+import com.example.looma.shared.resources.settings_sync_path_style
+import com.example.looma.shared.resources.settings_sync_path_style_desc
+import com.example.looma.shared.resources.settings_sync_region
+import com.example.looma.shared.resources.settings_sync_remote_prefix
+import com.example.looma.shared.resources.settings_sync_save_failed
+import com.example.looma.shared.resources.settings_sync_secret_key
+import com.example.looma.shared.resources.settings_sync_sheet_title
 import com.example.looma.core.ui.components.ErrorBanner
 import com.example.looma.core.ui.components.SettingsSwitchRow
 import com.example.looma.core.ui.components.rememberExpandedSheetState
@@ -109,48 +125,48 @@ internal fun SyncConfigSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                text = stringResource(R.string.settings_sync_sheet_title),
+                text = stringResource(Res.string.settings_sync_sheet_title),
                 style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.onSurface,
             )
             if (credentialsUnavailable) {
-                ErrorBanner(message = stringResource(R.string.settings_image_bed_credentials_unavailable))
+                ErrorBanner(message = stringResource(Res.string.settings_image_bed_credentials_unavailable))
             }
             Text(
-                text = stringResource(R.string.settings_sync_credentials_hint),
+                text = stringResource(Res.string.settings_sync_credentials_hint),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             S3ConfigTextField(
                 state = endpoint,
-                label = stringResource(R.string.settings_sync_endpoint),
-                supportingText = stringResource(R.string.settings_sync_endpoint_hint),
+                label = stringResource(Res.string.settings_sync_endpoint),
+                supportingText = stringResource(Res.string.settings_sync_endpoint_hint),
             )
             S3ConfigTextField(
                 state = region,
-                label = stringResource(R.string.settings_sync_region),
+                label = stringResource(Res.string.settings_sync_region),
             )
             S3ConfigTextField(
                 state = bucket,
-                label = stringResource(R.string.settings_sync_bucket),
+                label = stringResource(Res.string.settings_sync_bucket),
             )
             S3ConfigTextField(
                 state = accessKey,
-                label = stringResource(R.string.settings_sync_access_key),
+                label = stringResource(Res.string.settings_sync_access_key),
             )
             OutlinedSecureTextField(
                 state = secretKey,
-                label = { Text(stringResource(R.string.settings_sync_secret_key)) },
+                label = { Text(stringResource(Res.string.settings_sync_secret_key)) },
                 labelPosition = TextFieldLabelPosition.Inside(),
                 shape = OutlinedTextFieldDefaults.roundedShape,
                 modifier = Modifier.fillMaxWidth(),
             )
             S3ConfigTextField(
                 state = remotePrefix,
-                label = stringResource(R.string.settings_sync_remote_prefix),
+                label = stringResource(Res.string.settings_sync_remote_prefix),
                 isError = !prefixValid,
                 supportingText = if (!prefixValid) {
-                    stringResource(R.string.settings_sync_invalid_prefix)
+                    stringResource(Res.string.settings_sync_invalid_prefix)
                 } else {
                     null
                 },
@@ -158,8 +174,8 @@ internal fun SyncConfigSheet(
             SettingsSwitchRow(
                 index = 0,
                 count = 1,
-                title = stringResource(R.string.settings_sync_path_style),
-                description = stringResource(R.string.settings_sync_path_style_desc),
+                title = stringResource(Res.string.settings_sync_path_style),
+                description = stringResource(Res.string.settings_sync_path_style_desc),
                 checked = pathStyle,
                 enabled = !saving,
                 onCheckedChange = { pathStyle = it },
@@ -171,7 +187,7 @@ internal fun SyncConfigSheet(
             )
             if (saveFailed) {
                 Text(
-                    text = stringResource(R.string.settings_sync_save_failed),
+                    text = stringResource(Res.string.settings_sync_save_failed),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.error,
                 )
@@ -185,7 +201,7 @@ internal fun SyncConfigSheet(
                     enabled = !saving,
                     shapes = ButtonDefaults.shapes(),
                 ) {
-                    Text(stringResource(R.string.dialog_cancel))
+                    Text(stringResource(Res.string.dialog_cancel))
                 }
                 Button(
                     enabled = !saving && prefixValid,
@@ -205,7 +221,7 @@ internal fun SyncConfigSheet(
                         }
                     },
                 ) {
-                    Text(stringResource(R.string.dialog_save))
+                    Text(stringResource(Res.string.dialog_save))
                 }
             }
         }

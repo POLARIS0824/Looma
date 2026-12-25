@@ -72,6 +72,12 @@ data class AgentModelChoice(
     val isLocal: Boolean get() = connectionId == ON_DEVICE_CONNECTION_ID
 }
 
+sealed interface AgentModelLabel {
+    data object OnDevice : AgentModelLabel
+    data object ImportedModel : AgentModelLabel
+    data class Text(val value: String) : AgentModelLabel
+}
+
 data class AgentModelOption(
     val connectionId: String,
     val connectionName: String,
@@ -82,6 +88,16 @@ data class AgentModelOption(
     val isLocal: Boolean = connectionId == ON_DEVICE_CONNECTION_ID,
 ) {
     val key: String get() = "$connectionId/$modelId"
+
+    val connectionLabel: AgentModelLabel
+        get() = if (isLocal) AgentModelLabel.OnDevice else AgentModelLabel.Text(connectionName)
+
+    val displayLabel: AgentModelLabel
+        get() = if (isLocal && displayName.isBlank()) {
+            AgentModelLabel.ImportedModel
+        } else {
+            AgentModelLabel.Text(displayName)
+        }
 }
 
 enum class AgentConfigError {

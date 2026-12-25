@@ -30,7 +30,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -38,7 +38,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.home_empty_note
+import com.example.looma.shared.resources.home_select_note_label
 import com.example.looma.core.model.ImageSource
 import com.example.looma.core.ui.image.rememberImageRequest
 import com.example.looma.core.ui.markdown.MarkdownDensity
@@ -99,7 +101,7 @@ fun NoteCard(
     tagMaxLines: Int = 1,
     body: @Composable ColumnScope.(NoteCardColors) -> Unit,
 ) {
-    val selectLabel = stringResource(R.string.home_select_note_label)
+    val selectLabel = stringResource(Res.string.home_select_note_label)
     val scheme = MaterialTheme.colorScheme
     val tokenColors = LoomaTokens.colors
     val targetContainer = if (isSelected) scheme.secondaryContainer else tokenColors.card
@@ -185,7 +187,7 @@ fun FadedMarkdownPreview(
 ) {
     if (markdown.isBlank()) {
         Text(
-            text = stringResource(R.string.home_empty_note),
+            text = stringResource(Res.string.home_empty_note),
             style = emptyTextStyle,
             color = bodyColor,
             modifier = modifier,

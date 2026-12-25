@@ -25,7 +25,7 @@ data class AppearanceSettings(
 class AppearancePreferences(appPaths: AppPaths) {
     constructor(context: Context) : this(AppPaths(context))
 
-    private val dataStore: DataStore<Preferences> = LoomaPreferencesDataStore.getOrCreate(appPaths, STORE_NAME)
+    internal val dataStore: DataStore<Preferences> = LoomaPreferencesDataStore.getOrCreate(appPaths, STORE_NAME)
 
     val appearance: Flow<AppearanceSettings> = dataStore.data
         .catch { if (it is IOException) emit(emptyPreferences()) else throw it }

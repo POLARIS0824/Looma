@@ -22,12 +22,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.home_select_note_label
 import com.example.looma.core.index.NoteEntry
 import com.example.looma.core.model.NoteId
 import com.example.looma.core.ui.notecard.FadedMarkdownPreview
@@ -44,7 +45,7 @@ internal fun HomeRecentRow(
 ) {
     if (items.isEmpty()) return
     val motion = MaterialTheme.motionScheme
-    val selectLabel = stringResource(R.string.home_select_note_label)
+    val selectLabel = stringResource(Res.string.home_select_note_label)
     LazyRow(
         state = listState,
         modifier = modifier.fillMaxWidth(),

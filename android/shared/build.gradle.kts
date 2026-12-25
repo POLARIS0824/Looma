@@ -3,6 +3,8 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.android.kotlin.multiplatform.library)
+    alias(libs.plugins.compose.multiplatform)
+    alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
 }
@@ -16,6 +18,10 @@ kotlin {
             }
         }
         minSdk = 28
+
+        androidResources {
+            enable = true
+        }
 
         withHostTestBuilder {}.configure {}
 
@@ -33,13 +39,18 @@ kotlin {
     sourceSets {
         val commonMain by getting {
             dependencies {
+                api("org.jetbrains.compose.runtime:runtime:${libs.versions.composeMultiplatform.get()}")
+                api("org.jetbrains.compose.foundation:foundation:${libs.versions.composeMultiplatform.get()}")
+                api("org.jetbrains.compose.material3:material3:${libs.versions.composeMultiplatform.get()}")
+                api("org.jetbrains.compose.ui:ui:${libs.versions.composeMultiplatform.get()}")
+                api("org.jetbrains.compose.components:components-resources:${libs.versions.composeMultiplatform.get()}")
+                api(libs.androidx.datastore.preferences.core)
                 api(libs.kotlinx.coroutines.core)
                 api(libs.kotlinx.serialization.core)
                 api(libs.kotlinx.serialization.json)
                 api(libs.markdown.renderer.core)
                 api(libs.androidx.room.runtime)
                 api(libs.androidx.sqlite.bundled)
-                api(libs.androidx.datastore.preferences.core)
             }
         }
 
@@ -68,6 +79,7 @@ kotlin {
         val androidMain by getting {
             dependsOn(jvmCommonMain)
             dependencies {
+                implementation(libs.androidx.appcompat)
                 implementation(libs.androidx.core.ktx)
             }
         }
@@ -101,6 +113,12 @@ ksp {
 dependencies {
     add("kspAndroid", libs.androidx.room.compiler)
     add("kspDesktop", libs.androidx.room.compiler)
+}
+
+compose.resources {
+    publicResClass = true
+    packageOfResClass = "com.example.looma.shared.resources"
+    generateResClass = always
 }
 
 tasks.matching { it.name == "check" }.configureEach {
