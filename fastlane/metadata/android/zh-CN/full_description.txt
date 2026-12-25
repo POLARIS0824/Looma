@@ -17,7 +17,7 @@
 
 <p><b>向笔记库提问</b></p>
 <ul>
-<li>助手基于 Google ADK，提供只读笔记工具、流式回答、思考强度调节与一键另存为笔记。</li>
+<li>助手基于 Google ADK，提供只读笔记工具、流式回答、思考强度调节与一键保存为笔记。</li>
 <li>支持在端侧通过 LiteRT-LM 离线运行 Gemma 4 E2B、Gemma 4 E4B 或导入的 <code>.litertlm</code> 模型，也可连接 OpenAI 兼容、Anthropic 或 Gemini 云端接口，密钥由 Android Keystore 加密。</li>
 <li>提供按笔记库隔离的对话历史、滑动窗口上下文压缩、内置与 <code>.looma/skills/</code> 自定义技能，以及端侧跨会话记忆。</li>
 </ul>
