@@ -44,12 +44,30 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.agent_generated_with
+import com.example.looma.shared.resources.agent_open_saved
+import com.example.looma.shared.resources.agent_retry
+import com.example.looma.shared.resources.agent_save_note
+import com.example.looma.shared.resources.agent_saving_answer
+import com.example.looma.shared.resources.agent_stopped
+import com.example.looma.shared.resources.agent_thinking
+import com.example.looma.shared.resources.agent_thinking_process
+import com.example.looma.shared.resources.agent_tool_failed
+import com.example.looma.shared.resources.agent_tools_used_count
+import com.example.looma.shared.resources.ic_check
+import com.example.looma.shared.resources.ic_expand_more
+import com.example.looma.shared.resources.ic_neurology
+import com.example.looma.shared.resources.ic_note
+import com.example.looma.shared.resources.ic_note_add
+import com.example.looma.shared.resources.ic_retry
+import com.example.looma.shared.resources.ic_sparkle
+import com.example.looma.shared.resources.ic_warning
 import com.example.looma.core.model.NoteId
 import com.example.looma.core.ui.components.DelayedLoadingIndicator
 import com.example.looma.core.ui.components.ErrorBanner
@@ -180,9 +198,9 @@ internal fun AgentConversation(
                     val runningTool = lastMessage?.tools?.lastOrNull { it.isRunning }?.name
                     Text(
                         when {
-                            savingAnswer -> stringResource(R.string.agent_saving_answer)
+                            savingAnswer -> stringResource(Res.string.agent_saving_answer)
                             runningTool != null -> agentToolLabel(runningTool)
-                            else -> stringResource(R.string.agent_thinking)
+                            else -> stringResource(Res.string.agent_thinking)
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -260,7 +278,7 @@ private fun AssistantMessage(
                     actions = if (isLast && onRetry != null) {
                         {
                             ErrorBannerAction(
-                                label = stringResource(R.string.agent_retry),
+                                label = stringResource(Res.string.agent_retry),
                                 onClick = onRetry,
                                 enabled = !busy,
                             )
@@ -271,7 +289,7 @@ private fun AssistantMessage(
                 )
             } else if (message.cancelled) {
                 Text(
-                    text = stringResource(R.string.agent_stopped),
+                    text = stringResource(Res.string.agent_stopped),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -284,7 +302,7 @@ private fun AssistantMessage(
                 )
             } else if (message.text.isNotBlank()) {
                 Text(
-                    text = stringResource(R.string.agent_generated_with, modelName),
+                    text = stringResource(Res.string.agent_generated_with, modelName),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -316,9 +334,9 @@ private fun AgentAnswerActions(
             shapes = IconButtonDefaults.shapes(),
         ) {
             Icon(
-                painter = painterResource(if (saved == null) R.drawable.ic_note_add else R.drawable.ic_note),
+                painter = painterResource(if (saved == null) Res.drawable.ic_note_add else Res.drawable.ic_note),
                 contentDescription = stringResource(
-                    if (saved == null) R.string.agent_save_note else R.string.agent_open_saved,
+                    if (saved == null) Res.string.agent_save_note else Res.string.agent_open_saved,
                 ),
             )
         }
@@ -329,8 +347,8 @@ private fun AgentAnswerActions(
                 shapes = IconButtonDefaults.shapes(),
             ) {
                 Icon(
-                    painter = painterResource(R.drawable.ic_retry),
-                    contentDescription = stringResource(R.string.agent_retry),
+                    painter = painterResource(Res.drawable.ic_retry),
+                    contentDescription = stringResource(Res.string.agent_retry),
                 )
             }
         }
@@ -369,19 +387,19 @@ private fun ThinkingSection(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
-                    painter = painterResource(R.drawable.ic_neurology),
+                    painter = painterResource(Res.drawable.ic_neurology),
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    text = stringResource(R.string.agent_thinking_process),
+                    text = stringResource(Res.string.agent_thinking_process),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                 )
                 Icon(
-                    painter = painterResource(R.drawable.ic_expand_more),
+                    painter = painterResource(Res.drawable.ic_expand_more),
                     contentDescription = null,
                     modifier = Modifier.size(18.dp).rotate(chevronRotation),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -436,9 +454,9 @@ private fun ToolCallsSection(toolCalls: List<AgentToolCall>) {
                 Icon(
                     painter = painterResource(
                         when {
-                            anyRunning -> R.drawable.ic_sparkle
-                            anyError -> R.drawable.ic_warning
-                            else -> R.drawable.ic_check
+                            anyRunning -> Res.drawable.ic_sparkle
+                            anyError -> Res.drawable.ic_warning
+                            else -> Res.drawable.ic_check
                         },
                     ),
                     contentDescription = null,
@@ -446,13 +464,13 @@ private fun ToolCallsSection(toolCalls: List<AgentToolCall>) {
                     tint = if (anyError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    text = stringResource(R.string.agent_tools_used_count, toolCalls.size),
+                    text = stringResource(Res.string.agent_tools_used_count, toolCalls.size),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                 )
                 Icon(
-                    painter = painterResource(R.drawable.ic_expand_more),
+                    painter = painterResource(Res.drawable.ic_expand_more),
                     contentDescription = null,
                     modifier = Modifier.size(18.dp).rotate(chevronRotation),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -503,9 +521,9 @@ private fun ToolCallItem(call: AgentToolCall) {
                 Icon(
                     painter = painterResource(
                         when {
-                            call.isRunning -> R.drawable.ic_sparkle
-                            call.isError -> R.drawable.ic_warning
-                            else -> R.drawable.ic_check
+                            call.isRunning -> Res.drawable.ic_sparkle
+                            call.isError -> Res.drawable.ic_warning
+                            else -> Res.drawable.ic_check
                         },
                     ),
                     contentDescription = null,
@@ -533,7 +551,7 @@ private fun ToolCallItem(call: AgentToolCall) {
                 }
                 if (call.isError) {
                     Text(
-                        text = stringResource(R.string.agent_tool_failed),
+                        text = stringResource(Res.string.agent_tool_failed),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.error,
                     )

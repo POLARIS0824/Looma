@@ -37,12 +37,31 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.ic_arrow_back
+import com.example.looma.shared.resources.ic_check
+import com.example.looma.shared.resources.ic_more_vert
+import com.example.looma.shared.resources.ic_retry
+import com.example.looma.shared.resources.ic_sparkle
+import com.example.looma.shared.resources.weave_action_failed
+import com.example.looma.shared.resources.weave_back
+import com.example.looma.shared.resources.weave_changed
+import com.example.looma.shared.resources.weave_collapse_all
+import com.example.looma.shared.resources.weave_confirm
+import com.example.looma.shared.resources.weave_copied_links
+import com.example.looma.shared.resources.weave_copy_links
+import com.example.looma.shared.resources.weave_empty
+import com.example.looma.shared.resources.weave_expand_all
+import com.example.looma.shared.resources.weave_hide_linked
+import com.example.looma.shared.resources.weave_more_actions
+import com.example.looma.shared.resources.weave_retry
+import com.example.looma.shared.resources.weave_title
+import com.example.looma.shared.resources.weave_unhide_all
 import com.example.looma.core.index.NoteIndex
 import com.example.looma.core.model.NoteId
 import com.example.looma.core.model.PassageAnchor
@@ -81,8 +100,8 @@ internal fun WeaveAction(
 
     IconButton(onClick = { viewModel.open(host) }, shapes = IconButtonDefaults.shapes()) {
         Icon(
-            painter = painterResource(R.drawable.ic_sparkle),
-            contentDescription = stringResource(R.string.weave_title),
+            painter = painterResource(Res.drawable.ic_sparkle),
+            contentDescription = stringResource(Res.string.weave_title),
         )
     }
     if (!uiState.visible) return
@@ -134,7 +153,7 @@ internal fun WeaveAction(
                         FilterChip(
                             selected = uiState.excludeLinked,
                             onClick = viewModel::toggleExcludeLinked,
-                            label = { Text(stringResource(R.string.weave_hide_linked)) },
+                            label = { Text(stringResource(Res.string.weave_hide_linked)) },
                             shapes = FilterChipDefaults.shapes(),
                         )
                     }
@@ -154,9 +173,9 @@ internal fun WeaveAction(
                 }
 
                 WeaveSheetState.Failed -> item(key = "failed", contentType = "failed") {
-                    ErrorBanner(message = stringResource(R.string.weave_changed)) {
+                    ErrorBanner(message = stringResource(Res.string.weave_changed)) {
                         ErrorBannerAction(
-                            label = stringResource(R.string.weave_retry),
+                            label = stringResource(Res.string.weave_retry),
                             onClick = { viewModel.refresh(host) },
                         )
                     }
@@ -186,12 +205,12 @@ internal fun WeaveAction(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     Icon(
-                                        painter = painterResource(R.drawable.ic_check),
+                                        painter = painterResource(Res.drawable.ic_check),
                                         contentDescription = null,
                                         modifier = Modifier.size(18.dp),
                                     )
                                     Text(
-                                        text = stringResource(R.string.weave_copied_links),
+                                        text = stringResource(Res.string.weave_copied_links),
                                         style = MaterialTheme.typography.bodySmall,
                                     )
                                 }
@@ -200,9 +219,9 @@ internal fun WeaveAction(
                     }
                     if (current.actionError) {
                         item(key = "action-error", contentType = "action-error") {
-                            ErrorBanner(message = stringResource(R.string.weave_action_failed)) {
+                            ErrorBanner(message = stringResource(Res.string.weave_action_failed)) {
                                 ErrorBannerAction(
-                                    label = stringResource(R.string.weave_retry),
+                                    label = stringResource(Res.string.weave_retry),
                                     onClick = { viewModel.refresh(host) },
                                 )
                             }
@@ -211,7 +230,7 @@ internal fun WeaveAction(
                     if (current.suggestions.items.isEmpty()) {
                         item(key = "empty", contentType = "empty") {
                             Text(
-                                text = stringResource(R.string.weave_empty),
+                                text = stringResource(Res.string.weave_empty),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -244,9 +263,9 @@ internal fun WeaveAction(
                 is WeaveSheetState.Preview -> {
                     if (current.actionError) {
                         item(key = "preview-error", contentType = "preview-error") {
-                            ErrorBanner(message = stringResource(R.string.weave_action_failed)) {
+                            ErrorBanner(message = stringResource(Res.string.weave_action_failed)) {
                                 ErrorBannerAction(
-                                    label = stringResource(R.string.weave_retry),
+                                    label = stringResource(Res.string.weave_retry),
                                     onClick = { viewModel.refresh(host) },
                                 )
                             }
@@ -288,12 +307,12 @@ private fun WeaveSheetHeader(
                 shapes = IconButtonDefaults.shapes(),
             ) {
                 Icon(
-                    painter = painterResource(R.drawable.ic_arrow_back),
-                    contentDescription = stringResource(R.string.weave_back),
+                    painter = painterResource(Res.drawable.ic_arrow_back),
+                    contentDescription = stringResource(Res.string.weave_back),
                 )
             }
             Text(
-                text = stringResource(R.string.weave_confirm),
+                text = stringResource(Res.string.weave_confirm),
                 style = MaterialTheme.typography.headlineSmall,
                 modifier = Modifier.weight(1f),
             )
@@ -304,7 +323,7 @@ private fun WeaveSheetHeader(
         var sheetMenuOpen by remember { mutableStateOf(false) }
 
         Text(
-            text = stringResource(R.string.weave_title),
+            text = stringResource(Res.string.weave_title),
             style = MaterialTheme.typography.headlineSmall,
             modifier = Modifier.weight(1f),
         )
@@ -314,8 +333,8 @@ private fun WeaveSheetHeader(
             shapes = IconButtonDefaults.shapes(),
         ) {
             Icon(
-                painter = painterResource(R.drawable.ic_retry),
-                contentDescription = stringResource(R.string.weave_retry),
+                painter = painterResource(Res.drawable.ic_retry),
+                contentDescription = stringResource(Res.string.weave_retry),
             )
         }
         Box {
@@ -324,8 +343,8 @@ private fun WeaveSheetHeader(
                 shapes = IconButtonDefaults.shapes(),
             ) {
                 Icon(
-                    painter = painterResource(R.drawable.ic_more_vert),
-                    contentDescription = stringResource(R.string.weave_more_actions),
+                    painter = painterResource(Res.drawable.ic_more_vert),
+                    contentDescription = stringResource(Res.string.weave_more_actions),
                 )
             }
             val hasUnhide = ready != null && ready.suggestions.hiddenCount > 0
@@ -341,9 +360,9 @@ private fun WeaveSheetHeader(
                             Text(
                                 stringResource(
                                     if (allExpanded) {
-                                        R.string.weave_collapse_all
+                                        Res.string.weave_collapse_all
                                     } else {
-                                        R.string.weave_expand_all
+                                        Res.string.weave_expand_all
                                     },
                                 ),
                             )
@@ -355,7 +374,7 @@ private fun WeaveSheetHeader(
                     )
                     DropdownMenuItem(
                         shape = MenuDefaults.itemShape(1, itemCount).shape,
-                        text = { Text(stringResource(R.string.weave_copy_links)) },
+                        text = { Text(stringResource(Res.string.weave_copy_links)) },
                         enabled = ready != null && ready.suggestions.items.isNotEmpty(),
                         onClick = {
                             onCopyLinks()
@@ -368,7 +387,7 @@ private fun WeaveSheetHeader(
                             text = {
                                 Text(
                                     stringResource(
-                                        R.string.weave_unhide_all,
+                                        Res.string.weave_unhide_all,
                                         ready.suggestions.hiddenCount,
                                     ),
                                 )

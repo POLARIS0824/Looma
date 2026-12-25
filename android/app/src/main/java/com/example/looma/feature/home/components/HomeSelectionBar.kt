@@ -13,10 +13,21 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.text.style.TextOverflow
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.home_selection_close
+import com.example.looma.shared.resources.home_selection_count
+import com.example.looma.shared.resources.home_selection_delete
+import com.example.looma.shared.resources.home_selection_info
+import com.example.looma.shared.resources.home_selection_move
+import com.example.looma.shared.resources.home_selection_rename
+import com.example.looma.shared.resources.ic_close
+import com.example.looma.shared.resources.ic_delete
+import com.example.looma.shared.resources.ic_editor_edit
+import com.example.looma.shared.resources.ic_info
+import com.example.looma.shared.resources.ic_move
 import com.example.looma.core.ui.theme.LoomaTokens
 import com.example.looma.core.ui.theme.TABULAR_FIGURES
 import com.example.looma.feature.home.HomeSelection
@@ -30,7 +41,7 @@ internal fun HomeSelectionBar(
 ) {
     val title = when (selection) {
         is HomeSelection.Folder -> selection.folder.name
-        is HomeSelection.Notes -> stringResource(R.string.home_selection_count, selectedNoteCount)
+        is HomeSelection.Notes -> stringResource(Res.string.home_selection_count, selectedNoteCount)
         HomeSelection.None -> ""
     }
     val showRename = when (selection) {
@@ -59,36 +70,36 @@ internal fun HomeSelectionBar(
         navigationIcon = {
             IconButton(onClick = actions.onClearSelection, shapes = IconButtonDefaults.shapes()) {
                 Icon(
-                    painter = painterResource(R.drawable.ic_close),
-                    contentDescription = stringResource(R.string.home_selection_close),
+                    painter = painterResource(Res.drawable.ic_close),
+                    contentDescription = stringResource(Res.string.home_selection_close),
                 )
             }
         },
         actions = {
             IconButton(onClick = onRenameClick, enabled = showRename, shapes = IconButtonDefaults.shapes()) {
                 Icon(
-                    painter = painterResource(R.drawable.ic_editor_edit),
-                    contentDescription = stringResource(R.string.home_selection_rename),
+                    painter = painterResource(Res.drawable.ic_editor_edit),
+                    contentDescription = stringResource(Res.string.home_selection_rename),
                 )
             }
             IconButton(onClick = actions.onMoveClick, shapes = IconButtonDefaults.shapes()) {
                 Icon(
-                    painter = painterResource(R.drawable.ic_move),
-                    contentDescription = stringResource(R.string.home_selection_move),
+                    painter = painterResource(Res.drawable.ic_move),
+                    contentDescription = stringResource(Res.string.home_selection_move),
                 )
             }
             if (showInfo) {
                 IconButton(onClick = actions.onInfoClick, shapes = IconButtonDefaults.shapes()) {
                     Icon(
-                        painter = painterResource(R.drawable.ic_info),
-                        contentDescription = stringResource(R.string.home_selection_info),
+                        painter = painterResource(Res.drawable.ic_info),
+                        contentDescription = stringResource(Res.string.home_selection_info),
                     )
                 }
             }
             IconButton(onClick = onDeleteClick, shapes = IconButtonDefaults.shapes()) {
                 Icon(
-                    painter = painterResource(R.drawable.ic_delete),
-                    contentDescription = stringResource(R.string.home_selection_delete),
+                    painter = painterResource(Res.drawable.ic_delete),
+                    contentDescription = stringResource(Res.string.home_selection_delete),
                 )
             }
         },

@@ -5,6 +5,9 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.looma.core.locale.AppLanguage
+import com.example.looma.core.locale.AppLocalePreferences
+import com.example.looma.core.locale.currentPlatformLocale
 import com.example.looma.core.ui.theme.ThemePreset
 import com.example.looma.core.vault.VaultRepository
 import com.example.looma.core.vault.VaultStatus
@@ -24,12 +27,14 @@ data class SettingsUiState(
         themePreset = ThemePreset.Default,
         isLoaded = false,
     ),
+    val language: AppLanguage = AppLanguage.System,
     val vaultStatus: VaultStatus = VaultStatus.Checking,
     val hasStorageAccess: Boolean = false,
 )
 
 class SettingsViewModel(
     private val preferences: AppearancePreferences,
+    private val localePreferences: AppLocalePreferences,
     private val vaults: VaultRepository,
     private val storage: VaultStorageAccess,
 ) : ViewModel() {
@@ -38,11 +43,13 @@ class SettingsViewModel(
 
     val uiState: StateFlow<SettingsUiState> = combine(
         preferences.appearance,
+        localePreferences.language,
         vaults.status,
         storageAccess,
-    ) { appearance, vaultStatus, hasAccess ->
+    ) { appearance, language, vaultStatus, hasAccess ->
         SettingsUiState(
             appearance = appearance,
+            language = language,
             vaultStatus = vaultStatus,
             hasStorageAccess = hasAccess,
         )
@@ -50,6 +57,7 @@ class SettingsViewModel(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = SettingsUiState(
+            language = currentPlatformLocale(),
             vaultStatus = vaults.status.value,
             hasStorageAccess = storageAccess.value,
         ),
@@ -66,6 +74,10 @@ class SettingsViewModel(
         }
     }
 
+    fun setLanguage(language: AppLanguage) {
+        viewModelScope.launch { localePreferences.setLanguage(language) }
+    }
+
     fun refreshStorageAccess() {
         storageAccess.value = storage.hasAccess()
         vaults.refresh()
@@ -74,10 +86,11 @@ class SettingsViewModel(
     companion object {
         fun factory(
             preferences: AppearancePreferences,
+            localePreferences: AppLocalePreferences,
             vaults: VaultRepository,
             storage: VaultStorageAccess,
         ): ViewModelProvider.Factory = viewModelFactory {
-            initializer { SettingsViewModel(preferences, vaults, storage) }
+            initializer { SettingsViewModel(preferences, localePreferences, vaults, storage) }
         }
     }
 }

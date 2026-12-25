@@ -24,13 +24,20 @@ import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.agent_skill_built_in
+import com.example.looma.shared.resources.agent_skill_custom
+import com.example.looma.shared.resources.agent_skills_empty
+import com.example.looma.shared.resources.agent_skills_hint
+import com.example.looma.shared.resources.agent_skills_title
+import com.example.looma.shared.resources.dialog_cancel
+import com.example.looma.shared.resources.ic_close
 import com.example.looma.core.ui.theme.LoomaTokens
 import com.example.looma.feature.agent.domain.AgentSkillInfo
 
@@ -70,25 +77,25 @@ internal fun AgentSkillsSheet(
                     shapes = IconButtonDefaults.shapes(),
                 ) {
                     Icon(
-                        painter = painterResource(R.drawable.ic_close),
-                        contentDescription = stringResource(android.R.string.cancel),
+                        painter = painterResource(Res.drawable.ic_close),
+                        contentDescription = stringResource(Res.string.dialog_cancel),
                     )
                 }
                 Text(
-                    text = stringResource(R.string.agent_skills_title),
+                    text = stringResource(Res.string.agent_skills_title),
                     modifier = Modifier.align(Alignment.Center).semantics { heading() },
                     style = MaterialTheme.typography.titleMedium,
                 )
             }
             Text(
-                text = stringResource(R.string.agent_skills_hint),
+                text = stringResource(Res.string.agent_skills_hint),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (skills.isEmpty()) {
                 Text(
-                    text = stringResource(R.string.agent_skills_empty),
+                    text = stringResource(Res.string.agent_skills_empty),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -111,9 +118,9 @@ internal fun AgentSkillsSheet(
                                 Text(
                                     text = stringResource(
                                         if (skill.isBuiltIn) {
-                                            R.string.agent_skill_built_in
+                                            Res.string.agent_skill_built_in
                                         } else {
-                                            R.string.agent_skill_custom
+                                            Res.string.agent_skill_custom
                                         },
                                     ),
                                     maxLines = 1,

@@ -41,15 +41,49 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.ic_check
+import com.example.looma.shared.resources.ic_expand_more
+import com.example.looma.shared.resources.ic_info
+import com.example.looma.shared.resources.ic_more_vert
+import com.example.looma.shared.resources.ic_sparkle
+import com.example.looma.shared.resources.ic_warning
+import com.example.looma.shared.resources.weave_already_linked
+import com.example.looma.shared.resources.weave_back
+import com.example.looma.shared.resources.weave_build_index
+import com.example.looma.shared.resources.weave_collapse_preview
+import com.example.looma.shared.resources.weave_download_model
+import com.example.looma.shared.resources.weave_expand_preview
+import com.example.looma.shared.resources.weave_hide
+import com.example.looma.shared.resources.weave_insert
+import com.example.looma.shared.resources.weave_link_action
+import com.example.looma.shared.resources.weave_more_actions
+import com.example.looma.shared.resources.weave_open
+import com.example.looma.shared.resources.weave_open_semantic_settings
+import com.example.looma.shared.resources.weave_pin
+import com.example.looma.shared.resources.weave_pinned
+import com.example.looma.shared.resources.weave_preview_location_end
+import com.example.looma.shared.resources.weave_preview_target
+import com.example.looma.shared.resources.weave_reason_content
+import com.example.looma.shared.resources.weave_reason_mentioned
+import com.example.looma.shared.resources.weave_reason_section
+import com.example.looma.shared.resources.weave_status_failed
+import com.example.looma.shared.resources.weave_status_hybrid
+import com.example.looma.shared.resources.weave_status_index_missing
+import com.example.looma.shared.resources.weave_status_indexing
+import com.example.looma.shared.resources.weave_status_model_downloading
+import com.example.looma.shared.resources.weave_status_model_missing
+import com.example.looma.shared.resources.weave_status_partial
+import com.example.looma.shared.resources.weave_status_unavailable
+import com.example.looma.shared.resources.weave_unpin
 import com.example.looma.core.model.NoteId
 import com.example.looma.core.model.NotePath
 import com.example.looma.core.model.VaultId
@@ -72,29 +106,29 @@ internal fun SemanticStatusBanner(
     val containerColor = if (isNeutral) scheme.surfaceContainerHigh else scheme.tertiaryContainer
     val contentColor = if (isNeutral) scheme.onSurfaceVariant else scheme.onTertiaryContainer
     val iconRes = when (status) {
-        WeaveSemanticStatus.Ready -> R.drawable.ic_sparkle
-        WeaveSemanticStatus.Failed -> R.drawable.ic_warning
-        else -> R.drawable.ic_info
+        WeaveSemanticStatus.Ready -> Res.drawable.ic_sparkle
+        WeaveSemanticStatus.Failed -> Res.drawable.ic_warning
+        else -> Res.drawable.ic_info
     }
     val messageRes = when (status) {
-        WeaveSemanticStatus.Ready -> R.string.weave_status_hybrid
-        WeaveSemanticStatus.Partial -> R.string.weave_status_partial
-        WeaveSemanticStatus.ModelMissing -> R.string.weave_status_model_missing
-        WeaveSemanticStatus.ModelDownloading -> R.string.weave_status_model_downloading
-        WeaveSemanticStatus.IndexMissing -> R.string.weave_status_index_missing
-        WeaveSemanticStatus.Indexing -> R.string.weave_status_indexing
-        WeaveSemanticStatus.Unavailable -> R.string.weave_status_unavailable
-        WeaveSemanticStatus.Failed -> R.string.weave_status_failed
+        WeaveSemanticStatus.Ready -> Res.string.weave_status_hybrid
+        WeaveSemanticStatus.Partial -> Res.string.weave_status_partial
+        WeaveSemanticStatus.ModelMissing -> Res.string.weave_status_model_missing
+        WeaveSemanticStatus.ModelDownloading -> Res.string.weave_status_model_downloading
+        WeaveSemanticStatus.IndexMissing -> Res.string.weave_status_index_missing
+        WeaveSemanticStatus.Indexing -> Res.string.weave_status_indexing
+        WeaveSemanticStatus.Unavailable -> Res.string.weave_status_unavailable
+        WeaveSemanticStatus.Failed -> Res.string.weave_status_failed
     }
     val actionRes = when (status) {
         WeaveSemanticStatus.Ready, WeaveSemanticStatus.Unavailable -> null
-        WeaveSemanticStatus.ModelMissing -> R.string.weave_download_model
-        WeaveSemanticStatus.IndexMissing -> R.string.weave_build_index
+        WeaveSemanticStatus.ModelMissing -> Res.string.weave_download_model
+        WeaveSemanticStatus.IndexMissing -> Res.string.weave_build_index
         WeaveSemanticStatus.ModelDownloading,
         WeaveSemanticStatus.Indexing,
         WeaveSemanticStatus.Partial,
         WeaveSemanticStatus.Failed,
-        -> R.string.weave_open_semantic_settings
+        -> Res.string.weave_open_semantic_settings
     }
     Surface(
         shape = MaterialTheme.shapes.large,
@@ -161,7 +195,7 @@ internal fun WeaveSuggestionCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Icon(
-                    painter = painterResource(R.drawable.ic_check),
+                    painter = painterResource(Res.drawable.ic_check),
                     contentDescription = null,
                     tint = scheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp),
@@ -173,8 +207,8 @@ internal fun WeaveSuggestionCard(
                     ) {
                         if (item.pinned) {
                             Icon(
-                                painter = painterResource(R.drawable.ic_sparkle),
-                                contentDescription = stringResource(R.string.weave_pinned),
+                                painter = painterResource(Res.drawable.ic_sparkle),
+                                contentDescription = stringResource(Res.string.weave_pinned),
                                 tint = scheme.primary,
                                 modifier = Modifier.size(14.dp),
                             )
@@ -187,7 +221,7 @@ internal fun WeaveSuggestionCard(
                         )
                     }
                     Text(
-                        text = stringResource(R.string.weave_already_linked),
+                        text = stringResource(Res.string.weave_already_linked),
                         style = LoomaTokens.type.cardMeta,
                         color = scheme.onSurfaceVariant,
                     )
@@ -196,7 +230,7 @@ internal fun WeaveSuggestionCard(
                     onClick = onOpenNote,
                     shapes = ButtonDefaults.shapes(),
                 ) {
-                    Text(stringResource(R.string.weave_open))
+                    Text(stringResource(Res.string.weave_open))
                 }
                 WeaveCardOverflowMenu(
                     targetId = item.targetId,
@@ -234,8 +268,8 @@ internal fun WeaveSuggestionCard(
                     ) {
                         if (item.pinned) {
                             Icon(
-                                painter = painterResource(R.drawable.ic_sparkle),
-                                contentDescription = stringResource(R.string.weave_pinned),
+                                painter = painterResource(Res.drawable.ic_sparkle),
+                                contentDescription = stringResource(Res.string.weave_pinned),
                                 tint = scheme.primary,
                                 modifier = Modifier.size(16.dp),
                             )
@@ -263,9 +297,9 @@ internal fun WeaveSuggestionCard(
                         shapes = IconButtonDefaults.shapes(),
                     ) {
                         Icon(
-                            painter = painterResource(R.drawable.ic_expand_more),
+                            painter = painterResource(Res.drawable.ic_expand_more),
                             contentDescription = stringResource(
-                                if (expanded) R.string.weave_collapse_preview else R.string.weave_expand_preview,
+                                if (expanded) Res.string.weave_collapse_preview else Res.string.weave_expand_preview,
                             ),
                             modifier = Modifier.graphicsLayer { rotationZ = arrowRotation.value },
                         )
@@ -298,14 +332,14 @@ internal fun WeaveSuggestionCard(
                     shapes = ButtonDefaults.shapes(),
                     contentPadding = PaddingValues(horizontal = 12.dp),
                 ) {
-                    Text(stringResource(R.string.weave_open))
+                    Text(stringResource(Res.string.weave_open))
                 }
                 FilledTonalButton(
                     onClick = onPreviewInsert,
                     shapes = ButtonDefaults.shapes(),
                     contentPadding = PaddingValues(horizontal = 14.dp),
                 ) {
-                    Text(stringResource(R.string.weave_link_action))
+                    Text(stringResource(Res.string.weave_link_action))
                 }
             }
         }
@@ -326,8 +360,8 @@ private fun WeaveCardOverflowMenu(
             shapes = IconButtonDefaults.shapes(),
         ) {
             Icon(
-                painter = painterResource(R.drawable.ic_more_vert),
-                contentDescription = stringResource(R.string.weave_more_actions),
+                painter = painterResource(Res.drawable.ic_more_vert),
+                contentDescription = stringResource(Res.string.weave_more_actions),
             )
         }
         DropdownMenuPopup(
@@ -340,7 +374,7 @@ private fun WeaveCardOverflowMenu(
                     text = {
                         Text(
                             stringResource(
-                                if (pinned) R.string.weave_unpin else R.string.weave_pin,
+                                if (pinned) Res.string.weave_unpin else Res.string.weave_pin,
                             ),
                         )
                     },
@@ -351,7 +385,7 @@ private fun WeaveCardOverflowMenu(
                 )
                 DropdownMenuItem(
                     shape = MenuDefaults.itemShape(1, 2).shape,
-                    text = { Text(stringResource(R.string.weave_hide)) },
+                    text = { Text(stringResource(Res.string.weave_hide)) },
                     onClick = {
                         menuOpen = false
                         onHide()
@@ -368,9 +402,9 @@ private fun weaveSuggestionSubtitle(item: WeaveSuggestion): String {
         item.targetId.path.relativePath.substringBeforeLast('/', "")
     }
     val reason = when {
-        item.section.isNotBlank() -> stringResource(R.string.weave_reason_section, item.section)
-        item.excerpt.isNotBlank() -> stringResource(R.string.weave_reason_content)
-        item.matchedTitle -> stringResource(R.string.weave_reason_mentioned)
+        item.section.isNotBlank() -> stringResource(Res.string.weave_reason_section, item.section)
+        item.excerpt.isNotBlank() -> stringResource(Res.string.weave_reason_content)
+        item.matchedTitle -> stringResource(Res.string.weave_reason_mentioned)
         else -> ""
     }
     val tags = remember(item.tags) {
@@ -395,7 +429,7 @@ internal fun WeaveInsertPreview(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text(
-            text = stringResource(R.string.weave_preview_target),
+            text = stringResource(Res.string.weave_preview_target),
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -430,7 +464,7 @@ internal fun WeaveInsertPreview(
         }
 
         Text(
-            text = stringResource(R.string.weave_preview_location_end),
+            text = stringResource(Res.string.weave_preview_location_end),
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -464,14 +498,14 @@ internal fun WeaveInsertPreview(
                 enabled = !applying,
                 shapes = ButtonDefaults.shapes(),
             ) {
-                Text(stringResource(R.string.weave_back))
+                Text(stringResource(Res.string.weave_back))
             }
             Button(
                 enabled = !applying,
                 shapes = ButtonDefaults.shapes(),
                 onClick = onConfirm,
             ) {
-                Text(stringResource(R.string.weave_insert))
+                Text(stringResource(Res.string.weave_insert))
             }
         }
     }

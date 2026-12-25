@@ -4,8 +4,11 @@
 
 package com.example.looma.core.ui.components
 
-import com.example.looma.R
-import androidx.annotation.DrawableRes
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.ic_cloud_off
+import com.example.looma.shared.resources.ic_cloud_sync
+import com.example.looma.shared.resources.ic_note
+import org.jetbrains.compose.resources.DrawableResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,7 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.res.painterResource
+import org.jetbrains.compose.resources.painterResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.semantics
@@ -58,7 +61,7 @@ enum class FeatureActionStyle { Filled, Tonal }
 
 @Composable
 fun FeaturePage(
-    @DrawableRes iconRes: Int,
+    iconRes: DrawableResource,
     title: String,
     subtitle: String,
     actions: (@Composable FlowRowScope.() -> Unit)?,
@@ -125,7 +128,7 @@ fun FlowRowScope.FeatureAction(
     modifier: Modifier = Modifier,
     style: FeatureActionStyle = FeatureActionStyle.Filled,
     enabled: Boolean = true,
-    @DrawableRes iconRes: Int? = null,
+    iconRes: DrawableResource? = null,
 ) {
     val height = ButtonDefaults.MediumContainerHeight
     val buttonModifier = modifier.weight(1f).heightIn(min = height)
@@ -164,7 +167,7 @@ fun FlowRowScope.FeatureAction(
 }
 
 @Composable
-private fun FeatureHeader(@DrawableRes iconRes: Int, title: String, subtitle: String) {
+private fun FeatureHeader(iconRes: DrawableResource, title: String, subtitle: String) {
     Column(Modifier.fillMaxWidth()) {
         Box(
             modifier = Modifier.size(88.dp).background(
@@ -201,7 +204,7 @@ private fun FeatureHeader(@DrawableRes iconRes: Int, title: String, subtitle: St
 private fun FeaturePagePreviewContentOnly() {
     LoomaTheme(dynamicColor = false) {
         FeaturePage(
-            iconRes = R.drawable.ic_note,
+            iconRes = Res.drawable.ic_note,
             title = "Semantic search",
             subtitle = "Index this vault on-device and answer questions with citations.",
             actions = null,
@@ -227,7 +230,7 @@ private fun FeaturePagePreviewContentOnly() {
 private fun FeaturePagePreviewWithActions() {
     LoomaTheme(dynamicColor = false) {
         FeaturePage(
-            iconRes = R.drawable.ic_cloud_sync,
+            iconRes = Res.drawable.ic_cloud_sync,
             title = "Sync",
             subtitle = "Keep this vault in step with your S3 bucket in both directions.",
             topBar = { behavior ->
@@ -265,7 +268,7 @@ private fun FeaturePagePreviewWithActions() {
 private fun FeaturePagePreviewDarkWide() {
     LoomaTheme(darkTheme = true, dynamicColor = false) {
         FeaturePage(
-            iconRes = R.drawable.ic_cloud_off,
+            iconRes = Res.drawable.ic_cloud_off,
             title = "Sync",
             subtitle = "Uploads are paused until the bucket credentials work again.",
             actions = {

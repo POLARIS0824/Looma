@@ -38,8 +38,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.LineBreak
@@ -47,13 +47,34 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.agent_choose_model
+import com.example.looma.shared.resources.agent_configure_button
+import com.example.looma.shared.resources.agent_empty_choose_model
+import com.example.looma.shared.resources.agent_empty_no_model
+import com.example.looma.shared.resources.agent_empty_scope
+import com.example.looma.shared.resources.agent_empty_title
+import com.example.looma.shared.resources.agent_history_title
+import com.example.looma.shared.resources.agent_new_chat
+import com.example.looma.shared.resources.agent_open_config
+import com.example.looma.shared.resources.agent_skills_title
+import com.example.looma.shared.resources.agent_title
+import com.example.looma.shared.resources.app_name
+import com.example.looma.shared.resources.ic_history
+import com.example.looma.shared.resources.ic_more_vert
+import com.example.looma.shared.resources.ic_neurology
+import com.example.looma.shared.resources.ic_new_chat
+import com.example.looma.shared.resources.ic_sparkle
+import com.example.looma.shared.resources.models_imported_name
+import com.example.looma.shared.resources.models_on_device_label
+import com.example.looma.shared.resources.provider_edit_more
 import com.example.looma.core.model.NoteId
 import com.example.looma.core.ui.components.DelayedLoadingIndicator
 import com.example.looma.core.ui.components.PageMaxWidth
 import com.example.looma.core.ui.components.pageMargin
 import com.example.looma.core.ui.theme.LoomaTokens
 import com.example.looma.feature.agent.domain.AgentMessageRole
+import com.example.looma.feature.agent.domain.AgentModelLabel
 import com.example.looma.feature.agent.domain.AgentModelOption
 import com.example.looma.feature.agent.domain.AgentUiState
 import com.example.looma.feature.agent.domain.ThinkingEffort
@@ -126,10 +147,16 @@ internal fun AgentScreen(
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val configured = state.selection != null
-    val modelName = state.selection?.displayName.orEmpty()
+    val modelName = state.selection?.let { selection ->
+        when (val label = selection.displayLabel) {
+            AgentModelLabel.OnDevice -> stringResource(Res.string.models_on_device_label)
+            AgentModelLabel.ImportedModel -> stringResource(Res.string.models_imported_name)
+            is AgentModelLabel.Text -> label.value
+        }
+    }.orEmpty()
     val busy = state.running || state.savingAnswer
     val firstUserMessage = state.messages.firstOrNull { it.role == AgentMessageRole.USER }?.text
-    val topBarTitle = firstUserMessage?.replace('\n', ' ') ?: stringResource(R.string.agent_title)
+    val topBarTitle = firstUserMessage?.replace('\n', ' ') ?: stringResource(Res.string.agent_title)
     val dismissKeyboard = {
         focus.clearFocus(force = true)
         keyboard?.hide()
@@ -202,15 +229,15 @@ internal fun AgentScreen(
                         shapes = IconButtonDefaults.shapes(),
                     ) {
                         Icon(
-                            painter = painterResource(R.drawable.ic_history),
-                            contentDescription = stringResource(R.string.agent_history_title),
+                            painter = painterResource(Res.drawable.ic_history),
+                            contentDescription = stringResource(Res.string.agent_history_title),
                         )
                     }
                     if (state.messages.isNotEmpty() && !busy) {
                         IconButton(onClick = onNewChat, shapes = IconButtonDefaults.shapes()) {
                             Icon(
-                                painter = painterResource(R.drawable.ic_new_chat),
-                                contentDescription = stringResource(R.string.agent_new_chat),
+                                painter = painterResource(Res.drawable.ic_new_chat),
+                                contentDescription = stringResource(Res.string.agent_new_chat),
                             )
                         }
                     }
@@ -221,8 +248,8 @@ internal fun AgentScreen(
                             shapes = IconButtonDefaults.shapes(),
                         ) {
                             Icon(
-                                painter = painterResource(R.drawable.ic_more_vert),
-                                contentDescription = stringResource(R.string.provider_edit_more),
+                                painter = painterResource(Res.drawable.ic_more_vert),
+                                contentDescription = stringResource(Res.string.provider_edit_more),
                             )
                         }
                         DropdownMenuPopup(
@@ -231,10 +258,10 @@ internal fun AgentScreen(
                         ) {
                             DropdownMenuGroup(shapes = MenuDefaults.groupShape(0, 1)) {
                                 DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.agent_skills_title)) },
+                                    text = { Text(stringResource(Res.string.agent_skills_title)) },
                                     leadingIcon = {
                                         Icon(
-                                            painter = painterResource(R.drawable.ic_sparkle),
+                                            painter = painterResource(Res.drawable.ic_sparkle),
                                             contentDescription = null,
                                         )
                                     },
@@ -244,10 +271,10 @@ internal fun AgentScreen(
                                     },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.agent_open_config)) },
+                                    text = { Text(stringResource(Res.string.agent_open_config)) },
                                     leadingIcon = {
                                         Icon(
-                                            painter = painterResource(R.drawable.ic_neurology),
+                                            painter = painterResource(Res.drawable.ic_neurology),
                                             contentDescription = null,
                                         )
                                     },
@@ -287,7 +314,7 @@ internal fun AgentScreen(
         when {
             !state.loaded -> AgentLoading(padding)
             state.messages.isEmpty() -> AgentEmpty(
-                vaultName = state.vaultName.ifBlank { stringResource(R.string.app_name) },
+                vaultName = state.vaultName.ifBlank { stringResource(Res.string.app_name) },
                 configured = configured,
                 hasModels = state.models.isNotEmpty(),
                 onConfigure = if (state.models.isNotEmpty()) openModels else openProviders,
@@ -370,13 +397,13 @@ private fun AgentEmpty(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
-                    stringResource(R.string.agent_empty_title),
+                    stringResource(Res.string.agent_empty_title),
                     modifier = Modifier.semantics { heading() },
                     style = MaterialTheme.typography.headlineSmall.copy(lineBreak = LineBreak.Heading),
                     textAlign = TextAlign.Center,
                 )
                 Text(
-                    stringResource(R.string.agent_empty_scope, vaultName),
+                    stringResource(Res.string.agent_empty_scope, vaultName),
                     style = MaterialTheme.typography.bodyMedium.copy(lineBreak = LineBreak.Heading),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -384,7 +411,7 @@ private fun AgentEmpty(
                 if (!configured) {
                     Text(
                         stringResource(
-                            if (hasModels) R.string.agent_empty_choose_model else R.string.agent_empty_no_model,
+                            if (hasModels) Res.string.agent_empty_choose_model else Res.string.agent_empty_no_model,
                         ),
                         style = MaterialTheme.typography.bodyMedium.copy(lineBreak = LineBreak.Heading),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -393,7 +420,7 @@ private fun AgentEmpty(
                     FilledTonalButton(onClick = onConfigure, shapes = ButtonDefaults.shapes()) {
                         Text(
                             stringResource(
-                                if (hasModels) R.string.agent_choose_model else R.string.agent_configure_button,
+                                if (hasModels) Res.string.agent_choose_model else Res.string.agent_configure_button,
                             ),
                         )
                     }

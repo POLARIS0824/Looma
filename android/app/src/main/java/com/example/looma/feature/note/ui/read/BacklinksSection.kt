@@ -10,10 +10,12 @@ import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.text.style.TextOverflow
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.ic_note
+import com.example.looma.shared.resources.note_backlinks_title
 import com.example.looma.core.model.NoteId
 import com.example.looma.core.model.wiki.Backlink
 import com.example.looma.core.ui.components.SectionHeader
@@ -28,7 +30,7 @@ fun BacklinksSection(
 
     Column(modifier = modifier.fillMaxWidth()) {
         SectionHeader(
-            title = stringResource(R.string.note_backlinks_title, backlinks.size),
+            title = stringResource(Res.string.note_backlinks_title, backlinks.size),
             first = false,
         )
         Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
@@ -41,7 +43,7 @@ fun BacklinksSection(
                     ),
                     leadingContent = {
                         Icon(
-                            painter = painterResource(R.drawable.ic_note),
+                            painter = painterResource(Res.drawable.ic_note),
                             contentDescription = null,
                         )
                     },

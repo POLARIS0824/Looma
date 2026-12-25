@@ -27,16 +27,56 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.ic_add
+import com.example.looma.shared.resources.ic_close
+import com.example.looma.shared.resources.ic_cloud
+import com.example.looma.shared.resources.ic_delete
+import com.example.looma.shared.resources.ic_download
+import com.example.looma.shared.resources.ic_memory
+import com.example.looma.shared.resources.ic_neurology
+import com.example.looma.shared.resources.ic_upload_file
+import com.example.looma.shared.resources.models_hero_subtitle
+import com.example.looma.shared.resources.models_hero_title
+import com.example.looma.shared.resources.models_imported_name
+import com.example.looma.shared.resources.models_local_cancel
+import com.example.looma.shared.resources.models_local_delete
+import com.example.looma.shared.resources.models_local_download
+import com.example.looma.shared.resources.models_local_downloaded_percent
+import com.example.looma.shared.resources.models_local_import
+import com.example.looma.shared.resources.models_local_import_detail
+import com.example.looma.shared.resources.models_local_import_failed
+import com.example.looma.shared.resources.models_local_low_ram_hint
+import com.example.looma.shared.resources.models_local_recommended
+import com.example.looma.shared.resources.models_local_status_default
+import com.example.looma.shared.resources.models_local_status_download_failed
+import com.example.looma.shared.resources.models_local_status_download_failed_detail
+import com.example.looma.shared.resources.models_local_status_downloading
+import com.example.looma.shared.resources.models_local_status_failed
+import com.example.looma.shared.resources.models_local_status_importing
+import com.example.looma.shared.resources.models_local_status_none
+import com.example.looma.shared.resources.models_local_status_none_detail
+import com.example.looma.shared.resources.models_local_status_none_title
+import com.example.looma.shared.resources.models_local_status_ready
+import com.example.looma.shared.resources.models_local_status_ready_detail
+import com.example.looma.shared.resources.models_on_device_size
+import com.example.looma.shared.resources.models_page_title
+import com.example.looma.shared.resources.models_section_on_device
+import com.example.looma.shared.resources.provider_add
+import com.example.looma.shared.resources.provider_empty
+import com.example.looma.shared.resources.provider_model_count
+import com.example.looma.shared.resources.provider_note
+import com.example.looma.shared.resources.provider_pair
+import com.example.looma.shared.resources.provider_section_connections
 import com.example.looma.core.ui.components.DelayedLoadingIndicator
 import com.example.looma.core.ui.components.FeatureAction
 import com.example.looma.core.ui.components.FeatureActionStyle
@@ -93,29 +133,29 @@ internal fun ModelProvidersScreen(
 ) {
     val importing = state.localImport == LocalImportState.Running
     FeaturePage(
-        iconRes = R.drawable.ic_neurology,
-        title = stringResource(R.string.models_hero_title),
-        subtitle = stringResource(R.string.models_hero_subtitle),
+        iconRes = Res.drawable.ic_neurology,
+        title = stringResource(Res.string.models_hero_title),
+        subtitle = stringResource(Res.string.models_hero_subtitle),
         modifier = modifier,
         topBar = { scrollBehavior ->
-            ProviderTopBar(stringResource(R.string.models_page_title), onNavigateUp, scrollBehavior)
+            ProviderTopBar(stringResource(Res.string.models_page_title), onNavigateUp, scrollBehavior)
         },
         actions = {
             FeatureAction(
-                text = stringResource(R.string.models_local_import),
+                text = stringResource(Res.string.models_local_import),
                 onClick = onImportLocal,
                 style = FeatureActionStyle.Tonal,
                 enabled = !importing,
-                iconRes = R.drawable.ic_upload_file,
+                iconRes = Res.drawable.ic_upload_file,
             )
             FeatureAction(
-                text = stringResource(R.string.provider_add),
+                text = stringResource(Res.string.provider_add),
                 onClick = onAdd,
-                iconRes = R.drawable.ic_add,
+                iconRes = Res.drawable.ic_add,
             )
         },
     ) {
-        SectionHeader(title = stringResource(R.string.models_section_on_device), first = true)
+        SectionHeader(title = stringResource(Res.string.models_section_on_device), first = true)
         FeatureStatusCard(status = localModelStatus(state))
         Spacer(Modifier.height(16.dp))
         Column(
@@ -136,7 +176,7 @@ internal fun ModelProvidersScreen(
             }
         }
 
-        SectionHeader(title = stringResource(R.string.provider_section_connections), first = false)
+        SectionHeader(title = stringResource(Res.string.provider_section_connections), first = false)
         when {
             !state.loaded -> Column(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
@@ -145,7 +185,7 @@ internal fun ModelProvidersScreen(
                 DelayedLoadingIndicator(loading = true, size = 32.dp)
             }
             state.connections.isEmpty() -> Text(
-                text = stringResource(R.string.provider_empty),
+                text = stringResource(Res.string.provider_empty),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp),
@@ -163,7 +203,7 @@ internal fun ModelProvidersScreen(
         }
         Spacer(Modifier.height(24.dp))
         Text(
-            text = stringResource(R.string.provider_note),
+            text = stringResource(Res.string.provider_note),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 4.dp),
@@ -173,7 +213,7 @@ internal fun ModelProvidersScreen(
 
 @Composable
 private fun LocalModelEntry.displayName(): String =
-    name.ifBlank { stringResource(R.string.models_imported_name) }
+    name.ifBlank { stringResource(Res.string.models_imported_name) }
 
 @Composable
 private fun localModelStatus(state: ModelProvidersUiState): FeatureStatus {
@@ -186,49 +226,49 @@ private fun localModelStatus(state: ModelProvidersUiState): FeatureStatus {
     val failed = state.localModels.firstOrNull { it.state == LocalModelState.Failed }
     return when {
         state.localImport == LocalImportState.Running -> FeatureStatus(
-            label = stringResource(R.string.models_local_status_importing),
-            title = stringResource(R.string.models_imported_name),
-            detail = stringResource(R.string.models_local_import_detail),
+            label = stringResource(Res.string.models_local_status_importing),
+            title = stringResource(Res.string.models_imported_name),
+            detail = stringResource(Res.string.models_local_import_detail),
             progress = FeatureProgress.Indeterminate,
         )
         state.localImport == LocalImportState.Failed -> FeatureStatus(
-            label = stringResource(R.string.models_local_status_failed),
-            title = stringResource(R.string.models_imported_name),
-            detail = stringResource(R.string.models_local_import_failed),
+            label = stringResource(Res.string.models_local_status_failed),
+            title = stringResource(Res.string.models_imported_name),
+            detail = stringResource(Res.string.models_local_import_failed),
             tone = FeatureStatusTone.Error,
         )
         downloading != null -> {
             val fraction = (downloading.state as LocalModelState.Downloading).fraction
             FeatureStatus(
-                label = stringResource(R.string.models_local_status_downloading),
+                label = stringResource(Res.string.models_local_status_downloading),
                 title = downloading.displayName(),
-                detail = stringResource(R.string.models_local_downloaded_percent, (fraction * 100).roundToInt()),
+                detail = stringResource(Res.string.models_local_downloaded_percent, (fraction * 100).roundToInt()),
                 progress = FeatureProgress.Determinate(fraction),
             )
         }
         failed != null -> FeatureStatus(
-            label = stringResource(R.string.models_local_status_download_failed),
+            label = stringResource(Res.string.models_local_status_download_failed),
             title = failed.displayName(),
-            detail = stringResource(R.string.models_local_status_download_failed_detail),
+            detail = stringResource(Res.string.models_local_status_download_failed_detail),
             tone = FeatureStatusTone.Error,
         )
         selected != null -> FeatureStatus(
-            label = stringResource(R.string.models_local_status_default),
+            label = stringResource(Res.string.models_local_status_default),
             title = selected.displayName(),
             detail = stringResource(
-                R.string.models_on_device_size,
+                Res.string.models_on_device_size,
                 Formatter.formatShortFileSize(context, selected.sizeBytes),
             ),
         )
         ready != null -> FeatureStatus(
-            label = stringResource(R.string.models_local_status_ready),
+            label = stringResource(Res.string.models_local_status_ready),
             title = ready.displayName(),
-            detail = stringResource(R.string.models_local_status_ready_detail),
+            detail = stringResource(Res.string.models_local_status_ready_detail),
         )
         else -> FeatureStatus(
-            label = stringResource(R.string.models_local_status_none),
-            title = stringResource(R.string.models_local_status_none_title),
-            detail = stringResource(R.string.models_local_status_none_detail),
+            label = stringResource(Res.string.models_local_status_none),
+            title = stringResource(Res.string.models_local_status_none_title),
+            detail = stringResource(Res.string.models_local_status_none_detail),
         )
     }
 }
@@ -248,9 +288,9 @@ private fun LocalModelItem(
     val ready = entry.state == LocalModelState.Ready
     val name = entry.displayName()
     val size = Formatter.formatShortFileSize(context, entry.sizeBytes)
-    val baseDescription = entry.description?.let { stringResource(R.string.provider_pair, size, it) } ?: size
+    val baseDescription = entry.description?.let { stringResource(Res.string.provider_pair, size, it) } ?: size
     val supportingText = if (!entry.fitsDevice) {
-        stringResource(R.string.provider_pair, baseDescription, stringResource(R.string.models_local_low_ram_hint))
+        stringResource(Res.string.provider_pair, baseDescription, stringResource(Res.string.models_local_low_ram_hint))
     } else {
         baseDescription
     }
@@ -262,7 +302,7 @@ private fun LocalModelItem(
         colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         modifier = Modifier.fillMaxWidth().semantics { if (ready) role = Role.RadioButton },
         leadingContent = {
-            Icon(painter = painterResource(R.drawable.ic_memory), contentDescription = null)
+            Icon(painter = painterResource(Res.drawable.ic_memory), contentDescription = null)
         },
         supportingContent = { Text(supportingText) },
         trailingContent = {
@@ -270,8 +310,8 @@ private fun LocalModelItem(
                 LocalModelState.Ready -> Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onDelete, shapes = IconButtonDefaults.shapes()) {
                         Icon(
-                            painter = painterResource(R.drawable.ic_delete),
-                            contentDescription = stringResource(R.string.models_local_delete, name),
+                            painter = painterResource(Res.drawable.ic_delete),
+                            contentDescription = stringResource(Res.string.models_local_delete, name),
                         )
                     }
                     RadioButton(selected = selected, onClick = null)
@@ -281,8 +321,8 @@ private fun LocalModelItem(
                     shapes = IconButtonDefaults.shapes(),
                 ) {
                     Icon(
-                        painter = painterResource(R.drawable.ic_download),
-                        contentDescription = stringResource(R.string.models_local_download, name),
+                        painter = painterResource(Res.drawable.ic_download),
+                        contentDescription = stringResource(Res.string.models_local_download, name),
                     )
                 }
                 is LocalModelState.Downloading -> Row(verticalAlignment = Alignment.CenterVertically) {
@@ -292,8 +332,8 @@ private fun LocalModelItem(
                     )
                     IconButton(onClick = onCancelDownload, shapes = IconButtonDefaults.shapes()) {
                         Icon(
-                            painter = painterResource(R.drawable.ic_close),
-                            contentDescription = stringResource(R.string.models_local_cancel, name),
+                            painter = painterResource(Res.drawable.ic_close),
+                            contentDescription = stringResource(Res.string.models_local_cancel, name),
                         )
                     }
                 }
@@ -310,7 +350,7 @@ private fun LocalModelItem(
             if (entry.recommended) {
                 Spacer(Modifier.size(8.dp))
                 Badge(
-                    text = stringResource(R.string.models_local_recommended),
+                    text = stringResource(Res.string.models_local_recommended),
                     container = MaterialTheme.colorScheme.tertiaryContainer,
                     content = MaterialTheme.colorScheme.onTertiaryContainer,
                 )
@@ -333,14 +373,14 @@ private fun ConnectionItem(
         colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         modifier = Modifier.fillMaxWidth(),
         leadingContent = {
-            Icon(painter = painterResource(R.drawable.ic_cloud), contentDescription = null)
+            Icon(painter = painterResource(Res.drawable.ic_cloud), contentDescription = null)
         },
         supportingContent = {
             Text(
                 stringResource(
-                    R.string.provider_pair,
+                    Res.string.provider_pair,
                     stringResource(connection.preset.labelRes()),
-                    pluralStringResource(R.plurals.provider_model_count, models, models),
+                    pluralStringResource(Res.plurals.provider_model_count, models, models),
                 ),
             )
         },

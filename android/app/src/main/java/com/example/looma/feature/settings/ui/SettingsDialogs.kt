@@ -24,15 +24,24 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.dialog_confirm
+import com.example.looma.shared.resources.settings_language_dialog_title
+import com.example.looma.shared.resources.settings_language_system
+import com.example.looma.shared.resources.settings_theme_amber
+import com.example.looma.shared.resources.settings_theme_default
+import com.example.looma.shared.resources.settings_theme_dialog_title
+import com.example.looma.shared.resources.settings_theme_indigo
+import com.example.looma.shared.resources.settings_theme_rose
+import com.example.looma.shared.resources.settings_theme_teal
+import com.example.looma.core.locale.AppLanguage
 import com.example.looma.core.ui.theme.LoomaTheme
 import com.example.looma.core.ui.theme.ThemePreset
 import com.example.looma.core.ui.theme.presetScheme
-import com.example.looma.feature.settings.data.AppLanguage
 
 @Composable
 private fun <T> SettingsRadioDialog(
@@ -75,7 +84,7 @@ private fun <T> SettingsRadioDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) {
-                Text(stringResource(R.string.dialog_confirm))
+                Text(stringResource(Res.string.dialog_confirm))
             }
         },
     )
@@ -88,7 +97,7 @@ internal fun ThemePresetDialog(
     onDismiss: () -> Unit,
 ) {
     SettingsRadioDialog(
-        title = stringResource(R.string.settings_theme_dialog_title),
+        title = stringResource(Res.string.settings_theme_dialog_title),
         options = ThemePreset.entries,
         selected = current,
         onSelect = onSelect,
@@ -111,7 +120,7 @@ internal fun LanguageDialog(
     onDismiss: () -> Unit,
 ) {
     SettingsRadioDialog(
-        title = stringResource(R.string.settings_language_dialog_title),
+        title = stringResource(Res.string.settings_language_dialog_title),
         options = AppLanguage.entries,
         selected = current,
         onSelect = onSelect,
@@ -148,17 +157,17 @@ internal fun ThemeSwatch(preset: ThemePreset, useWallpaper: Boolean) {
 @Composable
 internal fun themeName(preset: ThemePreset): String = stringResource(
     when (preset) {
-        ThemePreset.Default -> R.string.settings_theme_default
-        ThemePreset.Indigo -> R.string.settings_theme_indigo
-        ThemePreset.Teal -> R.string.settings_theme_teal
-        ThemePreset.Rose -> R.string.settings_theme_rose
-        ThemePreset.Amber -> R.string.settings_theme_amber
+        ThemePreset.Default -> Res.string.settings_theme_default
+        ThemePreset.Indigo -> Res.string.settings_theme_indigo
+        ThemePreset.Teal -> Res.string.settings_theme_teal
+        ThemePreset.Rose -> Res.string.settings_theme_rose
+        ThemePreset.Amber -> Res.string.settings_theme_amber
     },
 )
 
 @Composable
 internal fun languageName(language: AppLanguage): String = when (language) {
-    AppLanguage.System -> stringResource(R.string.settings_language_system)
+    AppLanguage.System -> stringResource(Res.string.settings_language_system)
     AppLanguage.English -> "English"
     AppLanguage.Chinese -> "简体中文"
 }
@@ -169,7 +178,7 @@ private fun SettingsRadioDialogPreview() {
     LoomaTheme(dynamicColor = false) {
         Box(modifier = Modifier.fillMaxSize()) {
             SettingsRadioDialog(
-                title = stringResource(R.string.settings_theme_dialog_title),
+                title = stringResource(Res.string.settings_theme_dialog_title),
                 options = ThemePreset.entries,
                 selected = ThemePreset.Default,
                 onSelect = {},

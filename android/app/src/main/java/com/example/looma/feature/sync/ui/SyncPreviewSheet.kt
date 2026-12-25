@@ -5,7 +5,6 @@
 package com.example.looma.feature.sync.ui
 
 import android.text.format.Formatter
-import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,12 +27,32 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.DrawableResource
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.dialog_cancel
+import com.example.looma.shared.resources.home_retry
+import com.example.looma.shared.resources.ic_info
+import com.example.looma.shared.resources.ic_warning
+import com.example.looma.shared.resources.settings_sync_action_failed
+import com.example.looma.shared.resources.settings_sync_preview_confirm
+import com.example.looma.shared.resources.settings_sync_preview_conflicts
+import com.example.looma.shared.resources.settings_sync_preview_count
+import com.example.looma.shared.resources.settings_sync_preview_count_bytes
+import com.example.looma.shared.resources.settings_sync_preview_download
+import com.example.looma.shared.resources.settings_sync_preview_empty
+import com.example.looma.shared.resources.settings_sync_preview_loading
+import com.example.looma.shared.resources.settings_sync_preview_matched
+import com.example.looma.shared.resources.settings_sync_preview_no_delete
+import com.example.looma.shared.resources.settings_sync_preview_samples
+import com.example.looma.shared.resources.settings_sync_preview_skipped
+import com.example.looma.shared.resources.settings_sync_preview_title
+import com.example.looma.shared.resources.settings_sync_preview_upload
 import com.example.looma.core.ui.components.DelayedLoadingIndicator
 import com.example.looma.core.ui.components.ErrorBanner
 import com.example.looma.core.ui.components.ErrorBannerAction
@@ -69,7 +88,7 @@ internal fun SyncPreviewSheet(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(
-                text = stringResource(R.string.settings_sync_preview_title),
+                text = stringResource(Res.string.settings_sync_preview_title),
                 style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.onSurface,
             )
@@ -85,7 +104,7 @@ internal fun SyncPreviewSheet(
                     ) {
                         DelayedLoadingIndicator(loading = true)
                         Text(
-                            text = stringResource(R.string.settings_sync_preview_loading),
+                            text = stringResource(Res.string.settings_sync_preview_loading),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
@@ -99,7 +118,7 @@ internal fun SyncPreviewSheet(
                             onClick = onDismiss,
                             shapes = ButtonDefaults.shapes(),
                         ) {
-                            Text(stringResource(R.string.dialog_cancel))
+                            Text(stringResource(Res.string.dialog_cancel))
                         }
                     }
                 }
@@ -108,7 +127,7 @@ internal fun SyncPreviewSheet(
                         message = previewFailureMessage(previewState.messageRes, previewState.detail),
                         actions = {
                             ErrorBannerAction(
-                                label = stringResource(R.string.home_retry),
+                                label = stringResource(Res.string.home_retry),
                                 onClick = onRetry,
                             )
                         },
@@ -121,7 +140,7 @@ internal fun SyncPreviewSheet(
                             onClick = onDismiss,
                             shapes = ButtonDefaults.shapes(),
                         ) {
-                            Text(stringResource(R.string.dialog_cancel))
+                            Text(stringResource(Res.string.dialog_cancel))
                         }
                     }
                 }
@@ -139,7 +158,7 @@ internal fun SyncPreviewSheet(
 }
 
 @Composable
-private fun previewFailureMessage(@StringRes messageRes: Int, detail: String?): String {
+private fun previewFailureMessage(messageRes: StringResource, detail: String?): String {
     val base = stringResource(messageRes)
     return if (detail.isNullOrBlank()) base else "$base ($detail)"
 }
@@ -165,13 +184,13 @@ private fun SyncPreviewReadyContent(
             verticalAlignment = Alignment.Top,
         ) {
             Icon(
-                painter = painterResource(R.drawable.ic_info),
+                painter = painterResource(Res.drawable.ic_info),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp),
             )
             Text(
-                text = stringResource(R.string.settings_sync_preview_no_delete),
+                text = stringResource(Res.string.settings_sync_preview_no_delete),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -188,40 +207,40 @@ private fun SyncPreviewReadyContent(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             SyncPreviewMetricRow(
-                label = stringResource(R.string.settings_sync_preview_upload),
+                label = stringResource(Res.string.settings_sync_preview_upload),
                 value = stringResource(
-                    R.string.settings_sync_preview_count_bytes,
+                    Res.string.settings_sync_preview_count_bytes,
                     plan.uploadCount,
                     Formatter.formatFileSize(context, plan.totalUploadBytes),
                 ),
             )
             SyncPreviewMetricRow(
-                label = stringResource(R.string.settings_sync_preview_download),
+                label = stringResource(Res.string.settings_sync_preview_download),
                 value = stringResource(
-                    R.string.settings_sync_preview_count_bytes,
+                    Res.string.settings_sync_preview_count_bytes,
                     plan.downloadCount,
                     Formatter.formatFileSize(context, plan.totalDownloadBytes),
                 ),
             )
             SyncPreviewMetricRow(
-                label = stringResource(R.string.settings_sync_preview_matched),
+                label = stringResource(Res.string.settings_sync_preview_matched),
                 value = stringResource(
-                    R.string.settings_sync_preview_count,
+                    Res.string.settings_sync_preview_count,
                     plan.matchedCount + plan.unchangedCount,
                 ),
             )
             if (plan.conflictCount > 0) {
                 SyncPreviewMetricRow(
-                    label = stringResource(R.string.settings_sync_preview_conflicts),
-                    value = stringResource(R.string.settings_sync_preview_count, plan.conflictCount),
+                    label = stringResource(Res.string.settings_sync_preview_conflicts),
+                    value = stringResource(Res.string.settings_sync_preview_count, plan.conflictCount),
                     accentColor = MaterialTheme.colorScheme.error,
-                    iconRes = R.drawable.ic_warning,
+                    iconRes = Res.drawable.ic_warning,
                 )
             }
             if (plan.skipped.isNotEmpty()) {
                 SyncPreviewMetricRow(
-                    label = stringResource(R.string.settings_sync_preview_skipped),
-                    value = stringResource(R.string.settings_sync_preview_count, plan.skipped.size),
+                    label = stringResource(Res.string.settings_sync_preview_skipped),
+                    value = stringResource(Res.string.settings_sync_preview_count, plan.skipped.size),
                 )
             }
         }
@@ -230,7 +249,7 @@ private fun SyncPreviewReadyContent(
     val nothingToTransfer = plan.uploadCount == 0 && plan.downloadCount == 0 && plan.conflictCount == 0
     if (nothingToTransfer) {
         Text(
-            text = stringResource(R.string.settings_sync_preview_empty),
+            text = stringResource(Res.string.settings_sync_preview_empty),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -239,7 +258,7 @@ private fun SyncPreviewReadyContent(
         if (sampleItems.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = stringResource(R.string.settings_sync_preview_samples),
+                    text = stringResource(Res.string.settings_sync_preview_samples),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
@@ -281,7 +300,7 @@ private fun SyncPreviewReadyContent(
 
     if (actionState == SyncActionState.Failed) {
         Text(
-            text = stringResource(R.string.settings_sync_action_failed),
+            text = stringResource(Res.string.settings_sync_action_failed),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.error,
         )
@@ -296,14 +315,14 @@ private fun SyncPreviewReadyContent(
             enabled = !submitting,
             shapes = ButtonDefaults.shapes(),
         ) {
-            Text(stringResource(R.string.dialog_cancel))
+            Text(stringResource(Res.string.dialog_cancel))
         }
         Button(
             onClick = onConfirmSync,
             enabled = !submitting,
             shapes = ButtonDefaults.shapes(),
         ) {
-            Text(stringResource(R.string.settings_sync_preview_confirm))
+            Text(stringResource(Res.string.settings_sync_preview_confirm))
         }
     }
 }
@@ -313,7 +332,7 @@ private fun SyncPreviewMetricRow(
     label: String,
     value: String,
     accentColor: Color? = null,
-    iconRes: Int? = null,
+    iconRes: DrawableResource? = null,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),

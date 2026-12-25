@@ -17,12 +17,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
+import org.jetbrains.compose.resources.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.ic_info
 
 @Composable
 fun ErrorBanner(
@@ -48,7 +49,7 @@ fun ErrorBanner(
                 verticalAlignment = Alignment.Top,
             ) {
                 Icon(
-                    painter = painterResource(R.drawable.ic_info),
+                    painter = painterResource(Res.drawable.ic_info),
                     contentDescription = null,
                     modifier = Modifier.size(20.dp),
                 )

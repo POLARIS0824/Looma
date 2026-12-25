@@ -1,6 +1,7 @@
 package com.example.looma.core.ui.s3
 
-import androidx.annotation.StringRes
+import org.jetbrains.compose.resources.StringResource
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -19,10 +20,21 @@ import androidx.compose.material3.TextFieldLabelPosition
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.unit.dp
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.ic_cloud_done
+import com.example.looma.shared.resources.ic_warning
+import com.example.looma.shared.resources.settings_sync_err_auth
+import com.example.looma.shared.resources.settings_sync_err_bucket_not_found
+import com.example.looma.shared.resources.settings_sync_err_clock_skew
+import com.example.looma.shared.resources.settings_sync_err_generic
+import com.example.looma.shared.resources.settings_sync_err_invalid_config
+import com.example.looma.shared.resources.settings_sync_err_network
+import com.example.looma.shared.resources.settings_sync_test
+import com.example.looma.shared.resources.settings_sync_test_ok
+import com.example.looma.shared.resources.settings_sync_testing
 import com.example.looma.core.s3.S3ErrorKind
 import com.example.looma.core.s3.S3Exception
 import com.example.looma.core.ui.components.DelayedLoadingIndicator
@@ -31,7 +43,7 @@ sealed interface S3ConnectionTestState {
     data object Idle : S3ConnectionTestState
     data object Testing : S3ConnectionTestState
     data object Succeeded : S3ConnectionTestState
-    data class Failed(@StringRes val messageRes: Int, val detail: String? = null) : S3ConnectionTestState
+    data class Failed(val messageRes: StringResource, val detail: String? = null) : S3ConnectionTestState
 }
 
 @Composable
@@ -72,7 +84,7 @@ fun S3TestConnectionRow(
             enabled = enabled,
             shapes = ButtonDefaults.shapes(),
         ) {
-            Text(stringResource(R.string.settings_sync_test))
+            Text(stringResource(Res.string.settings_sync_test))
         }
         S3TestFeedback(testState = testState)
     }
@@ -93,7 +105,7 @@ fun S3TestFeedback(
             ) {
                 DelayedLoadingIndicator(loading = true, size = 24.dp)
                 Text(
-                    text = stringResource(R.string.settings_sync_testing),
+                    text = stringResource(Res.string.settings_sync_testing),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -106,13 +118,13 @@ fun S3TestFeedback(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
-                    painter = painterResource(R.drawable.ic_cloud_done),
+                    painter = painterResource(Res.drawable.ic_cloud_done),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(18.dp),
                 )
                 Text(
-                    text = stringResource(R.string.settings_sync_test_ok),
+                    text = stringResource(Res.string.settings_sync_test_ok),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -125,7 +137,7 @@ fun S3TestFeedback(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
-                    painter = painterResource(R.drawable.ic_warning),
+                    painter = painterResource(Res.drawable.ic_warning),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.error,
                     modifier = Modifier.size(18.dp),
@@ -141,26 +153,25 @@ fun S3TestFeedback(
 }
 
 @Composable
-private fun s3FailureMessage(@StringRes messageRes: Int, detail: String?): String {
+private fun s3FailureMessage(messageRes: StringResource, detail: String?): String {
     val base = stringResource(messageRes)
     return if (detail.isNullOrBlank()) base else "$base ($detail)"
 }
 
-@StringRes
-fun s3ErrorMessageRes(error: Throwable): Int = when (error) {
+fun s3ErrorMessageRes(error: Throwable): StringResource = when (error) {
     is S3Exception -> when (error.kind) {
-        S3ErrorKind.InvalidConfig -> R.string.settings_sync_err_invalid_config
-        S3ErrorKind.AuthFailed -> R.string.settings_sync_err_auth
-        S3ErrorKind.BucketNotFound -> R.string.settings_sync_err_bucket_not_found
-        S3ErrorKind.ClockSkew -> R.string.settings_sync_err_clock_skew
-        S3ErrorKind.Network -> R.string.settings_sync_err_network
-        else -> R.string.settings_sync_err_generic
+        S3ErrorKind.InvalidConfig -> Res.string.settings_sync_err_invalid_config
+        S3ErrorKind.AuthFailed -> Res.string.settings_sync_err_auth
+        S3ErrorKind.BucketNotFound -> Res.string.settings_sync_err_bucket_not_found
+        S3ErrorKind.ClockSkew -> Res.string.settings_sync_err_clock_skew
+        S3ErrorKind.Network -> Res.string.settings_sync_err_network
+        else -> Res.string.settings_sync_err_generic
     }
-    else -> R.string.settings_sync_err_generic
+    else -> Res.string.settings_sync_err_generic
 }
 
-fun s3ErrorDetailFor(error: Throwable, @StringRes messageRes: Int): String? =
-    if (messageRes == R.string.settings_sync_err_generic) {
+fun s3ErrorDetailFor(error: Throwable, messageRes: StringResource): String? =
+    if (messageRes == Res.string.settings_sync_err_generic) {
         error.message?.takeIf { it.isNotBlank() }
     } else {
         null

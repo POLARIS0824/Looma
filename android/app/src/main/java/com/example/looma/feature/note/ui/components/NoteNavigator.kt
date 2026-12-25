@@ -26,10 +26,19 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.text.TextRange
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.dialog_cancel
+import com.example.looma.shared.resources.ic_note_navigate
+import com.example.looma.shared.resources.note_find
+import com.example.looma.shared.resources.note_locate
+import com.example.looma.shared.resources.note_navigate
+import com.example.looma.shared.resources.note_next
+import com.example.looma.shared.resources.note_no_headings
+import com.example.looma.shared.resources.note_no_matches
+import com.example.looma.shared.resources.note_previous
 import com.example.looma.core.ui.components.DelayedLoadingIndicator
 import com.example.looma.core.markdown.MarkdownOutline
 import com.example.looma.core.markdown.OutlineHeading
@@ -51,8 +60,8 @@ internal fun NoteNavigator(
     var lastOffset by rememberSaveable { mutableIntStateOf(0) }
     IconButton(onClick = { visible = true }, shapes = IconButtonDefaults.shapes()) {
         Icon(
-            painter = painterResource(R.drawable.ic_note_navigate),
-            contentDescription = stringResource(R.string.note_navigate),
+            painter = painterResource(Res.drawable.ic_note_navigate),
+            contentDescription = stringResource(Res.string.note_navigate),
         )
     }
     if (!visible) return
@@ -90,12 +99,12 @@ internal fun NoteNavigator(
     val at = match
     AlertDialog(
         onDismissRequest = { visible = false },
-        title = { Text(stringResource(R.string.note_navigate)) },
+        title = { Text(stringResource(Res.string.note_navigate)) },
         text = {
             Column {
                 OutlinedTextField(
                     state = field,
-                    label = { Text(stringResource(R.string.note_find)) },
+                    label = { Text(stringResource(Res.string.note_find)) },
                     labelPosition = TextFieldLabelPosition.Inside(),
                     shape = OutlinedTextFieldDefaults.roundedShape,
                     lineLimits = TextFieldLineLimits.SingleLine,
@@ -104,7 +113,7 @@ internal fun NoteNavigator(
                     val headings = outline
                     when {
                         headings == null -> DelayedLoadingIndicator(true)
-                        headings.isEmpty() -> Text(stringResource(R.string.note_no_headings))
+                        headings.isEmpty() -> Text(stringResource(Res.string.note_no_headings))
                         else -> LazyColumn(Modifier.weight(1f, fill = false)) {
                             items(headings, key = { it.start }, contentType = { "heading" }) { heading ->
                                 TextButton(onClick = { go(TextRange(heading.start)) }, shapes = ButtonDefaults.shapes()) {
@@ -116,7 +125,7 @@ internal fun NoteNavigator(
                 } else if (at == null) {
                     DelayedLoadingIndicator(true)
                 } else if (at < 0) {
-                    Text(stringResource(R.string.note_no_matches))
+                    Text(stringResource(Res.string.note_no_matches))
                 } else {
                     Text(
                         source.substring(
@@ -132,7 +141,7 @@ internal fun NoteNavigator(
                             },
                             shapes = ButtonDefaults.shapes(),
                         ) {
-                            Text(stringResource(R.string.note_previous))
+                            Text(stringResource(Res.string.note_previous))
                         }
                         TextButton(
                             onClick = {
@@ -141,7 +150,7 @@ internal fun NoteNavigator(
                             },
                             shapes = ButtonDefaults.shapes(),
                         ) {
-                            Text(stringResource(R.string.note_next))
+                            Text(stringResource(Res.string.note_next))
                         }
                     }
                 }
@@ -153,13 +162,13 @@ internal fun NoteNavigator(
                     onClick = { go(TextRange(at, at + query.length)) },
                     shapes = ButtonDefaults.shapes(),
                 ) {
-                    Text(stringResource(R.string.note_locate))
+                    Text(stringResource(Res.string.note_locate))
                 }
             }
         },
         dismissButton = {
             TextButton(onClick = { visible = false }, shapes = ButtonDefaults.shapes()) {
-                Text(stringResource(android.R.string.cancel))
+                Text(stringResource(Res.string.dialog_cancel))
             }
         },
     )

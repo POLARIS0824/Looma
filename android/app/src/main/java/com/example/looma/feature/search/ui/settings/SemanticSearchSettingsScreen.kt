@@ -30,12 +30,54 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.dialog_cancel
+import com.example.looma.shared.resources.ic_arrow_back
+import com.example.looma.shared.resources.ic_sparkle
+import com.example.looma.shared.resources.nav_back
+import com.example.looma.shared.resources.semantic_index_partial
+import com.example.looma.shared.resources.settings_semantic_action_failed
+import com.example.looma.shared.resources.settings_semantic_background_work
+import com.example.looma.shared.resources.settings_semantic_build_index
+import com.example.looma.shared.resources.settings_semantic_delete_confirm
+import com.example.looma.shared.resources.settings_semantic_delete_confirm_message
+import com.example.looma.shared.resources.settings_semantic_delete_confirm_title
+import com.example.looma.shared.resources.settings_semantic_delete_model
+import com.example.looma.shared.resources.settings_semantic_download
+import com.example.looma.shared.resources.settings_semantic_download_cancelled
+import com.example.looma.shared.resources.settings_semantic_download_failed
+import com.example.looma.shared.resources.settings_semantic_download_queued
+import com.example.looma.shared.resources.settings_semantic_downloading
+import com.example.looma.shared.resources.settings_semantic_index
+import com.example.looma.shared.resources.settings_semantic_index_cancelled
+import com.example.looma.shared.resources.settings_semantic_index_checking
+import com.example.looma.shared.resources.settings_semantic_index_failed
+import com.example.looma.shared.resources.settings_semantic_index_idle
+import com.example.looma.shared.resources.settings_semantic_index_not_built
+import com.example.looma.shared.resources.settings_semantic_index_preparing
+import com.example.looma.shared.resources.settings_semantic_index_queued
+import com.example.looma.shared.resources.settings_semantic_index_ready
+import com.example.looma.shared.resources.settings_semantic_index_unavailable
+import com.example.looma.shared.resources.settings_semantic_indexing
+import com.example.looma.shared.resources.settings_semantic_intro
+import com.example.looma.shared.resources.settings_semantic_intro_title
+import com.example.looma.shared.resources.settings_semantic_model
+import com.example.looma.shared.resources.settings_semantic_model_details
+import com.example.looma.shared.resources.settings_semantic_model_ready
+import com.example.looma.shared.resources.settings_semantic_model_size
+import com.example.looma.shared.resources.settings_semantic_retry
+import com.example.looma.shared.resources.settings_semantic_status_failed
+import com.example.looma.shared.resources.settings_semantic_status_ready
+import com.example.looma.shared.resources.settings_semantic_status_unavailable
+import com.example.looma.shared.resources.settings_semantic_step
+import com.example.looma.shared.resources.settings_semantic_title
+import com.example.looma.shared.resources.settings_semantic_unsupported
+import com.example.looma.shared.resources.settings_semantic_update_index
 import com.example.looma.core.ui.components.FeatureAction
 import com.example.looma.core.ui.components.FeatureActionStyle
 import com.example.looma.core.ui.components.FeaturePage
@@ -146,18 +188,18 @@ internal fun SemanticSearchSettingsScreen(
         state.index.action == SemanticSettingsAction.Failed
 
     FeaturePage(
-        iconRes = R.drawable.ic_sparkle,
-        title = stringResource(R.string.settings_semantic_intro_title),
-        subtitle = stringResource(R.string.settings_semantic_intro),
+        iconRes = Res.drawable.ic_sparkle,
+        title = stringResource(Res.string.settings_semantic_intro_title),
+        subtitle = stringResource(Res.string.settings_semantic_intro),
         modifier = modifier,
         topBar = { scrollBehavior ->
             TopAppBar(
-                title = { Text(stringResource(R.string.settings_semantic_title)) },
+                title = { Text(stringResource(Res.string.settings_semantic_title)) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateUp, shapes = IconButtonDefaults.shapes()) {
                         Icon(
-                            painter = painterResource(R.drawable.ic_arrow_back),
-                            contentDescription = stringResource(R.string.nav_back),
+                            painter = painterResource(Res.drawable.ic_arrow_back),
+                            contentDescription = stringResource(Res.string.nav_back),
                         )
                     }
                 },
@@ -183,7 +225,7 @@ internal fun SemanticSearchSettingsScreen(
         )
         if (failed) {
             Text(
-                text = stringResource(R.string.settings_semantic_action_failed),
+                text = stringResource(Res.string.settings_semantic_action_failed),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.padding(top = 16.dp, start = 4.dp, end = 4.dp),
@@ -196,12 +238,12 @@ internal fun SemanticSearchSettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = stringResource(R.string.settings_semantic_model_details),
+                    text = stringResource(Res.string.settings_semantic_model_details),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    text = stringResource(R.string.settings_semantic_background_work),
+                    text = stringResource(Res.string.settings_semantic_background_work),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -226,76 +268,76 @@ private fun semanticStatus(
 
 @Composable
 private fun unavailableSemanticStatus(): FeatureStatus = FeatureStatus(
-    label = stringResource(R.string.settings_semantic_status_unavailable),
-    title = stringResource(R.string.settings_semantic_model),
-    detail = stringResource(R.string.settings_semantic_unsupported),
+    label = stringResource(Res.string.settings_semantic_status_unavailable),
+    title = stringResource(Res.string.settings_semantic_model),
+    detail = stringResource(Res.string.settings_semantic_unsupported),
     tone = FeatureStatusTone.Error,
 )
 
 @Composable
 private fun modelStatus(model: SemanticWorkState, modelSize: String): FeatureStatus {
-    val step = stringResource(R.string.settings_semantic_step, 1, 2)
-    val title = stringResource(R.string.settings_semantic_model)
+    val step = stringResource(Res.string.settings_semantic_step, 1, 2)
+    val title = stringResource(Res.string.settings_semantic_model)
     return when (model) {
         SemanticWorkState.Failed -> FeatureStatus(
-            label = stringResource(R.string.settings_semantic_status_failed),
+            label = stringResource(Res.string.settings_semantic_status_failed),
             title = title,
-            detail = stringResource(R.string.settings_semantic_download_failed),
+            detail = stringResource(Res.string.settings_semantic_download_failed),
             tone = FeatureStatusTone.Error,
         )
 
         SemanticWorkState.Queued -> FeatureStatus(
             label = step,
             title = title,
-            detail = stringResource(R.string.settings_semantic_download_queued),
+            detail = stringResource(Res.string.settings_semantic_download_queued),
             progress = FeatureProgress.Indeterminate,
         )
 
         is SemanticWorkState.Running -> FeatureStatus(
             label = step,
             title = title,
-            detail = stringResource(R.string.settings_semantic_downloading, model.completed),
+            detail = stringResource(Res.string.settings_semantic_downloading, model.completed),
             progress = progressOf(model),
         )
 
         SemanticWorkState.Cancelled -> FeatureStatus(
             label = step,
             title = title,
-            detail = stringResource(R.string.settings_semantic_download_cancelled),
+            detail = stringResource(Res.string.settings_semantic_download_cancelled),
         )
 
         else -> FeatureStatus(
             label = step,
             title = title,
-            detail = stringResource(R.string.settings_semantic_model_size, modelSize),
+            detail = stringResource(Res.string.settings_semantic_model_size, modelSize),
         )
     }
 }
 
 @Composable
 private fun indexStatus(vaultName: String, index: SemanticWorkState?): FeatureStatus {
-    val step = stringResource(R.string.settings_semantic_step, 2, 2)
-    val title = vaultName.ifBlank { stringResource(R.string.settings_semantic_index) }
+    val step = stringResource(Res.string.settings_semantic_step, 2, 2)
+    val title = vaultName.ifBlank { stringResource(Res.string.settings_semantic_index) }
     return when (index) {
-        null -> FeatureStatus(step, title, stringResource(R.string.settings_semantic_index_checking))
+        null -> FeatureStatus(step, title, stringResource(Res.string.settings_semantic_index_checking))
         SemanticWorkState.Unavailable -> FeatureStatus(
-            label = stringResource(R.string.settings_semantic_status_unavailable),
+            label = stringResource(Res.string.settings_semantic_status_unavailable),
             title = title,
-            detail = stringResource(R.string.settings_semantic_index_unavailable),
+            detail = stringResource(Res.string.settings_semantic_index_unavailable),
             tone = FeatureStatusTone.Error,
         )
 
         SemanticWorkState.Idle -> FeatureStatus(
             label = step,
             title = title,
-            detail = stringResource(R.string.settings_semantic_index_not_built),
-            note = stringResource(R.string.settings_semantic_index_idle),
+            detail = stringResource(Res.string.settings_semantic_index_not_built),
+            note = stringResource(Res.string.settings_semantic_index_idle),
         )
 
         SemanticWorkState.Queued -> FeatureStatus(
             label = step,
             title = title,
-            detail = stringResource(R.string.settings_semantic_index_queued),
+            detail = stringResource(Res.string.settings_semantic_index_queued),
             progress = FeatureProgress.Indeterminate,
         )
 
@@ -303,9 +345,9 @@ private fun indexStatus(vaultName: String, index: SemanticWorkState?): FeatureSt
             label = step,
             title = title,
             detail = if (index.total > 0) {
-                stringResource(R.string.settings_semantic_indexing, index.completed, index.total)
+                stringResource(Res.string.settings_semantic_indexing, index.completed, index.total)
             } else {
-                stringResource(R.string.settings_semantic_index_preparing)
+                stringResource(Res.string.settings_semantic_index_preparing)
             },
             progress = progressOf(index),
         )
@@ -313,28 +355,28 @@ private fun indexStatus(vaultName: String, index: SemanticWorkState?): FeatureSt
         SemanticWorkState.Cancelled -> FeatureStatus(
             label = step,
             title = title,
-            detail = stringResource(R.string.settings_semantic_index_cancelled),
+            detail = stringResource(Res.string.settings_semantic_index_cancelled),
         )
 
         SemanticWorkState.Failed -> FeatureStatus(
-            label = stringResource(R.string.settings_semantic_status_failed),
+            label = stringResource(Res.string.settings_semantic_status_failed),
             title = title,
-            detail = stringResource(R.string.settings_semantic_index_failed),
+            detail = stringResource(Res.string.settings_semantic_index_failed),
             tone = FeatureStatusTone.Error,
         )
 
         SemanticWorkState.Partial -> FeatureStatus(
-            label = stringResource(R.string.settings_semantic_status_ready),
+            label = stringResource(Res.string.settings_semantic_status_ready),
             title = title,
-            detail = stringResource(R.string.settings_semantic_model_ready),
-            note = stringResource(R.string.semantic_index_partial),
+            detail = stringResource(Res.string.settings_semantic_model_ready),
+            note = stringResource(Res.string.semantic_index_partial),
         )
 
         SemanticWorkState.Ready -> FeatureStatus(
-            label = stringResource(R.string.settings_semantic_status_ready),
+            label = stringResource(Res.string.settings_semantic_status_ready),
             title = title,
-            detail = stringResource(R.string.settings_semantic_model_ready),
-            note = stringResource(R.string.settings_semantic_index_ready),
+            detail = stringResource(Res.string.settings_semantic_model_ready),
+            note = stringResource(Res.string.settings_semantic_index_ready),
         )
     }
 }
@@ -362,20 +404,20 @@ private fun FlowRowScope.SemanticActions(
     when {
         model == null -> Unit
         model.active -> FeatureAction(
-            text = stringResource(R.string.dialog_cancel),
+            text = stringResource(Res.string.dialog_cancel),
             onClick = onCancelModel,
             style = FeatureActionStyle.Tonal,
             enabled = !modelSubmitting,
         )
 
         model != SemanticWorkState.Ready -> FeatureAction(
-            text = stringResource(if (model.retryable) R.string.settings_semantic_retry else R.string.settings_semantic_download),
+            text = stringResource(if (model.retryable) Res.string.settings_semantic_retry else Res.string.settings_semantic_download),
             onClick = onStartModel,
             enabled = !modelSubmitting,
         )
 
         index.active -> FeatureAction(
-            text = stringResource(R.string.dialog_cancel),
+            text = stringResource(Res.string.dialog_cancel),
             onClick = onCancelIndex,
             style = FeatureActionStyle.Tonal,
             enabled = !indexSubmitting,
@@ -383,7 +425,7 @@ private fun FlowRowScope.SemanticActions(
 
         else -> {
             FeatureAction(
-                text = stringResource(R.string.settings_semantic_delete_model),
+                text = stringResource(Res.string.settings_semantic_delete_model),
                 onClick = onRequestDeleteModel,
                 style = FeatureActionStyle.Tonal,
                 enabled = !modelSubmitting && !indexSubmitting,
@@ -392,9 +434,9 @@ private fun FlowRowScope.SemanticActions(
                 FeatureAction(
                     text = stringResource(
                         when {
-                            index.retryable -> R.string.settings_semantic_retry
-                            index == SemanticWorkState.Partial || index == SemanticWorkState.Ready -> R.string.settings_semantic_update_index
-                            else -> R.string.settings_semantic_build_index
+                            index.retryable -> Res.string.settings_semantic_retry
+                            index == SemanticWorkState.Partial || index == SemanticWorkState.Ready -> Res.string.settings_semantic_update_index
+                            else -> Res.string.settings_semantic_build_index
                         },
                     ),
                     onClick = onStartIndex,
@@ -413,19 +455,19 @@ private fun ConfirmDeleteModelDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.settings_semantic_delete_confirm_title)) },
-        text = { Text(stringResource(R.string.settings_semantic_delete_confirm_message, modelSize)) },
+        title = { Text(stringResource(Res.string.settings_semantic_delete_confirm_title)) },
+        text = { Text(stringResource(Res.string.settings_semantic_delete_confirm_message, modelSize)) },
         confirmButton = {
             TextButton(onClick = onConfirm, shapes = ButtonDefaults.shapes()) {
                 Text(
-                    text = stringResource(R.string.settings_semantic_delete_confirm),
+                    text = stringResource(Res.string.settings_semantic_delete_confirm),
                     color = MaterialTheme.colorScheme.error,
                 )
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) {
-                Text(stringResource(R.string.dialog_cancel))
+                Text(stringResource(Res.string.dialog_cancel))
             }
         },
     )

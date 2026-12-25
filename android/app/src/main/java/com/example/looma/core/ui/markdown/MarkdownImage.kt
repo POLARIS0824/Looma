@@ -23,8 +23,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
@@ -33,7 +33,10 @@ import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.exifinterface.media.ExifInterface
 import coil3.compose.AsyncImage
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.ic_retry
+import com.example.looma.shared.resources.markdown_image
+import com.example.looma.shared.resources.markdown_image_retry
 import com.example.looma.core.model.ImageSize
 import com.example.looma.core.model.ImageSource
 import com.example.looma.core.model.splitImageSize
@@ -153,7 +156,7 @@ internal fun InlineMarkdownImage(link: String) {
             resolution is ImageResolution.Found -> AsyncImage(
                 model = rememberImageRequest(resolution.source, reload = attempt > 0),
                 modifier = Modifier.fillMaxSize(),
-                contentDescription = stringResource(R.string.markdown_image),
+                contentDescription = stringResource(Res.string.markdown_image),
                 onError = { failed = true },
             )
             else -> ImagePlaceholder(Modifier.fillMaxSize())
@@ -207,7 +210,7 @@ private sealed interface ImageLoadState {
 
 @Composable
 private fun ImageFailure(modifier: Modifier, onRetry: () -> Unit) {
-    val retry = stringResource(R.string.markdown_image_retry)
+    val retry = stringResource(Res.string.markdown_image_retry)
     val color = MaterialTheme.colorScheme.onSurfaceVariant
     Layout(
         modifier = modifier
@@ -215,7 +218,7 @@ private fun ImageFailure(modifier: Modifier, onRetry: () -> Unit) {
             .clickable(role = Role.Button, onClick = onRetry),
         content = {
             Text(retry, color = color, style = MaterialTheme.typography.labelMedium, maxLines = 1)
-            Icon(painterResource(R.drawable.ic_retry), contentDescription = retry, tint = color)
+            Icon(painterResource(Res.drawable.ic_retry), contentDescription = retry, tint = color)
         },
     ) { measurables, constraints ->
         val showText = constraints.maxWidth >= 64.dp.roundToPx() && constraints.maxHeight >= 32.dp.roundToPx()

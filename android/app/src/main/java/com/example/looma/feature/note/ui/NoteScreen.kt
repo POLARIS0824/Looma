@@ -1,6 +1,5 @@
 package com.example.looma.feature.note.ui
 
-import android.content.res.Resources
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -55,9 +54,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.getString
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -65,7 +64,28 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.ui.LocalNavAnimatedContentScope
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.editor_back
+import com.example.looma.shared.resources.editor_encoding_readonly
+import com.example.looma.shared.resources.editor_load_failed
+import com.example.looma.shared.resources.editor_reload
+import com.example.looma.shared.resources.editor_rename_blocked
+import com.example.looma.shared.resources.editor_rename_failed
+import com.example.looma.shared.resources.editor_rename_invalid
+import com.example.looma.shared.resources.editor_rename_links
+import com.example.looma.shared.resources.editor_rename_links_failed
+import com.example.looma.shared.resources.editor_rename_stalled
+import com.example.looma.shared.resources.editor_rename_taken
+import com.example.looma.shared.resources.editor_too_large
+import com.example.looma.shared.resources.note_image_error_network
+import com.example.looma.shared.resources.note_image_error_not_configured
+import com.example.looma.shared.resources.note_image_error_rejected
+import com.example.looma.shared.resources.note_image_error_storage
+import com.example.looma.shared.resources.note_image_error_too_large
+import com.example.looma.shared.resources.note_image_error_unknown
+import com.example.looma.shared.resources.note_image_error_unsupported
+import com.example.looma.shared.resources.note_link_missing
+import com.example.looma.shared.resources.note_passage_changed
 import com.example.looma.core.model.NoteId
 import com.example.looma.core.note.resolveImageSource
 import com.example.looma.core.ui.components.pageMargin
@@ -181,7 +201,7 @@ fun NoteRoute(
                         .padding(horizontal = pageMargin()),
                 ) {
                     Text(
-                        text = stringResource(R.string.editor_encoding_readonly),
+                        text = stringResource(Res.string.editor_encoding_readonly),
                         style = MaterialTheme.typography.titleMedium,
                     )
                     SelectionContainer {
@@ -191,25 +211,25 @@ fun NoteRoute(
             }
 
             NoteLoad.Failed -> NoteLoadMessageScreen(
-                title = stringResource(R.string.editor_load_failed),
+                title = stringResource(Res.string.editor_load_failed),
                 onNavigateUp = handleNavigateUp,
-                actionLabel = stringResource(R.string.editor_reload),
+                actionLabel = stringResource(Res.string.editor_reload),
                 onAction = viewModel::load,
                 modifier = Modifier.fillMaxSize(),
             )
 
             NoteLoad.TooLarge -> NoteLoadMessageScreen(
-                title = stringResource(R.string.editor_too_large),
+                title = stringResource(Res.string.editor_too_large),
                 onNavigateUp = handleNavigateUp,
-                actionLabel = stringResource(R.string.editor_back),
+                actionLabel = stringResource(Res.string.editor_back),
                 onAction = handleNavigateUp,
                 modifier = Modifier.fillMaxSize(),
             )
 
             NoteLoad.Missing -> NoteLoadMessageScreen(
-                title = stringResource(R.string.editor_load_failed),
+                title = stringResource(Res.string.editor_load_failed),
                 onNavigateUp = handleNavigateUp,
-                actionLabel = stringResource(R.string.editor_back),
+                actionLabel = stringResource(Res.string.editor_back),
                 onAction = handleNavigateUp,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -327,7 +347,6 @@ private fun NoteWorkspace(
         state = appBarState,
     )
     val scope = rememberCoroutineScope()
-    val resources = LocalResources.current
     val clearEditorFocus: (Boolean, Boolean) -> Unit = { force, hideKeyboard ->
         focusManager.clearFocus(force = force)
         controller.clearFocus()
@@ -335,7 +354,7 @@ private fun NoteWorkspace(
     }
     val showMissingLink: (String) -> Unit = { target ->
         scope.launch {
-            snackbarHostState.showSnackbar(resources.getString(R.string.note_link_missing, target))
+            snackbarHostState.showSnackbar(getString(Res.string.note_link_missing, target))
         }
     }
     val leaveWorkspace = {
@@ -421,14 +440,14 @@ private fun NoteWorkspace(
     if (currentNotice != null) {
         LaunchedEffect(currentNotice) {
             val text = when (currentNotice) {
-                is NoteNotice.TitleFailed -> titleErrorText(resources, currentNotice.error)
-                is NoteNotice.ImageFailed -> imageErrorText(resources, currentNotice.failure, currentNotice.detail)
+                is NoteNotice.TitleFailed -> titleErrorText(currentNotice.error)
+                is NoteNotice.ImageFailed -> imageErrorText(currentNotice.failure, currentNotice.detail)
                 is NoteNotice.Renamed -> if (currentNotice.linksFailed > 0) {
-                    resources.getString(R.string.editor_rename_links_failed, currentNotice.linksFailed)
+                    getString(Res.string.editor_rename_links_failed, currentNotice.linksFailed)
                 } else {
-                    resources.getString(R.string.editor_rename_links, currentNotice.linksUpdated)
+                    getString(Res.string.editor_rename_links, currentNotice.linksUpdated)
                 }
-                NoteNotice.PassageChanged -> resources.getString(R.string.note_passage_changed)
+                NoteNotice.PassageChanged -> getString(Res.string.note_passage_changed)
             }
             snackbarHostState.showSnackbar(text)
             latestOnNoticeShown(currentNotice)
@@ -669,29 +688,28 @@ private fun NoteWorkspace(
     }
 }
 
-private fun titleErrorText(resources: Resources, error: NoteTitleError): String = when (error) {
-    NoteTitleError.InvalidName -> resources.getString(R.string.editor_rename_invalid)
-    NoteTitleError.NameTaken -> resources.getString(R.string.editor_rename_taken)
-    NoteTitleError.Stalled -> resources.getString(R.string.editor_rename_stalled)
-    NoteTitleError.Blocked -> resources.getString(R.string.editor_rename_blocked)
-    NoteTitleError.Failed -> resources.getString(R.string.editor_rename_failed)
+private suspend fun titleErrorText(error: NoteTitleError): String = when (error) {
+    NoteTitleError.InvalidName -> getString(Res.string.editor_rename_invalid)
+    NoteTitleError.NameTaken -> getString(Res.string.editor_rename_taken)
+    NoteTitleError.Stalled -> getString(Res.string.editor_rename_stalled)
+    NoteTitleError.Blocked -> getString(Res.string.editor_rename_blocked)
+    NoteTitleError.Failed -> getString(Res.string.editor_rename_failed)
 }
 
-private fun imageErrorText(
-    resources: Resources,
+private suspend fun imageErrorText(
     failure: ImageInsertFailure,
     detail: String?,
 ): String = when (failure) {
-    ImageInsertFailure.NotConfigured -> resources.getString(R.string.note_image_error_not_configured)
-    ImageInsertFailure.Unsupported -> resources.getString(R.string.note_image_error_unsupported)
-    ImageInsertFailure.ImageTooLarge -> resources.getString(R.string.note_image_error_too_large)
-    ImageInsertFailure.Storage -> resources.getString(R.string.note_image_error_storage)
-    ImageInsertFailure.Network -> resources.getString(R.string.note_image_error_network)
-    ImageInsertFailure.Rejected -> resources.getString(
-        R.string.note_image_error_rejected,
+    ImageInsertFailure.NotConfigured -> getString(Res.string.note_image_error_not_configured)
+    ImageInsertFailure.Unsupported -> getString(Res.string.note_image_error_unsupported)
+    ImageInsertFailure.ImageTooLarge -> getString(Res.string.note_image_error_too_large)
+    ImageInsertFailure.Storage -> getString(Res.string.note_image_error_storage)
+    ImageInsertFailure.Network -> getString(Res.string.note_image_error_network)
+    ImageInsertFailure.Rejected -> getString(
+        Res.string.note_image_error_rejected,
         detail.orEmpty(),
     )
-    ImageInsertFailure.Unknown -> resources.getString(R.string.note_image_error_unknown)
+    ImageInsertFailure.Unknown -> getString(Res.string.note_image_error_unknown)
 }
 
 private data class FormatSelectionKey(

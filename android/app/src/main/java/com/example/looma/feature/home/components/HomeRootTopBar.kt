@@ -24,12 +24,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.home_avatar_description
+import com.example.looma.shared.resources.home_avatar_letter
+import com.example.looma.shared.resources.home_menu_description
+import com.example.looma.shared.resources.ic_menu
 import com.example.looma.core.ui.theme.LoomaTokens
 import com.example.looma.core.ui.theme.searchBarColors
 
@@ -62,8 +66,8 @@ internal fun HomeRootTopBar(
                 shapes = IconButtonDefaults.shapes(),
             ) {
                 Icon(
-                    painter = painterResource(R.drawable.ic_menu),
-                    contentDescription = stringResource(R.string.home_menu_description),
+                    painter = painterResource(Res.drawable.ic_menu),
+                    contentDescription = stringResource(Res.string.home_menu_description),
                 )
             }
         },
@@ -83,7 +87,7 @@ private fun HomeAvatarButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val avatarDescription = stringResource(R.string.home_avatar_description)
+    val avatarDescription = stringResource(Res.string.home_avatar_description)
     Surface(
         onClick = onClick,
         modifier = modifier
@@ -95,7 +99,7 @@ private fun HomeAvatarButton(
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(
-                text = stringResource(R.string.home_avatar_letter),
+                text = stringResource(Res.string.home_avatar_letter),
                 style = MaterialTheme.typography.titleMediumEmphasized,
             )
         }

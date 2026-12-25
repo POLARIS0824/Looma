@@ -32,9 +32,27 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.unit.dp
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.dialog_cancel
+import com.example.looma.shared.resources.dialog_save
+import com.example.looma.shared.resources.settings_image_bed_access_key
+import com.example.looma.shared.resources.settings_image_bed_bucket
+import com.example.looma.shared.resources.settings_image_bed_credentials_hint
+import com.example.looma.shared.resources.settings_image_bed_credentials_unavailable
+import com.example.looma.shared.resources.settings_image_bed_endpoint
+import com.example.looma.shared.resources.settings_image_bed_path_prefix
+import com.example.looma.shared.resources.settings_image_bed_path_style
+import com.example.looma.shared.resources.settings_image_bed_path_style_desc
+import com.example.looma.shared.resources.settings_image_bed_public_read
+import com.example.looma.shared.resources.settings_image_bed_public_read_desc
+import com.example.looma.shared.resources.settings_image_bed_public_url
+import com.example.looma.shared.resources.settings_image_bed_region
+import com.example.looma.shared.resources.settings_image_bed_save_failed
+import com.example.looma.shared.resources.settings_image_bed_secret_key
+import com.example.looma.shared.resources.settings_image_bed_sheet_title
+import com.example.looma.shared.resources.settings_sync_endpoint_hint
 import com.example.looma.core.ui.components.ErrorBanner
 import com.example.looma.core.ui.components.SettingsSwitchRow
 import com.example.looma.core.ui.components.rememberExpandedSheetState
@@ -109,56 +127,56 @@ fun ImageBedConfigSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                text = stringResource(R.string.settings_image_bed_sheet_title),
+                text = stringResource(Res.string.settings_image_bed_sheet_title),
                 style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.onSurface,
             )
             if (credentialsUnavailable) {
-                ErrorBanner(message = stringResource(R.string.settings_image_bed_credentials_unavailable))
+                ErrorBanner(message = stringResource(Res.string.settings_image_bed_credentials_unavailable))
             }
             Text(
-                text = stringResource(R.string.settings_image_bed_credentials_hint),
+                text = stringResource(Res.string.settings_image_bed_credentials_hint),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             S3ConfigTextField(
                 state = endpoint,
-                label = stringResource(R.string.settings_image_bed_endpoint),
-                supportingText = stringResource(R.string.settings_sync_endpoint_hint),
+                label = stringResource(Res.string.settings_image_bed_endpoint),
+                supportingText = stringResource(Res.string.settings_sync_endpoint_hint),
             )
             S3ConfigTextField(
                 state = region,
-                label = stringResource(R.string.settings_image_bed_region),
+                label = stringResource(Res.string.settings_image_bed_region),
             )
             S3ConfigTextField(
                 state = bucket,
-                label = stringResource(R.string.settings_image_bed_bucket),
+                label = stringResource(Res.string.settings_image_bed_bucket),
             )
             S3ConfigTextField(
                 state = accessKey,
-                label = stringResource(R.string.settings_image_bed_access_key),
+                label = stringResource(Res.string.settings_image_bed_access_key),
             )
             OutlinedSecureTextField(
                 state = secretKey,
-                label = { Text(stringResource(R.string.settings_image_bed_secret_key)) },
+                label = { Text(stringResource(Res.string.settings_image_bed_secret_key)) },
                 labelPosition = TextFieldLabelPosition.Inside(),
                 shape = OutlinedTextFieldDefaults.roundedShape,
                 modifier = Modifier.fillMaxWidth(),
             )
             S3ConfigTextField(
                 state = pathPrefix,
-                label = stringResource(R.string.settings_image_bed_path_prefix),
+                label = stringResource(Res.string.settings_image_bed_path_prefix),
             )
             S3ConfigTextField(
                 state = publicBaseUrl,
-                label = stringResource(R.string.settings_image_bed_public_url),
+                label = stringResource(Res.string.settings_image_bed_public_url),
             )
             Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
                 SettingsSwitchRow(
                     index = 0,
                     count = 2,
-                    title = stringResource(R.string.settings_image_bed_path_style),
-                    description = stringResource(R.string.settings_image_bed_path_style_desc),
+                    title = stringResource(Res.string.settings_image_bed_path_style),
+                    description = stringResource(Res.string.settings_image_bed_path_style_desc),
                     checked = pathStyle,
                     enabled = !saving,
                     onCheckedChange = { pathStyle = it },
@@ -166,8 +184,8 @@ fun ImageBedConfigSheet(
                 SettingsSwitchRow(
                     index = 1,
                     count = 2,
-                    title = stringResource(R.string.settings_image_bed_public_read),
-                    description = stringResource(R.string.settings_image_bed_public_read_desc),
+                    title = stringResource(Res.string.settings_image_bed_public_read),
+                    description = stringResource(Res.string.settings_image_bed_public_read_desc),
                     checked = publicRead,
                     enabled = !saving,
                     onCheckedChange = { publicRead = it },
@@ -180,7 +198,7 @@ fun ImageBedConfigSheet(
             )
             if (saveFailed) {
                 Text(
-                    text = stringResource(R.string.settings_image_bed_save_failed),
+                    text = stringResource(Res.string.settings_image_bed_save_failed),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.error,
                 )
@@ -194,7 +212,7 @@ fun ImageBedConfigSheet(
                     enabled = !saving,
                     shapes = ButtonDefaults.shapes(),
                 ) {
-                    Text(stringResource(R.string.dialog_cancel))
+                    Text(stringResource(Res.string.dialog_cancel))
                 }
                 Button(
                     enabled = !saving,
@@ -214,7 +232,7 @@ fun ImageBedConfigSheet(
                         }
                     },
                 ) {
-                    Text(stringResource(R.string.dialog_save))
+                    Text(stringResource(Res.string.dialog_save))
                 }
             }
         }

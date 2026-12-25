@@ -10,9 +10,15 @@ import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
-import com.example.looma.R
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.editor_back
+import com.example.looma.shared.resources.ic_arrow_back
+import com.example.looma.shared.resources.ic_editor_edit
+import com.example.looma.shared.resources.ic_editor_preview
+import com.example.looma.shared.resources.note_edit
+import com.example.looma.shared.resources.note_read
 import com.example.looma.core.ui.theme.LoomaTokens
 import com.example.looma.feature.note.ui.NoteMode
 
@@ -36,8 +42,8 @@ internal fun NoteTopBar(
                 shapes = IconButtonDefaults.shapes(),
             ) {
                 Icon(
-                    painter = painterResource(R.drawable.ic_arrow_back),
-                    contentDescription = stringResource(R.string.editor_back),
+                    painter = painterResource(Res.drawable.ic_arrow_back),
+                    contentDescription = stringResource(Res.string.editor_back),
                 )
             }
         },
@@ -53,13 +59,13 @@ internal fun NoteTopBar(
                     Icon(
                         painter = painterResource(
                             if (mode == NoteMode.Read) {
-                                R.drawable.ic_editor_edit
+                                Res.drawable.ic_editor_edit
                             } else {
-                                R.drawable.ic_editor_preview
+                                Res.drawable.ic_editor_preview
                             },
                         ),
                         contentDescription = stringResource(
-                            if (mode == NoteMode.Read) R.string.note_edit else R.string.note_read,
+                            if (mode == NoteMode.Read) Res.string.note_edit else Res.string.note_read,
                         ),
                     )
                 }

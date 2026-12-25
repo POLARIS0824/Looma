@@ -96,7 +96,7 @@ fun loomaTypography(base: Typography): LoomaTypography = LoomaTypography(
     noteCode = base.bodyMedium.copy(fontFamily = FontFamily.Monospace, lineHeight = BODY_LINE_HEIGHT.sp),
 )
 
-internal const val TABULAR_FIGURES = "\"tnum\" 1"
+const val TABULAR_FIGURES = "\"tnum\" 1"
 
 private const val BRAND_HERO_WEIGHT = 750
 

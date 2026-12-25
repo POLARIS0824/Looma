@@ -1,12 +1,10 @@
 package com.example.looma.feature.agent.ui
 
-import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.example.looma.R
 import com.example.looma.core.model.Vault
 import com.example.looma.core.model.VaultId
 import com.example.looma.core.note.NoteStore
@@ -48,7 +46,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal class AgentViewModel(
-    private val context: Context,
     private val repository: AgentProviderRepository,
     private val localModels: LocalModelRepository,
     private val localEngine: LocalModelEngineManager,
@@ -399,8 +396,6 @@ internal class AgentViewModel(
     }
 
     private suspend fun applyModels(inputs: ModelInputs) {
-        val onDeviceLabel = context.getString(R.string.models_on_device_label)
-        val importedName = context.getString(R.string.models_imported_name)
         val localOptions = withContext(Dispatchers.IO) {
             inputs.installedLocal.map { installed ->
                 val efforts = if (localEngine.supportsThinking(installed)) {
@@ -410,10 +405,10 @@ internal class AgentViewModel(
                 }
                 AgentModelOption(
                     connectionId = ON_DEVICE_CONNECTION_ID,
-                    connectionName = onDeviceLabel,
+                    connectionName = "",
                     preset = null,
                     modelId = installed.id,
-                    displayName = installed.name?.takeIf { it.isNotBlank() } ?: importedName,
+                    displayName = installed.name?.takeIf { it.isNotBlank() }.orEmpty(),
                     efforts = efforts,
                     isLocal = true,
                 )
@@ -629,7 +624,6 @@ internal class AgentViewModel(
         internal const val STREAM_FLUSH_INTERVAL_MS = 50L
 
         fun factory(
-            context: Context,
             repository: AgentProviderRepository,
             localModels: LocalModelRepository,
             localEngine: LocalModelEngineManager,
@@ -639,7 +633,6 @@ internal class AgentViewModel(
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 AgentViewModel(
-                    context = context,
                     repository = repository,
                     localModels = localModels,
                     localEngine = localEngine,

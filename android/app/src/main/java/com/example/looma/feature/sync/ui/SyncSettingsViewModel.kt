@@ -1,12 +1,16 @@
 package com.example.looma.feature.sync.ui
 
-import androidx.annotation.StringRes
+import org.jetbrains.compose.resources.StringResource
+
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.settings_sync_err_invalid_config
+import com.example.looma.shared.resources.settings_sync_err_stalled_relocation
+import com.example.looma.shared.resources.settings_sync_err_vault_unavailable
 import com.example.looma.core.ui.s3.S3ConnectionTestState
 import com.example.looma.core.ui.s3.s3ErrorDetailFor
 import com.example.looma.core.ui.s3.s3ErrorMessageRes
@@ -29,7 +33,7 @@ internal sealed interface SyncPreviewState {
     data object Closed : SyncPreviewState
     data object Loading : SyncPreviewState
     data class Ready(val preview: SyncPreview) : SyncPreviewState
-    data class Failed(@StringRes val messageRes: Int, val detail: String? = null) : SyncPreviewState
+    data class Failed(val messageRes: StringResource, val detail: String? = null) : SyncPreviewState
 }
 
 internal enum class SyncActionState { Idle, Submitting, Failed }
@@ -181,10 +185,9 @@ class SyncSettingsViewModel internal constructor(
     }
 }
 
-@StringRes
-internal fun syncErrorMessageRes(error: Throwable): Int = when (error) {
-    is SyncStalledRelocationException -> R.string.settings_sync_err_stalled_relocation
-    is SyncNotConfiguredException -> R.string.settings_sync_err_invalid_config
-    is IllegalStateException, is IllegalArgumentException -> R.string.settings_sync_err_vault_unavailable
+internal fun syncErrorMessageRes(error: Throwable): StringResource = when (error) {
+    is SyncStalledRelocationException -> Res.string.settings_sync_err_stalled_relocation
+    is SyncNotConfiguredException -> Res.string.settings_sync_err_invalid_config
+    is IllegalStateException, is IllegalArgumentException -> Res.string.settings_sync_err_vault_unavailable
     else -> s3ErrorMessageRes(error)
 }
