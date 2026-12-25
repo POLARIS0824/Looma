@@ -9,6 +9,7 @@ import com.example.looma.core.vault.VaultRepository
 import com.example.looma.feature.sync.data.SyncDatabase
 import com.example.looma.feature.sync.data.SyncPreferences
 import com.example.looma.feature.sync.data.SyncRepository
+import com.example.looma.feature.sync.data.SyncWork
 import com.example.looma.feature.sync.ui.SyncSettingsViewModel
 
 class SyncModule(
@@ -24,7 +25,7 @@ class SyncModule(
 
     val repository: SyncRepository by lazy {
         SyncRepository(
-            context = appContext,
+            work = SyncWork(appContext),
             vaults = vaults,
             preferences = preferences,
             notes = notes,

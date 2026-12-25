@@ -15,6 +15,7 @@ import com.example.looma.feature.search.data.NoteSearchGateway
 import com.example.looma.feature.search.data.SearchDatabase
 import com.example.looma.feature.search.data.SearchHistoryRepository
 import com.example.looma.feature.search.data.semantic.SemanticSearchRepository
+import com.example.looma.feature.search.data.semantic.SemanticSearchWork
 import com.example.looma.feature.search.data.weave.WeaveFeedbackStore
 import com.example.looma.feature.search.ui.home.HomeSearchViewModel
 import com.example.looma.feature.search.ui.settings.SemanticSearchSettingsViewModel
@@ -50,6 +51,9 @@ class SearchModule(
             files = noteFiles,
             session = localModels,
             scope = appScope,
+            workFactory = { modelFiles, store ->
+                SemanticSearchWork(appContext, vaults, modelFiles, store)
+            },
         )
     }
     val semantic: SemanticSearchRepository by semanticLazy

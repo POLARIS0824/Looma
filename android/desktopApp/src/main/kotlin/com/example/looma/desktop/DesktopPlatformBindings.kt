@@ -15,6 +15,7 @@ import com.example.looma.core.note.NoteFiles
 import com.example.looma.core.storage.AppPaths
 import com.example.looma.core.vault.VaultProvider
 import com.example.looma.core.vault.VaultStorageAccess
+import com.example.looma.core.work.DesktopWorkRunner
 import com.example.looma.feature.agent.data.createBundledSkillSource
 import com.example.looma.feature.agent.data.local.DesktopLocalInferenceConfig
 import com.example.looma.feature.agent.data.local.DesktopLocalInferenceRuntime
@@ -42,6 +43,7 @@ class DesktopPlatformBindings(
         storage = vaultStorage,
         scope = appScope,
     ),
+    val workRunner: DesktopWorkRunner = DesktopWorkRunner(parentScope = appScope),
     val httpClient: HttpClient? = null,
     val localInferenceConfig: () -> DesktopLocalInferenceConfig? = { null },
     val localEmbeddingConfig: () -> DesktopEmbeddingConfig? = { null },

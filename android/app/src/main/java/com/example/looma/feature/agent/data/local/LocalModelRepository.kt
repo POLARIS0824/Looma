@@ -1,17 +1,10 @@
 package com.example.looma.feature.agent.data.local
 
 import android.content.Context
-import androidx.work.Constraints
-import androidx.work.ExistingWorkPolicy
-import androidx.work.NetworkType
-import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.WorkInfo
-import androidx.work.WorkManager
-import androidx.work.await
-import androidx.work.workDataOf
 import com.example.looma.core.localmodel.AndroidSystemMemoryMonitor
+import com.example.looma.core.localmodel.ModelDownloadWorkPort
+import com.example.looma.core.localmodel.ModelDownloadWorkState
 import com.example.looma.core.localmodel.ModelFileDownloader
-import com.example.looma.core.localmodel.selectWorkInfo
 import com.example.looma.feature.agent.domain.LocalModelEntry
 import com.example.looma.feature.agent.domain.LocalModelState
 import java.io.File
@@ -46,11 +39,11 @@ internal class LocalModelRepository(
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     val catalog: GenerationModelCatalog = GenerationModelCatalog(AndroidSystemMemoryMonitor(context)),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val workPort: ModelDownloadWorkPort = AndroidModelDownloadWork(context),
 ) {
     private val directory by lazy { File(context.noBackupFilesDir, "generation") }
     private val downloader by lazy { ModelFileDownloader(directory) }
     val importedFile: File by lazy { File(directory, IMPORTED_FILE_NAME) }
-    private val manager by lazy { WorkManager.getInstance(context) }
     private val version = MutableStateFlow(0)
     private val migrationLock = Any()
 
@@ -76,16 +69,12 @@ internal class LocalModelRepository(
 
     suspend fun download(id: String) {
         val spec = specFor(id) ?: return
-        val request = OneTimeWorkRequestBuilder<GenerationModelDownloadWorker>()
-            .setConstraints(Constraints(requiredNetworkType = NetworkType.CONNECTED))
-            .setInputData(workDataOf(GenerationModelDownloadWorker.MODEL_ID to spec.id))
-            .build()
-        manager.enqueueUniqueWork(workName(spec), ExistingWorkPolicy.KEEP, request).await()
+        workPort.enqueueDownload(spec.id)
     }
 
     suspend fun cancelDownload(id: String) {
         val spec = specFor(id) ?: return
-        manager.cancelUniqueWork(workName(spec)).await()
+        workPort.cancelDownload(spec.id)
     }
 
     suspend fun delete(id: String): File? {
@@ -133,19 +122,19 @@ internal class LocalModelRepository(
     private fun entriesFlow(): Flow<List<LocalModelEntry>> = flow {
         ensureLegacyMigrated()
         val workFlows = catalog.models.map { spec ->
-            manager.getWorkInfosForUniqueWorkFlow(workName(spec)).map { list ->
-                spec.id to selectWorkInfo(list) { info -> info.state }
+            workPort.observeDownload(spec.id).map { state ->
+                spec.id to state
             }
         }
-        val works: Flow<Map<String, WorkInfo?>> = if (workFlows.isEmpty()) {
+        val works: Flow<Map<String, ModelDownloadWorkState>> = if (workFlows.isEmpty()) {
             MutableStateFlow(emptyMap())
         } else {
             combine(workFlows) { pairs -> pairs.toMap() }
         }
-        emitAll(combine(works, version) { infos, _ -> currentEntries(infos) })
+        emitAll(combine(works, version) { states, _ -> currentEntries(states) })
     }.flowOn(ioDispatcher)
 
-    private fun currentEntries(works: Map<String, WorkInfo?>): List<LocalModelEntry> = buildList {
+    private fun currentEntries(works: Map<String, ModelDownloadWorkState>): List<LocalModelEntry> = buildList {
         if (importedFile.isFile) {
             add(
                 LocalModelEntry(
@@ -160,17 +149,17 @@ internal class LocalModelRepository(
             )
         }
         for (spec in catalog.models) {
-            val info = works[spec.id]
-            val state = when (info?.state) {
-                WorkInfo.State.RUNNING -> LocalModelState.Downloading(
-                    info.progress.getInt(GenerationModelDownloadWorker.PROGRESS, 0) / 100f,
+            val workState = works[spec.id] ?: ModelDownloadWorkState.Idle
+            val state = when (workState) {
+                is ModelDownloadWorkState.Running -> LocalModelState.Downloading(
+                    workState.progress / 100f,
                 )
-                WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> LocalModelState.Downloading(
+                ModelDownloadWorkState.Queued -> LocalModelState.Downloading(
                     downloader.partialProgress(spec.file) / 100f,
                 )
                 else -> when {
                     downloader.exists(spec.file) -> LocalModelState.Ready
-                    info?.state == WorkInfo.State.FAILED -> LocalModelState.Failed
+                    workState == ModelDownloadWorkState.Failed -> LocalModelState.Failed
                     else -> LocalModelState.NotDownloaded
                 }
             }
@@ -200,8 +189,6 @@ internal class LocalModelRepository(
             }
         }
     }
-
-    private fun workName(spec: GenerationModelSpec) = "generation-model-${spec.id}"
 
     companion object {
         const val IMPORTED_MODEL_ID = "local"

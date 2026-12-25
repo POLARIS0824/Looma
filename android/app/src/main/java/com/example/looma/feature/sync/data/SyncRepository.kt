@@ -1,6 +1,5 @@
 package com.example.looma.feature.sync.data
 
-import android.content.Context
 import com.example.looma.core.model.Vault
 import com.example.looma.core.model.VaultId
 import com.example.looma.core.note.NoteStore
@@ -44,7 +43,7 @@ internal data class SyncStatus(
 )
 
 class SyncRepository internal constructor(
-    private val context: Context,
+    private val work: SyncWorkPort,
     private val vaults: VaultRepository,
     private val preferences: SyncPreferences,
     notes: NoteStore,
@@ -56,7 +55,6 @@ class SyncRepository internal constructor(
         syncStateDao = syncStateDao,
         noteAccess = NoteStoreSyncAccess(notes),
     )
-    private val work = SyncWork(context)
     private val vaultMutexes = ConcurrentHashMap<VaultId, Mutex>()
 
     @OptIn(ExperimentalCoroutinesApi::class)

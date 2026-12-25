@@ -87,6 +87,7 @@ kotlin {
             dependencies {
                 implementation(libs.androidx.appcompat)
                 implementation(libs.androidx.core.ktx)
+                implementation(libs.sora.editor)
             }
         }
 
@@ -107,6 +108,10 @@ kotlin {
 
         val desktopTest by getting {
             dependsOn(jvmCommonTest)
+            dependencies {
+                implementation(compose.desktop.currentOs)
+                implementation("org.jetbrains.compose.ui:ui-test-junit4:${libs.versions.composeMultiplatform.get()}")
+            }
         }
     }
 }
