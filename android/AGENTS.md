@@ -2,12 +2,17 @@
 
 ## 开发约定
 
-- 除非明确说明，否则不要写文档和注释。
-- 还在个人开发阶段，不写 Room 数据库迁移。修改 Room 实体后直接卸载旧包重装。
-- 只有在明确要求时才编写 `test` 和 `androidTest`。
+- 阶段定位：Android 主体功能接近完工，当前以稳定性修复、安全加固、兼容性与发版验收为主。
+- 最小改动：不顺手重构无关代码，不弱化既有对外契约，不为方便测试随意将生产类改为 `open` 或添加测试后门。
+- 所有代码均不写注释。除非明确说明或改动了对外行为/配置，否则不要新建或大改文档；改动文档时保持中英文（`*.md` / `*.zh-CN.md`）同步。
+- 数据库与迁移：
+  - 以当前 `schemas/*/<version>.json` 为历史基线，严禁直接修改已发布版本的 schema JSON。
+  - `looma_index.db` 在 PR #38 中的 `1.json` 索引变更已定为保持现状（已有旧包设备卸载重装一次）。
+  - 从现在起，修改 `looma_index.db`、`looma_search.db` 或 `looma_sync.db` 的实体或索引时，必须升 `version`、编写 `Migration` 并提交新 schema JSON，不得使用 destructive migration 丢失数据（升级 ADK 时也需关注 `RoomSessionService` 的会话库兼容）。
+- 并发与安全：禁止吞 `CancellationException`；禁止在主线程或锁内执行磁盘、SQLite 或跨进程 IPC；多表一致性读取须在事务内完成；笔记路径、回收站、技能目录与 Markdown 外链须逐段校验 symlink 与协议边界。
+- 测试约定：Bug 修复、安全修复、数据库迁移与并发竞态须补针对性回归测试；不新增无关大体积测试、凑数断言或不公平 benchmark。依赖 symlink 等平台敏感 API 的单测需兼容 Windows 环境（不支持时跳过）。
 - 编写或修改 UI 前，先阅读 [`DESIGN.md`](DESIGN.md) 并按其中的规范实现。
-- 每次使用完 AVD 后关闭模拟器进程。使用 verify skill 时执行 `v cleanup`，并确认 `adb devices` 中没有残留的 `emulator-*`。
-- 如果 `.agents/skills/verify/` 尚未同步当前界面，不要运行 `/verify` 或 AVD 验证。
+- 每次使用完 AVD 后关闭模拟器进程，并确认 `adb devices` 中没有残留的 `emulator-*`。
 
 ## 技术选型
 
@@ -49,11 +54,11 @@ Android 工程包含两个 Gradle 模块，定义在 `settings.gradle.kts` 中�
   - `core/s3/`：`S3Client`、`S3EndpointConfig`、`S3RequestSigner`（AWS SigV4）、`S3XmlParser`。
   - `core/http/`：`LoomaHttpClient`。
   - `core/security/`：`CredentialCipher`（Android Keystore AES-256-GCM）。
-  - `core/ui/`：`theme/`（`LoomaTheme`、`LoomaTokens`、`Palettes`、`PresetSchemes`、`Type`）、`markdown/`（`MarkdownBody`、`MarkdownPreview`、`MarkdownMath`、`MarkdownImage`）、`notecard/`、`components/`、`s3/`、`image/`、`format/`。
+  - `core/ui/`：`theme/`（`LoomaTheme`、`LoomaTokens`、`Palettes`、`PresetSchemes`、`Type`）、`markdown/`（`MarkdownBody`、`MarkdownPreview`、`MarkdownMath`、`MarkdownImage`、`SafeExternalUriHandler`、`StreamingMarkdown`）、`notecard/`、`components/`、`s3/`、`image/`、`format/`。
 - **`feature/`。** 功能模块之间只能引用对方的 `api/` 包（由 `verifyFeatureBoundaries` 检查）。
   - `feature/home/`：首页笔记列表、文件夹浏览、多选移动与删除，以及 `trash/` 回收站页面。
   - `feature/note/`：笔记阅读与编辑模式、`sora-editor` 封装、格式工具栏与排序设置、反向链接、大纲导航，`api/NoteWeaveHost.kt` 供 Weave 接入。
-  - `feature/search/`：关键词检索、`SearchDatabase`（`looma_search.db`）、语义检索（`EmbeddingModelCatalog`、`PassageVectorStore`、`SemanticSearchRepository`、`SemanticSearchWorkers`）、首页搜索浮层、语义检索设置页，以及 `weave/` 相关笔记推荐。
+  - `feature/search/`：关键词检索（`KeywordSearcher`、`KeywordFtsStore`）、`SearchDatabase`（`looma_search.db`）、语义检索（`EmbeddingModelCatalog`、`PassageVectorStore`、`SemanticSearchRepository`、`SemanticSearchWorkers`）、首页搜索浮层、语义检索设置页，以及 `weave/` 相关笔记推荐。
   - `feature/agent/`：笔记库问答 Agent，包括 `AdkAgentRuntime`、三个只读笔记工具（`search_notes`、`read_note`、`semantic_search`）、端侧 LiteRT-LM 推理与模型管理（`data/local/`）、`LoomaSkillSource`、`SessionEventMapper`、模型服务商连接与加密存储、三个云端协议适配器，以及统一模型管理页、历史会话与技能弹窗。
   - `feature/sync/`：R2 与 S3 兼容双向同步，包括纯函数 `SyncPlanner`、`SyncEngine`、`SyncLocalStore`、`SyncDatabase`（`looma_sync.db`）、`SyncPreferences`（`vault_sync`）、`SyncWorker` 及配置与首次同步预览界面。
   - `feature/imagebed/`：本地附件与 S3 图床上传实现、`api/ImageInserter.kt` 接口与设置页。
@@ -77,10 +82,11 @@ Android 工程包含两个 Gradle 模块，定义在 `settings.gradle.kts` 中�
 - 运行 Lint：`./gradlew :app:lintDebug`
 - 运行完整校验（含 `verifyTypography`、`verifyFeatureBoundaries` 与 Lint）：`./gradlew check`
 - 运行仪器测试（需连接设备或模拟器，CI 不执行）：`./gradlew connectedDebugAndroidTest`
+- 构建 Release APK（开启 R8，无正式签名时回退 debug 签名）：`./gradlew :app:assembleRelease`（涉及序列化、反射、Room、ADK、LiteRT-LM 或依赖升级时必跑）
 - 新增 Material Symbols 图标：在 `tools/fetch_material_symbols.py` 的 `ICONS` 列表中加入图标名，再在 `android/` 下运行 `python tools/fetch_material_symbols.py <名字>`
 
-CI（`.github/workflows/android-ci.yml`，Ubuntu + Temurin JDK 25）在 `android/**` 或该 workflow 变更时触发，依次执行 `:app:assembleDebug`、`:app:testDebugUnitTest` 以及 `:app:lintDebug`、`:app:verifyTypography`、`:app:verifyFeatureBoundaries`。
+CI（`.github/workflows/android-ci.yml`，Ubuntu + Temurin JDK 25）在 `android/**` 或该 workflow 变更时触发，依次执行 `:app:assembleDebug`、`:app:testDebugUnitTest`、`:app:lintDebug`、`:app:verifyTypography`、`:app:verifyFeatureBoundaries` 与 `:app:assembleRelease`。
 
 ## 历史架构说明（Legacy）
 
-早期版本（v0.2.0 至 v0.3.0，原 `dev` 分支）曾包含五个 Gradle 模块（`:app`、`:markdown-core`、`:embedding`、`:markdown-benchmark`、`:embedding-benchmark`），以及旧的 Ask 笔记库问答 Agent（自研循环、Firebase AI Logic）和旧数据层双向同步。当前代码已精简并重组为上述 `:app`（`core/*` + `feature/*`）与 `:baselineprofile` 结构，旧的 `data/`、`domain/` 目录与旧 Ask 已移除。之后重建的 `feature/agent/` 基于 Google ADK 2.2.0（同时支持端侧 LiteRT-LM 与云端 API，以及 ADK 原生技能、压缩、Room 会话和 AppSearch 记忆），`feature/sync/` 是在新架构边界下重建的 R2 与 S3 双向同步模块。
+早期版本（v0.2.0–v0.3.0）的五模块拆分、旧 `data/`/`domain/` 目录与旧 Ask 已移除；当前统一为上述 `:app`（`core/*` + `feature/*`）与 `:baselineprofile` 结构。
