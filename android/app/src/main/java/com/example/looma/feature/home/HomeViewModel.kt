@@ -162,6 +162,19 @@ class HomeViewModel internal constructor(
         local.update { it.copy(selection = current.selection.longPressNote(id), dialog = null) }
     }
 
+    fun onNoteCtrlClick(id: NoteId) {
+        val current = currentState()
+        if (current.isBusy) return
+        local.update { it.copy(selection = current.selection.ctrlClickNote(id), dialog = null) }
+    }
+
+    fun onNoteShiftClick(id: NoteId) {
+        val current = currentState()
+        if (current.isBusy) return
+        val orderedIds = current.files.notes.map { it.id }
+        local.update { it.copy(selection = current.selection.shiftClickNote(id, orderedIds), dialog = null) }
+    }
+
     fun onFolderClick(folder: VaultFolder) {
         val current = currentState()
         if (current.isBusy) return

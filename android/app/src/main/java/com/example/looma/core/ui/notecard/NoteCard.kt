@@ -3,6 +3,8 @@ package com.example.looma.core.ui.notecard
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +31,11 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isMetaPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.semantics.selected
@@ -94,6 +101,8 @@ fun NoteCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
+    onCtrlClick: (() -> Unit)? = null,
+    onShiftClick: (() -> Unit)? = null,
     onClickLabel: String? = null,
     coverPath: String? = null,
     titleMaxLines: Int = 2,
@@ -127,10 +136,39 @@ fun NoteCard(
         colors = CardDefaults.cardColors(containerColor = Color.Transparent, contentColor = targetTitle),
         border = if (isSelected) BorderStroke(2.dp, scheme.primary) else null,
     ) {
+        val modifierClickModifier = if (onCtrlClick != null || onShiftClick != null) {
+            Modifier.pointerInput(onCtrlClick, onShiftClick) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val mods = currentEvent.keyboardModifiers
+                    val handled = when {
+                        mods.isShiftPressed && onShiftClick != null -> {
+                            onShiftClick()
+                            true
+                        }
+                        (mods.isCtrlPressed || mods.isMetaPressed) && onCtrlClick != null -> {
+                            onCtrlClick()
+                            true
+                        }
+                        else -> false
+                    }
+                    if (handled) {
+                        down.consume()
+                        do {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            event.changes.forEach { it.consume() }
+                        } while (event.changes.any { it.pressed })
+                    }
+                }
+            }
+        } else {
+            Modifier
+        }
         Column(
             Modifier
                 .fillMaxWidth()
                 .drawBehind { drawRect(containerColorState.value) }
+                .then(modifierClickModifier)
                 .combinedClickable(
                     onClickLabel = onClickLabel,
                     onLongClickLabel = if (onLongClick != null) selectLabel else null,

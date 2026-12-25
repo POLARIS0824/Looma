@@ -74,6 +74,7 @@ import com.example.looma.shared.resources.home_stalled_relocation_abandon_title
 import com.example.looma.core.note.NoteProperties
 import com.example.looma.core.note.StalledRelocation
 import com.example.looma.core.ui.format.formatDateTime
+import com.example.looma.core.ui.input.isRepeatKeyEvent
 import com.example.looma.core.ui.theme.TABULAR_FIGURES
 import com.example.looma.feature.home.HomeDialogActions
 import com.example.looma.feature.home.HomeFileDialog
@@ -200,7 +201,7 @@ internal fun HomeTextInputDialog(
                     .focusRequester(focusRequester)
                     .onPreviewKeyEvent { event ->
                         if (event.key == Key.Enter || event.key == Key.NumPadEnter) {
-                            if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0 && !busy) {
+                            if (event.type == KeyEventType.KeyDown && !event.isRepeatKeyEvent && !busy) {
                                 onConfirm(value.text.toString())
                             }
                             true

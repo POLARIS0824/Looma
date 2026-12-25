@@ -83,7 +83,7 @@ val verifyFeatureBoundaries = tasks.register("verifyFeatureBoundaries") {
         val indexImport = Regex("""^import com\.example\.looma\.core\.index\.""")
         val androidImport = Regex("""^import (android|androidx)\.""")
         val sharedForbiddenAndroidImport = Regex(
-            """^import (android\.|androidx\.(?!(compose|room|sqlite|datastore)\.)|androidx\.room\.withTransaction\b|androidx\.datastore\.preferences\.(preferencesDataStore|preferencesDataStoreFile|SharedPreferencesMigration)\b|com\.example\.looma\.R\b)""",
+            """^import (android\.|androidx\.(?!(compose|room|sqlite|datastore|navigation3|navigationevent)\.)|androidx\.room\.withTransaction\b|androidx\.datastore\.preferences\.(preferencesDataStore|preferencesDataStoreFile|SharedPreferencesMigration)\b|com\.example\.looma\.R\b)""",
         )
         val desktopForbiddenAndroidImport = sharedForbiddenAndroidImport
         val jvmImport = Regex("""^import (java|javax)\.""")
