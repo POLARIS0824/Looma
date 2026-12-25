@@ -2,20 +2,15 @@ package com.example.looma.feature.search.data
 
 import android.app.Application
 import android.os.Environment
-import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.looma.core.index.IndexChange
-import com.example.looma.core.index.IndexStore
 import com.example.looma.core.index.NoteEntry
-import com.example.looma.core.index.NoteIndex
-import com.example.looma.core.index.db.IndexDatabase
 import com.example.looma.core.model.NoteId
 import com.example.looma.core.model.NotePath
 import com.example.looma.core.model.Vault
 import com.example.looma.core.note.FileFingerprint
 import com.example.looma.core.note.MAX_MARKDOWN_BYTES
 import com.example.looma.core.note.NoteFiles
-import com.example.looma.core.note.NoteStore
 import com.example.looma.core.note.StableRead
 import com.example.looma.core.vault.VaultRepository
 import com.example.looma.core.vault.VaultStorageAccess
@@ -302,69 +297,57 @@ class KeywordFtsSearchTest {
 
     @Test
     fun incrementalIndexChangeUpdatesFtsForCreateEditRenameAndDelete() = runBlocking {
-        val db = Room.inMemoryDatabaseBuilder(app, IndexDatabase::class.java)
-            .allowMainThreadQueries()
-            .build()
-        try {
-            val indexStore = IndexStore(db, countingFiles)
-            val noteStore = NoteStore(vaults, indexStore)
-            val noteIndex = NoteIndex(indexStore, countingFiles, vaults, noteStore, scope)
+        val initialPath = "notes/live.md"
+        writeNote(initialPath, "Initial alpha_omega_token content.")
+        val initialEntry = entry(initialPath, title = "Live")
 
-            val initialPath = "notes/live.md"
-            writeNote(initialPath, "Initial alpha_omega_token content.")
-            val initialEntry = entry(initialPath, title = "Live")
+        ftsSearcher.applyIndexChange(
+            IndexChange.Updated(
+                vault = vault,
+                upserts = listOf(initialEntry),
+                removed = emptyList(),
+                version = 1L,
+            ),
+        )
 
-            ftsSearcher.applyIndexChange(
-                IndexChange.Updated(
-                    vault = vault,
-                    upserts = listOf(initialEntry),
-                    removed = emptyList(),
-                    version = 1L,
-                ),
-            )
+        countingFiles.reset()
+        val afterCreate = ftsSearcher.search("alpha_omega_token", listOf(initialEntry))
+        assertEquals(1, afterCreate.size)
+        assertEquals(1, countingFiles.readStableCalls.get())
 
-            countingFiles.reset()
-            val afterCreate = ftsSearcher.search("alpha_omega_token", listOf(initialEntry))
-            assertEquals(1, afterCreate.size)
-            assertEquals(1, countingFiles.readStableCalls.get())
+        val renamedPath = "notes/renamed.md"
+        File(vaultDir, initialPath).delete()
+        writeNote(renamedPath, "Renamed beta_gamma_token content.")
+        val renamedEntry = entry(renamedPath, title = "Renamed")
 
-            val renamedPath = "notes/renamed.md"
-            File(vaultDir, initialPath).delete()
-            writeNote(renamedPath, "Renamed beta_gamma_token content.")
-            val renamedEntry = entry(renamedPath, title = "Renamed")
+        ftsSearcher.applyIndexChange(
+            IndexChange.Updated(
+                vault = vault,
+                upserts = listOf(renamedEntry),
+                removed = listOf(NotePath(initialPath)),
+                version = 2L,
+            ),
+        )
 
-            ftsSearcher.applyIndexChange(
-                IndexChange.Updated(
-                    vault = vault,
-                    upserts = listOf(renamedEntry),
-                    removed = listOf(NotePath(initialPath)),
-                    version = 2L,
-                ),
-            )
+        countingFiles.reset()
+        assertTrue(ftsSearcher.search("alpha_omega_token", listOf(initialEntry, renamedEntry)).isEmpty())
+        assertEquals(0, countingFiles.readStableCalls.get())
 
-            countingFiles.reset()
-            assertTrue(ftsSearcher.search("alpha_omega_token", listOf(initialEntry, renamedEntry)).isEmpty())
-            assertEquals(0, countingFiles.readStableCalls.get())
+        val afterRename = ftsSearcher.search("beta_gamma_token", listOf(renamedEntry))
+        assertEquals(1, afterRename.size)
+        assertEquals(renamedEntry.id, afterRename.single().id)
+        assertEquals(1, countingFiles.readStableCalls.get())
 
-            val afterRename = ftsSearcher.search("beta_gamma_token", listOf(renamedEntry))
-            assertEquals(1, afterRename.size)
-            assertEquals(renamedEntry.id, afterRename.single().id)
-            assertEquals(1, countingFiles.readStableCalls.get())
-
-            File(vaultDir, renamedPath).delete()
-            ftsSearcher.applyIndexChange(
-                IndexChange.Updated(
-                    vault = vault,
-                    upserts = emptyList(),
-                    removed = listOf(NotePath(renamedPath)),
-                    version = 3L,
-                ),
-            )
-            assertTrue(ftsSearcher.search("beta_gamma_token", listOf(renamedEntry)).isEmpty())
-            assertTrue(noteIndex.listing.value == null || noteIndex.listing.value != null)
-        } finally {
-            db.close()
-        }
+        File(vaultDir, renamedPath).delete()
+        ftsSearcher.applyIndexChange(
+            IndexChange.Updated(
+                vault = vault,
+                upserts = emptyList(),
+                removed = listOf(NotePath(renamedPath)),
+                version = 3L,
+            ),
+        )
+        assertTrue(ftsSearcher.search("beta_gamma_token", listOf(renamedEntry)).isEmpty())
     }
 
     private fun writeNote(relativePath: String, content: String) {
