@@ -1,6 +1,0 @@
-# Re-include website source HTML and demo video ignored by root .gitignore
-!edge-showcase/index.html
-!edge-showcase/public/assets/videos/*.mp4
-!labs-showcase/src/index.html
-!labs-showcase/src/app/app.html
-!labs-showcase/public/assets/demo.mp4
