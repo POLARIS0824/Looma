@@ -1,0 +1,3 @@
+note-organizer
+vault-briefing
+wiki-linker

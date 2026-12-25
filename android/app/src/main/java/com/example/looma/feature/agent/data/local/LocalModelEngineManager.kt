@@ -20,7 +20,6 @@ import com.google.ai.edge.litertlm.ExperimentalFlags
 import com.google.ai.edge.litertlm.Message
 import com.google.ai.edge.litertlm.ModelInfo
 import com.google.ai.edge.litertlm.OpenApiTool
-import com.google.ai.edge.litertlm.Role
 import com.google.ai.edge.litertlm.ThinkingConfig
 import com.google.ai.edge.litertlm.ToolCall
 import com.google.ai.edge.litertlm.tool
@@ -37,43 +36,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
-
-internal data class LocalInferenceMessage(
-    val role: Role,
-    val text: String = "",
-    val toolCalls: List<LocalInferenceToolCall> = emptyList(),
-    val toolResponses: List<Pair<String, String>> = emptyList(),
-)
-
-internal data class LocalInferenceToolCall(
-    val name: String,
-    val arguments: Map<String, Any?>,
-)
-
-internal data class LocalInferenceChunk(
-    val text: String = "",
-    val thought: String = "",
-    val toolCalls: List<LocalInferenceToolCall> = emptyList(),
-)
-
-internal data class LocalInferenceRequest(
-    val modelId: String,
-    val effort: ThinkingEffort,
-    val systemInstruction: String?,
-    val history: List<LocalInferenceMessage>,
-    val lastMessage: LocalInferenceMessage,
-    val toolDescriptions: List<String>,
-)
-
-internal interface LocalInferenceRuntime {
-    fun stream(request: LocalInferenceRequest): Flow<LocalInferenceChunk>
-
-    fun cancelActive()
-
-    suspend fun resetConversation()
-
-    fun supportsThinking(modelId: String): Boolean
-}
 
 internal class LocalModelEngineManager(
     private val context: Context,
@@ -133,7 +95,7 @@ internal class LocalModelEngineManager(
         }
     }
 
-    suspend fun <T> withGenerationLease(block: suspend () -> T): T = session.leaseGeneration(block)
+    override suspend fun <T> withGenerationLease(block: suspend () -> T): T = session.leaseGeneration(block)
 
     override fun supportsThinking(modelId: String): Boolean {
         val installed = repository.installedById(modelId) ?: return false
@@ -197,7 +159,7 @@ internal class LocalModelEngineManager(
                         }
                     }
                     val committedAssistant = LocalInferenceMessage(
-                        role = Role.MODEL,
+                        role = LocalInferenceRole.MODEL,
                         text = assistantText.toString(),
                         toolCalls = assistantToolCalls,
                     )
@@ -360,11 +322,11 @@ internal class LocalModelEngineManager(
             .joinToString("") { it.text }
 
     private fun LocalInferenceMessage.toNativeMessage(): Message = when (role) {
-        Role.TOOL -> {
+        LocalInferenceRole.TOOL -> {
             val parts = toolResponses.map { (name, payload) -> Content.ToolResponse(name, payload) }
             Message.tool(Contents.of(parts))
         }
-        Role.MODEL -> {
+        LocalInferenceRole.MODEL -> {
             val contents = if (text.isNotEmpty()) Contents.of(Content.Text(text)) else Contents.of(emptyList())
             val calls = toolCalls.map { call ->
                 @Suppress("UNCHECKED_CAST")
@@ -373,8 +335,8 @@ internal class LocalModelEngineManager(
             }
             Message.model(contents = contents, toolCalls = calls)
         }
-        Role.SYSTEM -> Message.system(text)
-        Role.USER -> Message.user(text)
+        LocalInferenceRole.SYSTEM -> Message.system(text)
+        LocalInferenceRole.USER -> Message.user(text)
     }
 
     private data class ConversationCacheKey(

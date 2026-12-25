@@ -1,0 +1,365 @@
+package com.example.looma.feature.agent.data
+
+import com.example.looma.core.index.IndexStore
+import com.example.looma.core.index.NoteIndex
+import com.example.looma.core.index.db.IndexDatabase
+import com.example.looma.core.localmodel.DesktopEmbeddingConfig
+import com.example.looma.core.localmodel.DesktopEmbeddingRuntime
+import com.example.looma.core.localmodel.EmbeddingRuntime
+import com.example.looma.core.localmodel.LocalModelSession
+import com.example.looma.core.localmodel.SystemMemoryMonitor
+import com.example.looma.core.model.Vault
+import com.example.looma.core.model.VaultId
+import com.example.looma.core.note.NoteFiles
+import com.example.looma.core.note.NoteStore
+import com.example.looma.core.storage.AppPaths
+import com.example.looma.core.vault.VaultProvider
+import com.example.looma.feature.agent.data.local.DesktopLocalInferenceConfig
+import com.example.looma.feature.agent.data.local.DesktopLocalInferenceRuntime
+import com.example.looma.feature.agent.data.local.LocalInferenceChunk
+import com.example.looma.feature.agent.data.local.LocalInferenceMessage
+import com.example.looma.feature.agent.data.local.LocalInferenceRequest
+import com.example.looma.feature.agent.data.local.LocalInferenceRole
+import com.example.looma.feature.agent.data.local.LocalInferenceRuntime
+import com.example.looma.feature.agent.data.memory.SqliteMemoryService
+import com.example.looma.feature.agent.data.provider.AgentModelFactory
+import com.example.looma.feature.agent.data.session.AgentSessionDatabase
+import com.example.looma.feature.agent.data.session.KmpRoomSessionService
+import com.example.looma.feature.agent.domain.ThinkingEffort
+import com.example.looma.feature.search.api.NoteSearch
+import com.example.looma.feature.search.api.NoteSearchOutcome
+import com.google.adk.kt.events.Event
+import com.google.adk.kt.events.EventActions
+import com.google.adk.kt.sessions.GetSessionConfig
+import com.google.adk.kt.sessions.SessionKey
+import com.google.adk.kt.types.Content
+import com.google.adk.kt.types.Part
+import com.google.adk.kt.types.Role
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
+import kotlin.math.abs
+import kotlin.time.ExperimentalTime
+import kotlin.time.Instant
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+@OptIn(ExperimentalTime::class)
+class DesktopAiRuntimeTest {
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    @Test
+    fun kmpRoomSessionServicePersistsStateEventsAndFilters() = runTest {
+        val appPaths = AppPaths(baseDir = tempFolder.newFolder("room-sessions"))
+        val db = AgentSessionDatabase.build(appPaths)
+        val service = KmpRoomSessionService(db)
+        try {
+            val key = SessionKey(appName = "looma", userId = "vault-1", id = "sess-1")
+            val created = service.createSession(key, mapOf("topic" to "kmp", "temp:ephemeral" to "skip"))
+            assertEquals("kmp", created.state["topic"])
+            assertNull(created.state["temp:ephemeral"])
+
+            service.appendEvent(
+                created,
+                Event(
+                    id = "e1",
+                    author = "user",
+                    timestamp = 1_000L,
+                    content = Content(role = Role.USER, parts = listOf(Part(text = "First turn"))),
+                    actions = EventActions(stateDelta = mutableMapOf("step" to "1", "temp:t" to "x")),
+                ),
+            )
+            service.appendEvent(
+                created,
+                Event(
+                    id = "e-partial",
+                    author = "agent",
+                    partial = true,
+                    timestamp = 1_500L,
+                    content = Content(role = Role.MODEL, parts = listOf(Part(text = "Partial"))),
+                ),
+            )
+            service.appendEvent(
+                created,
+                Event(
+                    id = "e2",
+                    author = "agent",
+                    timestamp = 2_000L,
+                    content = Content(role = Role.MODEL, parts = listOf(Part(text = "Second turn"))),
+                ),
+            )
+
+            val loaded = service.getSession(key, null)
+            assertNotNull(loaded)
+            assertEquals(2, loaded!!.events.size)
+            assertEquals("1", loaded.state["step"])
+            assertNull(loaded.state["temp:t"])
+
+            val recent = service.getSession(key, GetSessionConfig(numRecentEvents = 1))
+            assertEquals(listOf("e2"), recent!!.events.map { it.id })
+
+            val after = service.getSession(
+                key,
+                GetSessionConfig(afterTimestamp = Instant.fromEpochMilliseconds(1_500L)),
+            )
+            assertEquals(listOf("e2"), after!!.events.map { it.id })
+
+            assertEquals(1, service.listSessions("looma", "vault-1").sessions.size)
+            assertEquals(2, service.listEvents(key).events.size)
+
+            service.deleteSession(key)
+            assertNull(service.getSession(key, null))
+            assertTrue(service.listEvents(key).events.isEmpty())
+        } finally {
+            service.close()
+        }
+    }
+
+    @Test
+    fun desktopEmbeddingRuntimeNormalizesVectorsAndSupportsDelegate() = runTest {
+        val session = LocalModelSession(StaticMemoryMonitor())
+        val client = HttpClient(
+            MockEngine { _ ->
+                respond(
+                    content = "{\"data\":[{\"embedding\":[3.0,4.0]}]}",
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                )
+            },
+        )
+        val runtime = DesktopEmbeddingRuntime(
+            session = session,
+            httpClient = client,
+            configProvider = {
+                DesktopEmbeddingConfig(
+                    baseUrl = "http://127.0.0.1:11434/v1",
+                    modelId = "embeddinggemma",
+                    dimensions = 2,
+                )
+            },
+        )
+        assertTrue(runtime.isReady)
+        assertEquals("desktop-openai-compatible", runtime.backend)
+        val vec = runtime.query("hello")
+        assertEquals(2, vec.size)
+        assertTrue(abs(vec[0] - 0.6f) < 1e-4f)
+        assertTrue(abs(vec[1] - 0.8f) < 1e-4f)
+        client.close()
+
+        val delegateRuntime = DesktopEmbeddingRuntime(
+            session = session,
+            delegate = object : EmbeddingRuntime {
+                override val isReady: Boolean = true
+                override val backend: String = "onnx-directml"
+                override val dimensions: Int = 2
+                override suspend fun document(text: String, title: String): FloatArray = floatArrayOf(0f, 1f)
+                override suspend fun query(text: String): FloatArray = floatArrayOf(1f, 0f)
+                override fun close() = Unit
+            },
+        )
+        assertEquals("onnx-directml", delegateRuntime.backend)
+        assertEquals(1f, delegateRuntime.query("q")[0], 1e-5f)
+    }
+
+    @Test
+    fun desktopLocalInferenceRuntimeStreamsReasoningThinkTagsAndToolCalls() = runTest {
+        val session = LocalModelSession(StaticMemoryMonitor())
+        val sse = buildString {
+            append("data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"Check vault\"}}]}\n\n")
+            append("data: {\"choices\":[{\"delta\":{\"content\":\"<think>inline thought</think>Answer text\"}}]}\n\n")
+            append("data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"name\":\"list_notes\",\"arguments\":\"{\\\"limit\\\":5}\"}}]}}]}\n\n")
+            append("data: [DONE]\n\n")
+        }
+        val client = HttpClient(
+            MockEngine { _ ->
+                respond(
+                    content = sse,
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, ContentType.Text.EventStream.toString()),
+                )
+            },
+        )
+        val runtime = DesktopLocalInferenceRuntime(
+            session = session,
+            httpClient = client,
+            configProvider = {
+                DesktopLocalInferenceConfig(
+                    baseUrl = "http://127.0.0.1:11434/v1",
+                    thinkingModels = setOf("*"),
+                )
+            },
+        )
+        assertTrue(runtime.supportsThinking("gemma-3"))
+        val chunks = runtime.stream(
+            LocalInferenceRequest(
+                modelId = "gemma-3",
+                systemInstruction = "Be concise",
+                history = emptyList(),
+                lastMessage = LocalInferenceMessage(LocalInferenceRole.USER, "List notes"),
+                effort = ThinkingEffort.MEDIUM,
+                toolDescriptions = emptyList(),
+            ),
+        ).toList()
+
+        val thoughts = chunks.joinToString("") { it.thought }
+        val text = chunks.joinToString("") { it.text }
+        val toolCalls = chunks.flatMap { it.toolCalls }
+        assertTrue(thoughts.contains("Check vault"))
+        assertTrue(thoughts.contains("inline thought"))
+        assertEquals("Answer text", text)
+        assertEquals(1, toolCalls.size)
+        assertEquals("list_notes", toolCalls.single().name)
+        client.close()
+
+        val delegated = DesktopLocalInferenceRuntime(
+            session = session,
+            delegate = object : LocalInferenceRuntime {
+                override suspend fun <T> withGenerationLease(block: suspend () -> T): T = block()
+                override fun supportsThinking(modelId: String): Boolean = true
+                override fun cancelActive() = Unit
+                override suspend fun resetConversation() = Unit
+                override fun stream(request: LocalInferenceRequest): Flow<LocalInferenceChunk> =
+                    flowOf(LocalInferenceChunk(text = "from-native-delegate"))
+            },
+        )
+        val delegateChunks = delegated.stream(
+            LocalInferenceRequest(
+                modelId = "native",
+                systemInstruction = null,
+                history = emptyList(),
+                lastMessage = LocalInferenceMessage(LocalInferenceRole.USER, "hi"),
+                effort = ThinkingEffort.OFF,
+                toolDescriptions = emptyList(),
+            ),
+        ).toList()
+        assertEquals("from-native-delegate", delegateChunks.single().text)
+    }
+
+    @Test
+    fun adkAgentRuntimeRunsEndToEndOnDesktopWithKmpRoomSessionAndSqliteMemory() = runTest {
+        val appPaths = AppPaths(baseDir = tempFolder.newFolder("desktop-e2e"))
+        val vaultDir = tempFolder.newFolder("desktop-vault")
+        val vault = Vault(id = VaultId("desktop-vault-1"), rootPath = vaultDir.absolutePath)
+        val vaultProvider = FakeVaultProvider(vault)
+        val indexScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val indexDb = IndexDatabase.build(appPaths)
+        val noteFiles = NoteFiles()
+        val indexStore = IndexStore(indexDb, noteFiles)
+        val noteStore = NoteStore(vaults = vaultProvider, index = indexStore)
+        val noteIndex = NoteIndex(
+            store = indexStore,
+            files = noteFiles,
+            vaults = vaultProvider,
+            notes = noteStore,
+            scope = indexScope,
+        )
+        val session = LocalModelSession(StaticMemoryMonitor())
+
+        val localClient = HttpClient(
+            MockEngine { _ ->
+                val sse = buildString {
+                    append("data: {\"choices\":[{\"delta\":{\"content\":\"Desktop KMP agent ready!\"}}]}\n\n")
+                    append("data: [DONE]\n\n")
+                }
+                respond(
+                    content = sse,
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, ContentType.Text.EventStream.toString()),
+                )
+            },
+        )
+        val localRuntime = DesktopLocalInferenceRuntime(
+            session = session,
+            httpClient = localClient,
+            configProvider = {
+                DesktopLocalInferenceConfig(baseUrl = "http://127.0.0.1:11434/v1")
+            },
+        )
+        val sessionDb = AgentSessionDatabase.build(appPaths)
+        val sessionService = KmpRoomSessionService(sessionDb)
+        val memoryService = SqliteMemoryService(
+            databasePath = appPaths.databasePath("looma_agent_memory.db"),
+        )
+        val runtime = AdkAgentRuntime(
+            notes = noteStore,
+            noteIndex = noteIndex,
+            vaults = vaultProvider,
+            search = FakeNoteSearch(),
+            models = AgentModelFactory(httpClient = localClient, localRuntime = localRuntime),
+            localRuntime = localRuntime,
+            builtInSkills = ClasspathSkillSource(),
+            disabledSkills = { emptySet() },
+            sessionService = sessionService,
+            memoryService = memoryService,
+        )
+        try {
+            val updates = mutableListOf<AgentRunUpdate>()
+            val sessionId = runtime.run(
+                prompt = "Remember that our release codename is Aurora.",
+                connection = null,
+                modelId = "gemma-local",
+                effort = ThinkingEffort.OFF,
+                onUpdate = { updates += it },
+            )
+            assertTrue(sessionId.isNotBlank())
+            assertTrue(updates.any { it is AgentRunUpdate.Text && it.text.contains("Desktop KMP agent ready!") })
+
+            val sessions = runtime.listSessions(vault.id)
+            assertEquals(1, sessions.size)
+            assertEquals(sessionId, sessions.single().sessionId)
+            val messages = runtime.loadSession(vault.id, sessionId)
+            assertTrue(messages.size >= 2)
+
+            val recalled = memoryService.searchMemory(
+                appName = "looma_agent",
+                userId = vault.id.value,
+                query = "Desktop KMP agent",
+            ).memories
+            assertTrue(recalled.isNotEmpty())
+
+            val skills = runtime.listSkills(vault)
+            assertEquals(3, skills.size)
+        } finally {
+            runtime.close()
+            localClient.close()
+            indexScope.cancel()
+            indexDb.close()
+        }
+    }
+
+    private class StaticMemoryMonitor : SystemMemoryMonitor {
+        override fun totalRamBytes(): Long = 16L * 1024 * 1024 * 1024
+        override fun isLowMemoryDevice(): Boolean = false
+        override fun registerPressureListener(listener: () -> Unit): AutoCloseable = AutoCloseable {}
+    }
+
+    private class FakeVaultProvider(private val vault: Vault) : VaultProvider {
+        override suspend fun requireCurrentVault(): Vault = vault
+    }
+
+    private class FakeNoteSearch : NoteSearch {
+        override suspend fun keyword(query: String, limit: Int): NoteSearchOutcome =
+            NoteSearchOutcome.Found(emptyList())
+
+        override suspend fun semantic(query: String, limit: Int): NoteSearchOutcome =
+            NoteSearchOutcome.Found(emptyList())
+    }
+}

@@ -1,6 +1,7 @@
 package com.example.looma.feature.agent.data.local
 
 import android.content.Context
+import com.example.looma.core.localmodel.AndroidSystemMemoryMonitor
 import com.example.looma.core.localmodel.ModelDownloadWorkPort
 import com.example.looma.core.localmodel.ModelDownloadWorkState
 import com.example.looma.core.localmodel.ModelFileDownloader
@@ -36,7 +37,7 @@ internal data class InstalledLocalModel(
 internal class LocalModelRepository(
     private val context: Context,
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-    val catalog: GenerationModelCatalog = GenerationModelCatalog(context),
+    val catalog: GenerationModelCatalog = GenerationModelCatalog(AndroidSystemMemoryMonitor(context)),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val workPort: ModelDownloadWorkPort = AndroidModelDownloadWork(context),
 ) {

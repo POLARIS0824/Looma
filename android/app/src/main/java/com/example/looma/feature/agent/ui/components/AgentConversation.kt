@@ -272,9 +272,10 @@ private fun AssistantMessage(
             )
         }
         if (!running) {
-            if (message.failure != null) {
+            val failure = message.failure
+            if (failure != null) {
                 ErrorBanner(
-                    message = agentFailureText(message.failure),
+                    message = agentFailureText(failure),
                     actions = if (isLast && onRetry != null) {
                         {
                             ErrorBannerAction(

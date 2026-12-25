@@ -365,11 +365,12 @@ private fun ModelWheel(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        val preset = model.preset
                         Text(
-                            text = if (model.isLocal || model.preset == null) {
+                            text = if (model.isLocal || preset == null) {
                                 stringResource(Res.string.models_on_device_label)
                             } else {
-                                stringResource(model.preset.labelRes())
+                                stringResource(preset.labelRes())
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
