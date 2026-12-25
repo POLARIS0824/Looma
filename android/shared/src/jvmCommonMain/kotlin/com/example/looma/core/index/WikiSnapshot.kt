@@ -7,12 +7,12 @@ import com.example.looma.core.model.wiki.WikiGraph
 import com.example.looma.core.model.wiki.WikiNote
 import java.util.concurrent.atomic.AtomicReference
 
-internal class WikiSnapshot private constructor(
+class WikiSnapshot private constructor(
     val vaultId: VaultId,
     private val entries: Map<NoteId, Entry>,
     private val graphFactory: (List<WikiNote>, Map<NoteId, List<String>>) -> WikiGraph = ::WikiGraph,
 ) {
-    internal data class Entry(val title: String, val targets: List<String>)
+    data class Entry(val title: String, val targets: List<String>)
 
     constructor(vaultId: VaultId, notes: List<IndexedNote>) : this(
         vaultId = vaultId,

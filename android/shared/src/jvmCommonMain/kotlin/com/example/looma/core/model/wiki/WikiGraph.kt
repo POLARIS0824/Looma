@@ -23,7 +23,7 @@ data class WikiContext(
     private val byPath: Map<String, WikiNote>? = null,
     private val byName: Map<String, List<WikiNote>>? = null,
 ) {
-    internal fun localNote(destination: String): NoteId? {
+    fun localNote(destination: String): NoteId? {
         val path = LocalNoteLink.resolve(sourcePath ?: return null, destination) ?: return null
         return notes.firstOrNull { it.id.path == path }?.id
     }

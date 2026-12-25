@@ -23,6 +23,8 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Looma"
+include(":shared")
 include(":app")
+include(":desktopApp")
 include(":baselineprofile")
  

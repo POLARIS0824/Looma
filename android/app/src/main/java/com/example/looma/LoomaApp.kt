@@ -5,8 +5,8 @@ import android.app.Application
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
-import com.example.looma.core.http.createLoomaHttpClient
 import com.example.looma.core.index.IndexStore
+import com.example.looma.core.index.IndexStorePort
 import com.example.looma.core.index.NoteIndex
 import com.example.looma.core.index.db.IndexDatabase
 import com.example.looma.core.localmodel.LocalModelSession
@@ -14,6 +14,7 @@ import com.example.looma.core.note.NoteFiles
 import com.example.looma.core.note.NoteStore
 import com.example.looma.core.s3.S3Client
 import com.example.looma.core.ui.image.createImageLoader
+import com.example.looma.core.vault.VaultProvider
 import com.example.looma.core.vault.VaultRepository
 import com.example.looma.core.vault.VaultStorageAccess
 import com.example.looma.feature.agent.AgentModule
@@ -23,6 +24,7 @@ import com.example.looma.feature.note.NoteModule
 import com.example.looma.feature.search.SearchModule
 import com.example.looma.feature.settings.SettingsModule
 import com.example.looma.feature.sync.SyncModule
+import io.ktor.client.HttpClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -32,13 +34,23 @@ class LoomaApp : Application(), SingletonImageLoader.Factory {
     val vaultStorage by lazy { VaultStorageAccess(this) }
     val vaults by lazy { VaultRepository(this, vaultStorage, appScope) }
 
-    private val noteFiles by lazy { NoteFiles() }
-    private val indexStore by lazy { IndexStore(IndexDatabase.build(this), noteFiles) }
-    val notes by lazy { NoteStore(vaults, indexStore) }
-    val noteIndex by lazy { NoteIndex(indexStore, noteFiles, vaults, notes, appScope) }
+    val graph by lazy {
+        LoomaGraph.create(
+            object : LoomaPlatformBindings {
+                override val appScope: CoroutineScope get() = this@LoomaApp.appScope
+                override val vaults: VaultProvider get() = this@LoomaApp.vaults
+                override fun createIndexStore(noteFiles: NoteFiles): IndexStorePort =
+                    IndexStore(IndexDatabase.build(this@LoomaApp), noteFiles)
+            },
+        )
+    }
 
-    val httpClient by lazy { createLoomaHttpClient() }
-    val s3Client by lazy { S3Client(httpClient) }
+    private val noteFiles: NoteFiles get() = graph.noteFiles
+    val notes: NoteStore get() = graph.notes
+    val noteIndex: NoteIndex get() = graph.noteIndex
+
+    val httpClient: HttpClient get() = graph.httpClient
+    val s3Client: S3Client get() = graph.s3Client
     val imageBed by lazy { ImageBedModule(this, notes, s3Client) }
     val sync by lazy { SyncModule(this, vaults, notes, s3Client) }
 

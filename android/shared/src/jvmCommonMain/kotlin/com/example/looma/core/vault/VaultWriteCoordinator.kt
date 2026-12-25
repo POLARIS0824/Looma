@@ -10,7 +10,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** 统一写入入口 */
-internal object VaultWriteCoordinator {
+object VaultWriteCoordinator {
     private val gates = ConcurrentHashMap<VaultId, Mutex>()
 
     suspend fun <T> write(vault: Vault, block: suspend () -> T): T =

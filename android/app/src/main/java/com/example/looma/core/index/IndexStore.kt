@@ -35,17 +35,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-internal data class IndexDelta(
-    val vaultId: VaultId,
-    val upserts: List<IndexedNote> = emptyList(),
-    val removed: List<NotePath> = emptyList(),
-)
-
-internal data class IndexedListingNote(
-    val entry: NoteEntry,
-    val fingerprint: FileFingerprint,
-)
-
 internal class IndexStore(
     private val database: IndexDatabase,
     private val files: NoteFiles,
@@ -53,7 +42,7 @@ internal class IndexStore(
     private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val wikiGraphFactory: (List<WikiNote>, Map<NoteId, List<String>>) -> WikiGraph = ::WikiGraph,
     private val wikiSnapshotLoader: (suspend (VaultId) -> WikiSnapshot)? = null,
-) : NoteIndexPort {
+) : IndexStorePort {
     private data class VersionedWikiSnapshot(
         val vaultId: VaultId,
         val version: Long,
@@ -75,7 +64,7 @@ internal class IndexStore(
         extraBufferCapacity = 64,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
-    val changes: SharedFlow<IndexChange> = _changes.asSharedFlow()
+    override val changes: SharedFlow<IndexChange> = _changes.asSharedFlow()
 
     override suspend fun apply(change: NoteChange) {
         if (change.changed.isEmpty() && change.removed.isEmpty()) return
@@ -126,7 +115,7 @@ internal class IndexStore(
         }
     }
 
-    suspend fun wikiContext(id: NoteId): WikiContext {
+    override suspend fun wikiContext(id: NoteId): WikiContext {
         while (true) {
             currentCoroutineContext().ensureActive()
             var capturedVersion = 0L
@@ -205,7 +194,7 @@ internal class IndexStore(
         }
     }
 
-    suspend fun loadListing(vaultId: VaultId): List<IndexedListingNote> {
+    override suspend fun loadListing(vaultId: VaultId): List<IndexedListingNote> {
         val key = vaultId.value
         return database.withTransaction {
             val tagsByPath = dao.tags(key).groupBy({ it.notePath }, { it.tag })
@@ -259,10 +248,10 @@ internal class IndexStore(
         }
     }
 
-    suspend fun version(vaultId: VaultId): Long =
+    override suspend fun version(vaultId: VaultId): Long =
         writeMutex.withLock { synchronized(stateLock) { versions[vaultId] ?: 0L } }
 
-    suspend fun applyIfVersion(vault: Vault, delta: IndexDelta, expectedVersion: Long): Boolean {
+    override suspend fun applyIfVersion(vault: Vault, delta: IndexDelta, expectedVersion: Long): Boolean {
         val newVersion = commit(delta, expectedVersion) ?: return false
         if (delta.upserts.isNotEmpty() || delta.removed.isNotEmpty()) {
             _changes.tryEmit(
@@ -341,12 +330,3 @@ internal class IndexStore(
         const val MAX_SQL_PATHS = 500
     }
 }
-
-internal fun IndexedNote.toEntry() = NoteEntry(
-    id = id,
-    title = title,
-    modifiedAt = modifiedAt,
-    tags = tags.toSet(),
-    coverPath = coverPath,
-    markdownSnippet = snippet,
-)

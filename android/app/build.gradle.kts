@@ -29,7 +29,7 @@ android {
         minSdk = 28
         targetSdk = 37
         versionCode = 4
-        versionName = "0.5.0"
+        versionName = providers.gradleProperty("looma.versionName").get()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -141,6 +141,7 @@ ksp {
 }
 
 dependencies {
+    implementation(project(":shared"))
     baselineProfile(project(":baselineprofile"))
     implementation(libs.androidx.profileinstaller)
     implementation(libs.litertlm.android)
@@ -205,40 +206,8 @@ dependencies {
 
 val verifyTypography = tasks.register("verifyTypography") {
     group = "verification"
-    description = "Fails when a screen hardcodes a font size, weight or family instead of using LoomaTokens."
-    val sourceDir = file("src/main/java/com/example/looma")
-    val exempt = listOf("core/ui/theme/", "core/ui/markdown/")
-    inputs.dir(sourceDir)
-    doLast {
-        val forbidden = listOf(
-            "fontSize =",
-            "lineHeight =",
-            "fontWeight =",
-            "fontFamily =",
-            "FontWeight.",
-            "TextStyle(",
-        )
-        val offenders = mutableListOf<String>()
-        sourceDir.walkTopDown()
-            .filter { it.isFile && it.extension == "kt" }
-            .forEach { file ->
-                val relative = file.relativeTo(sourceDir).invariantSeparatorsPath
-                if (exempt.none { relative.startsWith(it) }) {
-                    file.readLines().forEachIndexed { index, line ->
-                        val code = line.substringBefore("//")
-                        if (forbidden.any { code.contains(it) }) {
-                            offenders += "$relative:${index + 1}  ${line.trim()}"
-                        }
-                    }
-                }
-            }
-        if (offenders.isNotEmpty()) {
-            throw GradleException(
-                "字体值只能写在 ui/theme/LoomaTokens.kt 里，下面这些地方自己写了：\n" +
-                    offenders.joinToString("\n"),
-            )
-        }
-    }
+    description = "Delegates to root verifyTypography across all KMP and app shell modules."
+    dependsOn(rootProject.tasks.named("verifyTypography"))
 }
 
 tasks.matching { it.name == "check" }.configureEach { dependsOn(verifyTypography) }
@@ -251,47 +220,8 @@ tasks.matching {
 
 val verifyFeatureBoundaries = tasks.register("verifyFeatureBoundaries") {
     group = "verification"
-    description = "Fails when core/feature dependency boundaries are violated."
-    val sourceDir = file("src/main/java/com/example/looma")
-    inputs.dir(sourceDir)
-    doLast {
-        val featureImport = Regex("""^import com\.example\.looma\.feature\.(\w+)\.(\w+)""")
-        val dataImport = Regex("""^import com\.example\.looma\.data\.""")
-        val indexImport = Regex("""^import com\.example\.looma\.core\.index\.""")
-        val androidImport = Regex("""^import (android|androidx)\.""")
-        val offenders = mutableListOf<String>()
-        sourceDir.walkTopDown()
-            .filter { it.isFile && it.extension == "kt" }
-            .forEach { file ->
-                val relative = file.relativeTo(sourceDir).invariantSeparatorsPath
-                val owner = when {
-                    relative.startsWith("core/") -> "core"
-                    relative.startsWith("feature/") -> relative.split('/')[1]
-                    else -> return@forEach
-                }
-                val forbidIndex = relative.startsWith("core/note/") || relative.startsWith("core/model/")
-                val forbidAndroid = relative.startsWith("core/markdown/")
-                file.readLines().forEachIndexed { index, line ->
-                    val trimmed = line.trim()
-                    if (dataImport.containsMatchIn(trimmed)) {
-                        offenders += "$relative:${index + 1}  $trimmed"
-                    }
-                    if (forbidIndex && indexImport.containsMatchIn(trimmed)) {
-                        offenders += "$relative:${index + 1}  $trimmed"
-                    }
-                    if (forbidAndroid && androidImport.containsMatchIn(trimmed)) {
-                        offenders += "$relative:${index + 1}  $trimmed"
-                    }
-                    val match = featureImport.find(trimmed) ?: return@forEachIndexed
-                    val (feature, layer) = match.destructured
-                    val allowed = owner != "core" && (feature == owner || layer == "api")
-                    if (!allowed) offenders += "$relative:${index + 1}  $trimmed"
-                }
-            }
-        if (offenders.isNotEmpty()) {
-            throw GradleException("Feature boundary violations:\n" + offenders.joinToString("\n"))
-        }
-    }
+    description = "Delegates to root verifyFeatureBoundaries across all KMP and app shell modules."
+    dependsOn(rootProject.tasks.named("verifyFeatureBoundaries"))
 }
 
 tasks.matching { it.name == "check" }.configureEach { dependsOn(verifyFeatureBoundaries) }

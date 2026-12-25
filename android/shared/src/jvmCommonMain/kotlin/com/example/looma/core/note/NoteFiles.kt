@@ -142,7 +142,7 @@ open class NoteFiles {
     }
 }
 
-internal fun File.isInside(rootDir: File): Boolean = runCatching {
+fun File.isInside(rootDir: File): Boolean = runCatching {
     canonicalFile.toPath().startsWith(rootDir.toPath())
 }.getOrDefault(false)
 

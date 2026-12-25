@@ -7,7 +7,7 @@ import com.example.looma.core.model.VaultFolder
 import com.example.looma.core.model.wiki.WikiContext
 import com.example.looma.core.note.NoteFiles
 import com.example.looma.core.note.NoteStore
-import com.example.looma.core.vault.VaultRepository
+import com.example.looma.core.vault.VaultProvider
 import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -48,10 +48,10 @@ sealed interface IndexChange {
     ) : IndexChange
 }
 
-class NoteIndex internal constructor(
-    private val store: IndexStore,
+class NoteIndex(
+    private val store: IndexStorePort,
     files: NoteFiles,
-    private val vaults: VaultRepository,
+    private val vaults: VaultProvider,
     private val notes: NoteStore,
     scope: CoroutineScope,
 ) {

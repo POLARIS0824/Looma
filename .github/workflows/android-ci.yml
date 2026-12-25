@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - dev
+      - kmp
     paths:
       - 'android/**'
       - '.github/workflows/android-ci.yml'
@@ -12,13 +13,14 @@ on:
     branches:
       - main
       - dev
+      - kmp
     paths:
       - 'android/**'
       - '.github/workflows/android-ci.yml'
   workflow_dispatch:
 
 concurrency:
-  # Only PR runs get cancelled, so a main-branch run always finishes.
+  # Only PR runs get cancelled, so a branch run always finishes.
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
@@ -31,7 +33,7 @@ defaults:
 
 jobs:
   verify:
-    name: Build, unit tests, lint
+    name: Android build, unit tests, lint
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -50,7 +52,7 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          cache-read-only: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/dev' }}
+          cache-read-only: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/dev' && github.ref != 'refs/heads/kmp' }}
 
       - name: Make gradlew executable (no exec bit in git)
         run: chmod +x gradlew
@@ -59,10 +61,10 @@ jobs:
         run: ./gradlew :app:assembleDebug --stacktrace
 
       - name: Run unit tests
-        run: ./gradlew :app:testDebugUnitTest --stacktrace
+        run: ./gradlew :shared:testAndroidHostTest :app:testDebugUnitTest --stacktrace
 
       - name: Run lint and custom checks
-        run: ./gradlew :app:lintDebug :app:verifyTypography :app:verifyFeatureBoundaries --stacktrace
+        run: ./gradlew :app:lintDebug verifyTypography verifyFeatureBoundaries --stacktrace
 
       - name: Build release APK (R8, debug-signed fallback)
         run: ./gradlew :app:assembleRelease --stacktrace
@@ -75,6 +77,48 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
           path: |
+            android/shared/build/reports/tests/
+            android/shared/build/test-results/
             android/app/build/reports/tests/
             android/app/build/test-results/
             android/app/build/reports/lint-results-debug.html
+
+  desktop-verify:
+    name: Desktop JVM build, unit tests, Windows packaging
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/dev' && github.ref != 'refs/heads/kmp' }}
+
+      - name: Compile, test, and verify boundaries
+        shell: pwsh
+        run: .\gradlew.bat :shared:desktopTest :desktopApp:compileKotlin :desktopApp:test verifyTypography verifyFeatureBoundaries --stacktrace
+
+      - name: Verify Windows MSI and EXE packaging
+        shell: pwsh
+        run: .\gradlew.bat :desktopApp:packageMsi :desktopApp:packageExe --stacktrace
+
+      - name: Upload desktop test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-verify-${{ github.run_id }}
+          retention-days: 7
+          if-no-files-found: ignore
+          path: |
+            android/shared/build/reports/tests/
+            android/shared/build/test-results/
+            android/desktopApp/build/reports/tests/
+            android/desktopApp/build/test-results/
