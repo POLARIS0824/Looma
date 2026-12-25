@@ -69,8 +69,6 @@ internal class SyncStalledRelocationException(
     val stalled: StalledRelocation,
 ) : IOException("Stalled relocation prevents sync: ${stalled.journalId}")
 
-internal class SyncVaultChangedException : IOException("Active vault changed during sync")
-
 internal class SyncNotConfiguredException : IOException("Vault sync is not configured")
 
 internal fun S3SyncConfig.toEndpointConfig(): S3EndpointConfig = S3EndpointConfig(

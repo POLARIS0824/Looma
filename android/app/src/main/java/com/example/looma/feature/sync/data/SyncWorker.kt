@@ -7,7 +7,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
-import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
@@ -21,6 +20,7 @@ import com.example.looma.R
 import com.example.looma.core.model.VaultId
 import com.example.looma.core.s3.S3ErrorKind
 import com.example.looma.core.s3.S3Exception
+import com.example.looma.core.work.WorkProgressThrottler
 import com.example.looma.feature.sync.data.SyncWork.Companion.COMPLETED
 import com.example.looma.feature.sync.data.SyncWork.Companion.PHASE
 import com.example.looma.feature.sync.data.SyncWork.Companion.TOTAL
@@ -47,8 +47,7 @@ class SyncWorker(context: Context, parameters: WorkerParameters) :
 
     private val repository get() = (applicationContext as LoomaApp).sync.repository
     private var foreground = false
-    private var lastUpdateAt: Long? = null
-    private var lastPhase: SyncPhase? = null
+    private val progressThrottler = WorkProgressThrottler<SyncPhase>()
 
     override suspend fun doWork(): Result {
         val vaultId = inputData.getString(VAULT_ID) ?: return Result.failure()
@@ -88,11 +87,7 @@ class SyncWorker(context: Context, parameters: WorkerParameters) :
     }
 
     private suspend fun updateProgress(phase: SyncPhase, completed: Int, total: Int) {
-        val now = SystemClock.elapsedRealtime()
-        val previous = lastUpdateAt
-        val phaseChanged = phase != lastPhase
-        val finished = total > 0 && completed >= total
-        if (!phaseChanged && !finished && previous != null && now - previous < PROGRESS_THROTTLE_MS) return
+        if (!progressThrottler.shouldEmit(phase, completed, total)) return
         setProgress(
             workDataOf(
                 PHASE to phase.name,
@@ -101,8 +96,6 @@ class SyncWorker(context: Context, parameters: WorkerParameters) :
             ),
         )
         if (foreground) foreground = publishForeground(phase, completed, total)
-        lastUpdateAt = now
-        lastPhase = phase
     }
 
     private suspend fun foregroundInfo(phase: SyncPhase, completed: Int, total: Int): ForegroundInfo {
@@ -141,7 +134,6 @@ class SyncWorker(context: Context, parameters: WorkerParameters) :
 
     companion object {
         private const val CHANNEL_ID = "vault_sync_tasks"
-        private const val PROGRESS_THROTTLE_MS = 400L
     }
 }
 

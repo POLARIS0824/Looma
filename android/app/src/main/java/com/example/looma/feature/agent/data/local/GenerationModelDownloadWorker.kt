@@ -7,7 +7,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
-import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
@@ -18,6 +17,7 @@ import androidx.work.workDataOf
 import com.example.looma.LoomaApp
 import com.example.looma.MainActivity
 import com.example.looma.R
+import com.example.looma.core.work.WorkProgressThrottler
 import com.example.looma.shared.resources.Res
 import com.example.looma.shared.resources.models_work_channel
 import com.example.looma.shared.resources.models_work_download
@@ -31,7 +31,7 @@ import org.jetbrains.compose.resources.getString
 class GenerationModelDownloadWorker(context: Context, parameters: WorkerParameters) :
     CoroutineWorker(context, parameters) {
     private var foreground = false
-    private var lastUpdateAt: Long? = null
+    private val progressThrottler = WorkProgressThrottler<Unit>()
 
     override suspend fun doWork(): Result {
         val id = inputData.getString(MODEL_ID) ?: return Result.failure()
@@ -51,12 +51,9 @@ class GenerationModelDownloadWorker(context: Context, parameters: WorkerParamete
     }
 
     private suspend fun updateProgress(name: String, progress: Int) {
-        val now = SystemClock.elapsedRealtime()
-        val previous = lastUpdateAt
-        if (previous != null && progress < 100 && now - previous < 400) return
+        if (!progressThrottler.shouldEmit(Unit, progress, 100)) return
         setProgress(workDataOf(PROGRESS to progress))
         if (foreground) foreground = publishForeground(name, progress)
-        lastUpdateAt = now
     }
 
     private suspend fun publishForeground(name: String, progress: Int): Boolean = try {
