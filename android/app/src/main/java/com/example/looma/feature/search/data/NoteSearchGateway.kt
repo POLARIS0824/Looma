@@ -2,7 +2,9 @@ package com.example.looma.feature.search.data
 
 import com.example.looma.core.index.NoteEntry
 import com.example.looma.core.index.NoteIndex
+import com.example.looma.core.index.NoteListing
 import com.example.looma.core.localmodel.LocalModelBusyException
+import com.example.looma.core.model.Vault
 import com.example.looma.core.vault.VaultRepository
 import com.example.looma.feature.search.api.NoteSearch
 import com.example.looma.feature.search.api.NoteSearchHit
@@ -26,7 +28,7 @@ internal class NoteSearchGateway(
         if (keyword.isEmpty() || limit <= 0) return NoteSearchOutcome.Found(emptyList())
         return try {
             val vault = vaults.requireCurrentVault()
-            val listing = noteIndex.refresh()
+            val listing = listingFor(vault)
             val candidates = listing.items.filter { it.id.vaultId == vault.id }
             val byId = candidates.associateBy { it.id }
             val hits = keywordSearcher.search(keyword, candidates, limit)
@@ -59,10 +61,10 @@ internal class NoteSearchGateway(
         }
         return try {
             val vault = vaults.requireCurrentVault()
-            val listing = noteIndex.refresh()
+            val listing = listingFor(vault)
             val candidates: List<NoteEntry> = listing.items.filter { it.id.vaultId == vault.id }
             val byId = candidates.associateBy { it.id }
-            val results = semanticSearch.search(text, candidates).take(limit)
+            val results = semanticSearch.search(text, candidates, limit)
             if (vaults.requireCurrentVault().id != vault.id) {
                 return NoteSearchOutcome.Unavailable(NoteSearchUnavailable.VAULT_CHANGED)
             }
@@ -94,5 +96,13 @@ internal class NoteSearchGateway(
         } catch (_: Exception) {
             NoteSearchOutcome.Unavailable(NoteSearchUnavailable.FAILED)
         }
+    }
+
+    private suspend fun listingFor(vault: Vault): NoteListing {
+        val inMemory = noteIndex.listing.value?.takeIf { it.vault == vault }
+        if (inMemory != null) return inMemory
+        val cached = noteIndex.loadCached()?.takeIf { it.vault == vault }
+        if (cached != null) return cached
+        return noteIndex.refresh()
     }
 }

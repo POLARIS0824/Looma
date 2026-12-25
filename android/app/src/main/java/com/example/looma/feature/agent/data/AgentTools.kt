@@ -1,10 +1,11 @@
 package com.example.looma.feature.agent.data
 
-import com.example.looma.core.index.NoteIndex
 import com.example.looma.core.model.NoteId
 import com.example.looma.core.model.NotePath
 import com.example.looma.core.model.VaultId
 import com.example.looma.core.note.NoteStore
+import com.example.looma.core.note.VaultFileException
+import com.example.looma.core.note.VaultFileFailure
 import com.example.looma.core.vault.VaultRepository
 import com.example.looma.feature.agent.domain.AgentToolNames
 import com.example.looma.feature.search.api.NoteSearch
@@ -22,12 +23,11 @@ import kotlinx.coroutines.CancellationException
 internal fun loomaAgentTools(
     vaultId: VaultId,
     notes: NoteStore,
-    noteIndex: NoteIndex,
     vaults: VaultRepository,
     search: NoteSearch,
 ): List<BaseTool> = listOf(
     SearchNotesTool(vaultId, vaults, search),
-    ReadNoteTool(vaultId, notes, noteIndex, vaults),
+    ReadNoteTool(vaultId, notes, vaults),
     SemanticSearchTool(vaultId, vaults, search),
 )
 
@@ -69,7 +69,6 @@ private class SearchNotesTool(
 private class ReadNoteTool(
     private val vaultId: VaultId,
     private val notes: NoteStore,
-    private val noteIndex: NoteIndex,
     private val vaults: VaultRepository,
 ) : BaseTool(
     name = AgentToolNames.READ_NOTE,
@@ -95,25 +94,28 @@ private class ReadNoteTool(
         if (!vaults.isCurrent(vaultId)) return vaultChanged()
         val id = NoteId(vaultId, NotePath(path))
 
-        val listing = try {
-            noteIndex.refresh()
-        } catch (cancel: CancellationException) {
-            throw cancel
-        } catch (_: Exception) {
-            return toolError("notes_unavailable", "the note index could not be read")
-        }
-        if (!vaults.isCurrent(vaultId)) return vaultChanged()
-        if (listing.items.none { it.id == id }) {
-            return toolError("note_not_found", "no readable note exists at that path in the current vault")
-        }
-
         val note = try {
             notes.read(id)
         } catch (cancel: CancellationException) {
             throw cancel
+        } catch (error: VaultFileException) {
+            if (!vaults.isCurrent(vaultId)) return vaultChanged()
+            return when (error.failure) {
+                VaultFileFailure.NOT_FOUND ->
+                    toolError("note_not_found", "no readable note exists at that path in the current vault")
+                VaultFileFailure.INVALID_PATH ->
+                    toolError("invalid_path", "path must be a relative note path returned by a search tool")
+                else ->
+                    toolError("note_unreadable", "the note could not be read")
+            }
         } catch (_: IOException) {
+            if (!vaults.isCurrent(vaultId)) return vaultChanged()
             return toolError("note_unreadable", "the note could not be read")
         } catch (_: IllegalArgumentException) {
+            if (!vaults.isCurrent(vaultId)) return vaultChanged()
+            return toolError("note_unreadable", "the note could not be read")
+        } catch (_: IllegalStateException) {
+            if (!vaults.isCurrent(vaultId)) return vaultChanged()
             return toolError("note_unreadable", "the note could not be read")
         }
         if (!vaults.isCurrent(vaultId)) return vaultChanged()
