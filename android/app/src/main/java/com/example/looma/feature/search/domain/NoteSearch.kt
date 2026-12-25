@@ -214,7 +214,7 @@ private fun matchOf(
     return SearchMatch(prefix + context + suffix, ranges)
 }
 
-private fun plainText(line: String): String {
+internal fun plainText(line: String): String {
     val firstNonSpace = line.firstNonWhitespaceIndex()
     if (firstNonSpace < 0) return ""
     val firstChar = line[firstNonSpace]
@@ -285,7 +285,7 @@ private fun wikiLabel(link: String): String {
 }
 
 internal const val DEFAULT_MAX_MATCHES = 3
-private const val MAX_MARKDOWN_CONTEXT_CHARS = 2_048
+internal const val MAX_MARKDOWN_CONTEXT_CHARS = 2_048
 private const val MAX_MATCH_CHARS = 140
 private const val LEAD_CHARS = 28
 private const val ELLIPSIS = "\u2026"
