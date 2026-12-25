@@ -1,7 +1,8 @@
 package com.example.looma.feature.imagebed.ui
 
-import androidx.annotation.DrawableRes
-import androidx.annotation.StringRes
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.DrawableResource
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -29,15 +30,54 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.ic_arrow_back
+import com.example.looma.shared.resources.ic_cloud
+import com.example.looma.shared.resources.ic_editor_image
+import com.example.looma.shared.resources.ic_folder
+import com.example.looma.shared.resources.nav_back
+import com.example.looma.shared.resources.settings_image_bed
+import com.example.looma.shared.resources.settings_image_bed_configure
+import com.example.looma.shared.resources.settings_image_bed_configured
+import com.example.looma.shared.resources.settings_image_bed_credentials_unavailable
+import com.example.looma.shared.resources.settings_image_bed_edit_config
+import com.example.looma.shared.resources.settings_image_bed_intro
+import com.example.looma.shared.resources.settings_image_bed_intro_title
+import com.example.looma.shared.resources.settings_image_bed_not_configured
+import com.example.looma.shared.resources.settings_image_bed_options_section
+import com.example.looma.shared.resources.settings_image_bed_sheet_title
+import com.example.looma.shared.resources.settings_image_bed_storage_section
+import com.example.looma.shared.resources.settings_image_compress
+import com.example.looma.shared.resources.settings_image_compress_desc
+import com.example.looma.shared.resources.settings_image_compress_quality
+import com.example.looma.shared.resources.settings_image_convert_webp
+import com.example.looma.shared.resources.settings_image_convert_webp_desc
+import com.example.looma.shared.resources.settings_image_destination
+import com.example.looma.shared.resources.settings_image_destination_bed
+import com.example.looma.shared.resources.settings_image_destination_bed_desc
+import com.example.looma.shared.resources.settings_image_destination_bed_unavailable
+import com.example.looma.shared.resources.settings_image_destination_local
+import com.example.looma.shared.resources.settings_image_destination_local_desc
+import com.example.looma.shared.resources.settings_image_encode_url
+import com.example.looma.shared.resources.settings_image_encode_url_desc
+import com.example.looma.shared.resources.settings_image_link_format
+import com.example.looma.shared.resources.settings_image_naming_preview
+import com.example.looma.shared.resources.settings_image_naming_rule
+import com.example.looma.shared.resources.settings_image_overwrite_existing
+import com.example.looma.shared.resources.settings_image_overwrite_existing_desc
+import com.example.looma.shared.resources.settings_image_url_suffix
+import com.example.looma.shared.resources.settings_image_url_suffix_none
+import com.example.looma.shared.resources.settings_sync_status_ready
+import com.example.looma.shared.resources.settings_sync_status_unavailable
+import com.example.looma.shared.resources.settings_sync_test
 import com.example.looma.core.ui.components.FeatureAction
 import com.example.looma.core.ui.components.FeatureActionStyle
 import com.example.looma.core.ui.components.FeaturePage
@@ -175,18 +215,18 @@ fun ImageBedSettingsScreen(
     val isConfigured = !settings.s3CredentialsUnavailable && connection.isConfigured
 
     FeaturePage(
-        iconRes = R.drawable.ic_editor_image,
-        title = stringResource(R.string.settings_image_bed_intro_title),
-        subtitle = stringResource(R.string.settings_image_bed_intro),
+        iconRes = Res.drawable.ic_editor_image,
+        title = stringResource(Res.string.settings_image_bed_intro_title),
+        subtitle = stringResource(Res.string.settings_image_bed_intro),
         modifier = modifier,
         topBar = { scrollBehavior ->
             TopAppBar(
-                title = { Text(stringResource(R.string.settings_image_bed)) },
+                title = { Text(stringResource(Res.string.settings_image_bed)) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateUp, shapes = IconButtonDefaults.shapes()) {
                         Icon(
-                            painter = painterResource(R.drawable.ic_arrow_back),
-                            contentDescription = stringResource(R.string.nav_back),
+                            painter = painterResource(Res.drawable.ic_arrow_back),
+                            contentDescription = stringResource(Res.string.nav_back),
                         )
                     }
                 },
@@ -252,15 +292,15 @@ private fun FlowRowScope.ImageBedActions(
 ) {
     FeatureAction(
         text = stringResource(
-            if (isConfigured) R.string.settings_image_bed_edit_config
-            else R.string.settings_image_bed_configure,
+            if (isConfigured) Res.string.settings_image_bed_edit_config
+            else Res.string.settings_image_bed_configure,
         ),
         onClick = onOpenConfig,
         style = if (isConfigured) FeatureActionStyle.Tonal else FeatureActionStyle.Filled,
     )
     if (isConfigured) {
         FeatureAction(
-            text = stringResource(R.string.settings_sync_test),
+            text = stringResource(Res.string.settings_sync_test),
             onClick = { onTestConnection(connection) },
             style = FeatureActionStyle.Filled,
             enabled = testState !is S3ConnectionTestState.Testing,
@@ -271,70 +311,70 @@ private fun FlowRowScope.ImageBedActions(
 @Composable
 private fun imageBedStatus(settings: ImageBedSettings): FeatureStatus {
     val connection = settings.s3.connection
-    val title = stringResource(R.string.settings_image_bed)
+    val title = stringResource(Res.string.settings_image_bed)
     if (settings.s3CredentialsUnavailable) {
         return FeatureStatus(
-            label = stringResource(R.string.settings_sync_status_unavailable),
+            label = stringResource(Res.string.settings_sync_status_unavailable),
             title = title,
-            detail = stringResource(R.string.settings_image_bed_credentials_unavailable),
+            detail = stringResource(Res.string.settings_image_bed_credentials_unavailable),
             tone = FeatureStatusTone.Error,
         )
     }
     if (settings.target == ImageUploadTarget.LocalAttachment) {
         val note = if (connection.isConfigured) {
             stringResource(
-                R.string.settings_image_bed_configured,
+                Res.string.settings_image_bed_configured,
                 connection.bucket,
                 connection.publicBaseUrl.ifBlank { connection.endpoint },
             )
         } else {
-            stringResource(R.string.settings_image_bed_not_configured)
+            stringResource(Res.string.settings_image_bed_not_configured)
         }
         return FeatureStatus(
-            label = stringResource(R.string.settings_image_destination_local),
-            title = stringResource(R.string.settings_image_destination_local),
-            detail = stringResource(R.string.settings_image_destination_local_desc),
+            label = stringResource(Res.string.settings_image_destination_local),
+            title = stringResource(Res.string.settings_image_destination_local),
+            detail = stringResource(Res.string.settings_image_destination_local_desc),
             note = note,
         )
     }
     if (!connection.isConfigured) {
         return FeatureStatus(
-            label = stringResource(R.string.settings_image_bed_not_configured),
+            label = stringResource(Res.string.settings_image_bed_not_configured),
             title = title,
-            detail = stringResource(R.string.settings_image_bed_not_configured),
+            detail = stringResource(Res.string.settings_image_bed_not_configured),
         )
     }
     return FeatureStatus(
-        label = stringResource(R.string.settings_sync_status_ready),
+        label = stringResource(Res.string.settings_sync_status_ready),
         title = title,
         detail = stringResource(
-            R.string.settings_image_bed_configured,
+            Res.string.settings_image_bed_configured,
             connection.bucket,
             connection.publicBaseUrl.ifBlank { connection.endpoint },
         ),
-        note = stringResource(R.string.settings_image_destination_bed_desc),
+        note = stringResource(Res.string.settings_image_destination_bed_desc),
     )
 }
 
 private data class UploadTargetOption(
     val target: ImageUploadTarget,
-    @DrawableRes val iconRes: Int,
-    @StringRes val labelRes: Int,
-    @StringRes val descRes: Int,
+    val iconRes: DrawableResource,
+    val labelRes: StringResource,
+    val descRes: StringResource,
 )
 
 private val UploadTargetOptions = listOf(
     UploadTargetOption(
         target = ImageUploadTarget.LocalAttachment,
-        iconRes = R.drawable.ic_folder,
-        labelRes = R.string.settings_image_destination_local,
-        descRes = R.string.settings_image_destination_local_desc,
+        iconRes = Res.drawable.ic_folder,
+        labelRes = Res.string.settings_image_destination_local,
+        descRes = Res.string.settings_image_destination_local_desc,
     ),
     UploadTargetOption(
         target = ImageUploadTarget.ImageBed,
-        iconRes = R.drawable.ic_cloud,
-        labelRes = R.string.settings_image_destination_bed,
-        descRes = R.string.settings_image_destination_bed_desc,
+        iconRes = Res.drawable.ic_cloud,
+        labelRes = Res.string.settings_image_destination_bed,
+        descRes = Res.string.settings_image_destination_bed_desc,
     ),
 )
 
@@ -345,7 +385,7 @@ private fun UploadDestinationSection(
     onSelect: (ImageUploadTarget) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
-        SectionHeader(title = stringResource(R.string.settings_image_destination))
+        SectionHeader(title = stringResource(Res.string.settings_image_destination))
         Column(
             modifier = Modifier.selectableGroup(),
             verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
@@ -354,7 +394,7 @@ private fun UploadDestinationSection(
                 val selected = current == option.target
                 val enabled = option.target != ImageUploadTarget.ImageBed || imageBedEnabled
                 val supportingText = if (!enabled) {
-                    stringResource(R.string.settings_image_destination_bed_unavailable)
+                    stringResource(Res.string.settings_image_destination_bed_unavailable)
                 } else {
                     stringResource(option.descRes)
                 }
@@ -393,15 +433,15 @@ private fun ImageBedStorageSection(
     val connection = settings.s3.connection
     val description = when {
         settings.s3CredentialsUnavailable ->
-            stringResource(R.string.settings_image_bed_credentials_unavailable)
+            stringResource(Res.string.settings_image_bed_credentials_unavailable)
         connection.isConfigured -> stringResource(
-            R.string.settings_image_bed_configured,
+            Res.string.settings_image_bed_configured,
             connection.bucket,
             connection.endpoint,
         )
-        else -> stringResource(R.string.settings_image_bed_not_configured)
+        else -> stringResource(Res.string.settings_image_bed_not_configured)
     }
-    SettingsGroup(title = stringResource(R.string.settings_image_bed_storage_section)) {
+    SettingsGroup(title = stringResource(Res.string.settings_image_bed_storage_section)) {
         SegmentedListItem(
             onClick = onOpenConfig,
             shapes = ListItemDefaults.segmentedShapes(0, 1),
@@ -411,13 +451,13 @@ private fun ImageBedStorageSection(
             modifier = Modifier.fillMaxWidth(),
             leadingContent = {
                 Icon(
-                    painter = painterResource(R.drawable.ic_cloud),
+                    painter = painterResource(Res.drawable.ic_cloud),
                     contentDescription = null,
                 )
             },
             supportingContent = { Text(description) },
         ) {
-            Text(stringResource(R.string.settings_image_bed_sheet_title))
+            Text(stringResource(Res.string.settings_image_bed_sheet_title))
         }
     }
 }
@@ -442,16 +482,16 @@ private fun UploadOptionsSection(
     )
     var itemIndex = 0
 
-    SettingsGroup(title = stringResource(R.string.settings_image_bed_options_section)) {
+    SettingsGroup(title = stringResource(Res.string.settings_image_bed_options_section)) {
         val namingPreview = remember(options.namingTemplate, pathPrefix) {
             ImageNaming.preview(options.namingTemplate, pathPrefix)
         }
         SettingsRow(
             index = itemIndex++,
             count = totalItems,
-            title = stringResource(R.string.settings_image_naming_rule),
+            title = stringResource(Res.string.settings_image_naming_rule),
             description = options.namingTemplate,
-            hint = stringResource(R.string.settings_image_naming_preview, namingPreview),
+            hint = stringResource(Res.string.settings_image_naming_preview, namingPreview),
             colors = listColors,
             onClick = onOpenNaming,
         )
@@ -467,7 +507,7 @@ private fun UploadOptionsSection(
         SettingsRow(
             index = itemIndex++,
             count = totalItems,
-            title = stringResource(R.string.settings_image_link_format),
+            title = stringResource(Res.string.settings_image_link_format),
             description = linkFormatLabel(options.linkFormat),
             hint = linkPreview,
             colors = listColors,
@@ -477,9 +517,9 @@ private fun UploadOptionsSection(
         SettingsRow(
             index = itemIndex++,
             count = totalItems,
-            title = stringResource(R.string.settings_image_url_suffix),
+            title = stringResource(Res.string.settings_image_url_suffix),
             description = options.urlSuffix.ifBlank {
-                stringResource(R.string.settings_image_url_suffix_none)
+                stringResource(Res.string.settings_image_url_suffix_none)
             },
             colors = listColors,
             onClick = onOpenUrlSuffix,
@@ -488,8 +528,8 @@ private fun UploadOptionsSection(
         SettingsSwitchRow(
             index = itemIndex++,
             count = totalItems,
-            title = stringResource(R.string.settings_image_compress),
-            description = stringResource(R.string.settings_image_compress_desc),
+            title = stringResource(Res.string.settings_image_compress),
+            description = stringResource(Res.string.settings_image_compress_desc),
             checked = options.compressEnabled,
             enabled = true,
             onCheckedChange = onCompressEnabledChange,
@@ -508,8 +548,8 @@ private fun UploadOptionsSection(
         SettingsSwitchRow(
             index = itemIndex++,
             count = totalItems,
-            title = stringResource(R.string.settings_image_convert_webp),
-            description = stringResource(R.string.settings_image_convert_webp_desc),
+            title = stringResource(Res.string.settings_image_convert_webp),
+            description = stringResource(Res.string.settings_image_convert_webp_desc),
             checked = options.convertToWebp,
             enabled = true,
             onCheckedChange = onConvertToWebpChange,
@@ -519,8 +559,8 @@ private fun UploadOptionsSection(
         SettingsSwitchRow(
             index = itemIndex++,
             count = totalItems,
-            title = stringResource(R.string.settings_image_overwrite_existing),
-            description = stringResource(R.string.settings_image_overwrite_existing_desc),
+            title = stringResource(Res.string.settings_image_overwrite_existing),
+            description = stringResource(Res.string.settings_image_overwrite_existing_desc),
             checked = options.overwriteExisting,
             enabled = true,
             onCheckedChange = onOverwriteExistingChange,
@@ -530,8 +570,8 @@ private fun UploadOptionsSection(
         SettingsSwitchRow(
             index = itemIndex,
             count = totalItems,
-            title = stringResource(R.string.settings_image_encode_url),
-            description = stringResource(R.string.settings_image_encode_url_desc),
+            title = stringResource(Res.string.settings_image_encode_url),
+            description = stringResource(Res.string.settings_image_encode_url_desc),
             checked = options.encodeUrl,
             enabled = true,
             onCheckedChange = onEncodeUrlChange,
@@ -559,7 +599,7 @@ private fun QualityPresetRow(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                text = stringResource(R.string.settings_image_compress_quality, quality),
+                text = stringResource(Res.string.settings_image_compress_quality, quality),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurface,
             )

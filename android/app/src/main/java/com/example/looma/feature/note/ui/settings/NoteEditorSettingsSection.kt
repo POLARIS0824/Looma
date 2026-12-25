@@ -8,10 +8,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.ic_chevron_right
+import com.example.looma.shared.resources.settings_keep_empty_notes
+import com.example.looma.shared.resources.settings_keep_empty_notes_desc
+import com.example.looma.shared.resources.settings_section_notes
+import com.example.looma.shared.resources.settings_show_inline_title
+import com.example.looma.shared.resources.settings_show_inline_title_desc
+import com.example.looma.shared.resources.settings_toolbar_order
+import com.example.looma.shared.resources.settings_toolbar_order_desc
 import com.example.looma.core.ui.components.SettingsGroup
 import com.example.looma.core.ui.components.SettingsRow
 import com.example.looma.core.ui.components.SettingsSwitchRow
@@ -25,14 +33,14 @@ fun NoteEditorSettingsSection(
     var showToolbarSheet by rememberSaveable { mutableStateOf(false) }
 
     SettingsGroup(
-        title = stringResource(R.string.settings_section_notes),
+        title = stringResource(Res.string.settings_section_notes),
         modifier = modifier.fillMaxWidth(),
     ) {
         SettingsSwitchRow(
             index = 0,
             count = 3,
-            title = stringResource(R.string.settings_show_inline_title),
-            description = stringResource(R.string.settings_show_inline_title_desc),
+            title = stringResource(Res.string.settings_show_inline_title),
+            description = stringResource(Res.string.settings_show_inline_title_desc),
             checked = state.showInlineTitle,
             enabled = true,
             onCheckedChange = viewModel::setShowInlineTitle,
@@ -40,8 +48,8 @@ fun NoteEditorSettingsSection(
         SettingsSwitchRow(
             index = 1,
             count = 3,
-            title = stringResource(R.string.settings_keep_empty_notes),
-            description = stringResource(R.string.settings_keep_empty_notes_desc),
+            title = stringResource(Res.string.settings_keep_empty_notes),
+            description = stringResource(Res.string.settings_keep_empty_notes_desc),
             checked = state.keepEmptyNotes,
             enabled = true,
             onCheckedChange = viewModel::setKeepEmptyNotes,
@@ -49,11 +57,11 @@ fun NoteEditorSettingsSection(
         SettingsRow(
             index = 2,
             count = 3,
-            title = stringResource(R.string.settings_toolbar_order),
-            description = stringResource(R.string.settings_toolbar_order_desc),
+            title = stringResource(Res.string.settings_toolbar_order),
+            description = stringResource(Res.string.settings_toolbar_order_desc),
             trailing = {
                 Icon(
-                    painter = painterResource(R.drawable.ic_chevron_right),
+                    painter = painterResource(Res.drawable.ic_chevron_right),
                     contentDescription = null,
                 )
             },

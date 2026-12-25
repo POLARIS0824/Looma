@@ -24,7 +24,7 @@ data class AppearanceSettings(
 )
 
 class AppearancePreferences(context: Context) {
-    private val dataStore = context.applicationContext.appearanceDataStore
+    internal val dataStore = context.applicationContext.appearanceDataStore
 
     val appearance: Flow<AppearanceSettings> = dataStore.data
         .catch { if (it is IOException) emit(emptyPreferences()) else throw it }

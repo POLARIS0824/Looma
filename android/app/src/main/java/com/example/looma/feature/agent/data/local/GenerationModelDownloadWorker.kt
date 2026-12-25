@@ -18,10 +18,15 @@ import androidx.work.workDataOf
 import com.example.looma.LoomaApp
 import com.example.looma.MainActivity
 import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.models_work_channel
+import com.example.looma.shared.resources.models_work_download
+import com.example.looma.shared.resources.semantic_work_cancel
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import org.jetbrains.compose.resources.getString
 
 class GenerationModelDownloadWorker(context: Context, parameters: WorkerParameters) :
     CoroutineWorker(context, parameters) {
@@ -63,13 +68,13 @@ class GenerationModelDownloadWorker(context: Context, parameters: WorkerParamete
         false
     }
 
-    private fun foregroundInfo(name: String, progress: Int): ForegroundInfo {
+    private suspend fun foregroundInfo(name: String, progress: Int): ForegroundInfo {
         val context = applicationContext
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
             NotificationChannel(
                 CHANNEL_ID,
-                context.getString(R.string.models_work_channel),
+                getString(Res.string.models_work_channel),
                 NotificationManager.IMPORTANCE_LOW,
             ),
         )
@@ -83,14 +88,14 @@ class GenerationModelDownloadWorker(context: Context, parameters: WorkerParamete
         )
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_download)
-            .setContentTitle(context.getString(R.string.models_work_download, name))
+            .setContentTitle(getString(Res.string.models_work_download, name))
             .setContentIntent(openApp)
             .setOnlyAlertOnce(true)
             .setOngoing(true)
             .setProgress(100, progress, progress == 0)
             .addAction(
                 0,
-                context.getString(R.string.semantic_work_cancel),
+                getString(Res.string.semantic_work_cancel),
                 WorkManager.getInstance(context).createCancelPendingIntent(id),
             )
             .build()

@@ -148,7 +148,6 @@ class AgentStartupPerformanceRegressionTest {
             client = ProviderCatalogClient(client),
         )
         val factory = AgentViewModel.factory(
-            context = app,
             repository = repository,
             localModels = localRepo,
             localEngine = localEngine,

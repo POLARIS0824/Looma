@@ -22,13 +22,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.home_folder_actions_description
+import com.example.looma.shared.resources.ic_check
+import com.example.looma.shared.resources.ic_folder
 import com.example.looma.core.model.FolderPath
 import com.example.looma.core.model.VaultFolder
 import com.example.looma.core.ui.notecard.noteCardColors
@@ -40,7 +43,7 @@ internal fun HomeFolderCard(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
-    actionsLabel: String = stringResource(R.string.home_folder_actions_description),
+    actionsLabel: String = stringResource(Res.string.home_folder_actions_description),
 ) {
     val colors = noteCardColors(isSelected)
     Card(
@@ -84,7 +87,7 @@ internal fun HomeFolderGroup(
     onFolderClick: (VaultFolder) -> Unit,
     onFolderLongClick: (VaultFolder) -> Unit,
     modifier: Modifier = Modifier,
-    actionsLabel: String = stringResource(R.string.home_folder_actions_description),
+    actionsLabel: String = stringResource(Res.string.home_folder_actions_description),
 ) {
     if (folders.isEmpty()) return
     Column(
@@ -122,7 +125,7 @@ internal fun HomeFolderGroup(
 @Composable
 private fun FolderIcon(tint: Color) {
     Icon(
-        painter = painterResource(R.drawable.ic_folder),
+        painter = painterResource(Res.drawable.ic_folder),
         contentDescription = null,
         tint = tint,
     )
@@ -131,7 +134,7 @@ private fun FolderIcon(tint: Color) {
 @Composable
 private fun SelectedCheck(tint: Color) {
     Icon(
-        painter = painterResource(R.drawable.ic_check),
+        painter = painterResource(Res.drawable.ic_check),
         contentDescription = null,
         tint = tint,
     )

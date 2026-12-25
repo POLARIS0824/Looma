@@ -4,8 +4,6 @@
 
 package com.example.looma.feature.note.ui.editor
 
-import androidx.annotation.DrawableRes
-import androidx.annotation.StringRes
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,12 +30,55 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.DrawableResource
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.editor_bold
+import com.example.looma.shared.resources.editor_bullet_list
+import com.example.looma.shared.resources.editor_checklist
+import com.example.looma.shared.resources.editor_code_block
+import com.example.looma.shared.resources.editor_divider
+import com.example.looma.shared.resources.editor_h1
+import com.example.looma.shared.resources.editor_h2
+import com.example.looma.shared.resources.editor_h3
+import com.example.looma.shared.resources.editor_highlight
+import com.example.looma.shared.resources.editor_inline_code
+import com.example.looma.shared.resources.editor_insert_image
+import com.example.looma.shared.resources.editor_italic
+import com.example.looma.shared.resources.editor_link
+import com.example.looma.shared.resources.editor_numbered_list
+import com.example.looma.shared.resources.editor_quote
+import com.example.looma.shared.resources.editor_redo
+import com.example.looma.shared.resources.editor_strikethrough
+import com.example.looma.shared.resources.editor_table
+import com.example.looma.shared.resources.editor_undo
+import com.example.looma.shared.resources.editor_uploading_image
+import com.example.looma.shared.resources.editor_wikilink
+import com.example.looma.shared.resources.ic_editor_bold
+import com.example.looma.shared.resources.ic_editor_bullet_list
+import com.example.looma.shared.resources.ic_editor_checklist
+import com.example.looma.shared.resources.ic_editor_code
+import com.example.looma.shared.resources.ic_editor_code_block
+import com.example.looma.shared.resources.ic_editor_divider
+import com.example.looma.shared.resources.ic_editor_h1
+import com.example.looma.shared.resources.ic_editor_h2
+import com.example.looma.shared.resources.ic_editor_h3
+import com.example.looma.shared.resources.ic_editor_highlight
+import com.example.looma.shared.resources.ic_editor_image
+import com.example.looma.shared.resources.ic_editor_italic
+import com.example.looma.shared.resources.ic_editor_link
+import com.example.looma.shared.resources.ic_editor_numbered_list
+import com.example.looma.shared.resources.ic_editor_quote
+import com.example.looma.shared.resources.ic_editor_redo
+import com.example.looma.shared.resources.ic_editor_strikethrough
+import com.example.looma.shared.resources.ic_editor_table
+import com.example.looma.shared.resources.ic_editor_undo
+import com.example.looma.shared.resources.ic_editor_wikilink
 import com.example.looma.core.ui.components.rememberDelayedVisibility
 import com.example.looma.feature.note.domain.MarkdownBlockStyle
 import com.example.looma.feature.note.domain.MarkdownCommand
@@ -78,28 +119,28 @@ internal fun NoteFormatBar(
             availableItems.forEach { item ->
                 when (item) {
                     ToolbarItem.Undo -> HistoryButton(
-                        icon = R.drawable.ic_editor_undo,
-                        label = R.string.editor_undo,
+                        icon = Res.drawable.ic_editor_undo,
+                        label = Res.string.editor_undo,
                         enabled = canUndo,
                         onClick = onUndo,
                     )
 
                     ToolbarItem.Redo -> HistoryButton(
-                        icon = R.drawable.ic_editor_redo,
-                        label = R.string.editor_redo,
+                        icon = Res.drawable.ic_editor_redo,
+                        label = Res.string.editor_redo,
                         enabled = canRedo,
                         onClick = onRedo,
                     )
 
                     ToolbarItem.WikiLink -> ToolbarToggleButton(
-                        icon = R.drawable.ic_editor_wikilink,
-                        label = stringResource(R.string.editor_wikilink),
+                        icon = Res.drawable.ic_editor_wikilink,
+                        label = stringResource(Res.string.editor_wikilink),
                         checked = wikiLinkOpen,
                         onCheckedChange = { onWikiLink() },
                     )
 
                     ToolbarItem.InsertImage -> if (rememberDelayedVisibility(isUploadingImage)) {
-                        val uploading = stringResource(R.string.editor_uploading_image)
+                        val uploading = stringResource(Res.string.editor_uploading_image)
                         LoadingIndicator(
                             modifier = Modifier
                                 .size(48.dp)
@@ -107,8 +148,8 @@ internal fun NoteFormatBar(
                         )
                     } else {
                         ToolbarIconButton(
-                            icon = R.drawable.ic_editor_image,
-                            label = stringResource(R.string.editor_insert_image),
+                            icon = Res.drawable.ic_editor_image,
+                            label = stringResource(Res.string.editor_insert_image),
                             onClick = onInsertImage,
                             enabled = !isUploadingImage,
                         )
@@ -127,8 +168,8 @@ internal fun NoteFormatBar(
 
 internal data class FormatAction(
     val command: MarkdownCommand,
-    @StringRes val label: Int,
-    @DrawableRes val icon: Int,
+    val label: StringResource,
+    val icon: DrawableResource,
     val isToggle: Boolean = true,
     val isActive: (MarkdownFormatState) -> Boolean,
 )
@@ -136,116 +177,116 @@ internal data class FormatAction(
 private val formatActionMap: Map<ToolbarItem, FormatAction> = mapOf(
     ToolbarItem.Bold to FormatAction(
         MarkdownCommand.Bold,
-        R.string.editor_bold,
-        R.drawable.ic_editor_bold,
+        Res.string.editor_bold,
+        Res.drawable.ic_editor_bold,
     ) {
         MarkdownInlineStyle.Bold in it.inline
     },
     ToolbarItem.Italic to FormatAction(
         MarkdownCommand.Italic,
-        R.string.editor_italic,
-        R.drawable.ic_editor_italic,
+        Res.string.editor_italic,
+        Res.drawable.ic_editor_italic,
     ) {
         MarkdownInlineStyle.Italic in it.inline
     },
     ToolbarItem.Strikethrough to FormatAction(
         MarkdownCommand.Strikethrough,
-        R.string.editor_strikethrough,
-        R.drawable.ic_editor_strikethrough,
+        Res.string.editor_strikethrough,
+        Res.drawable.ic_editor_strikethrough,
     ) {
         MarkdownInlineStyle.Strikethrough in it.inline
     },
     ToolbarItem.Highlight to FormatAction(
         MarkdownCommand.Highlight,
-        R.string.editor_highlight,
-        R.drawable.ic_editor_highlight,
+        Res.string.editor_highlight,
+        Res.drawable.ic_editor_highlight,
     ) {
         MarkdownInlineStyle.Highlight in it.inline
     },
     ToolbarItem.Link to FormatAction(
         MarkdownCommand.Link,
-        R.string.editor_link,
-        R.drawable.ic_editor_link,
+        Res.string.editor_link,
+        Res.drawable.ic_editor_link,
         isToggle = false,
     ) {
         false
     },
     ToolbarItem.InlineCode to FormatAction(
         MarkdownCommand.InlineCode,
-        R.string.editor_inline_code,
-        R.drawable.ic_editor_code,
+        Res.string.editor_inline_code,
+        Res.drawable.ic_editor_code,
     ) {
         MarkdownInlineStyle.InlineCode in it.inline
     },
     ToolbarItem.Heading1 to FormatAction(
         MarkdownCommand.Heading1,
-        R.string.editor_h1,
-        R.drawable.ic_editor_h1,
+        Res.string.editor_h1,
+        Res.drawable.ic_editor_h1,
     ) {
         it.headingLevel == 1
     },
     ToolbarItem.Heading2 to FormatAction(
         MarkdownCommand.Heading2,
-        R.string.editor_h2,
-        R.drawable.ic_editor_h2,
+        Res.string.editor_h2,
+        Res.drawable.ic_editor_h2,
     ) {
         it.headingLevel == 2
     },
     ToolbarItem.Heading3 to FormatAction(
         MarkdownCommand.Heading3,
-        R.string.editor_h3,
-        R.drawable.ic_editor_h3,
+        Res.string.editor_h3,
+        Res.drawable.ic_editor_h3,
     ) {
         it.headingLevel == 3
     },
     ToolbarItem.BulletList to FormatAction(
         MarkdownCommand.BulletList,
-        R.string.editor_bullet_list,
-        R.drawable.ic_editor_bullet_list,
+        Res.string.editor_bullet_list,
+        Res.drawable.ic_editor_bullet_list,
     ) {
         it.block == MarkdownBlockStyle.BulletList
     },
     ToolbarItem.NumberedList to FormatAction(
         MarkdownCommand.NumberedList,
-        R.string.editor_numbered_list,
-        R.drawable.ic_editor_numbered_list,
+        Res.string.editor_numbered_list,
+        Res.drawable.ic_editor_numbered_list,
     ) {
         it.block == MarkdownBlockStyle.NumberedList
     },
     ToolbarItem.Checklist to FormatAction(
         MarkdownCommand.Checklist,
-        R.string.editor_checklist,
-        R.drawable.ic_editor_checklist,
+        Res.string.editor_checklist,
+        Res.drawable.ic_editor_checklist,
     ) {
         it.block == MarkdownBlockStyle.Checklist
     },
     ToolbarItem.Quote to FormatAction(
         MarkdownCommand.Quote,
-        R.string.editor_quote,
-        R.drawable.ic_editor_quote,
+        Res.string.editor_quote,
+        Res.drawable.ic_editor_quote,
     ) {
         it.block == MarkdownBlockStyle.Quote
     },
     ToolbarItem.CodeBlock to FormatAction(
         MarkdownCommand.CodeBlock,
-        R.string.editor_code_block,
-        R.drawable.ic_editor_code_block,
+        Res.string.editor_code_block,
+        Res.drawable.ic_editor_code_block,
         isToggle = false,
     ) {
         false
     },
     ToolbarItem.Table to FormatAction(
         MarkdownCommand.Table,
-        R.string.editor_table,
-        R.drawable.ic_editor_table,
+        Res.string.editor_table,
+        Res.drawable.ic_editor_table,
         isToggle = false,
     ) {
         false
     },
     ToolbarItem.Divider to FormatAction(
         MarkdownCommand.Divider,
-        R.string.editor_divider,
-        R.drawable.ic_editor_divider,
+        Res.string.editor_divider,
+        Res.drawable.ic_editor_divider,
         isToggle = false,
     ) {
         false
@@ -254,8 +295,8 @@ private val formatActionMap: Map<ToolbarItem, FormatAction> = mapOf(
 
 @Composable
 private fun HistoryButton(
-    @DrawableRes icon: Int,
-    @StringRes label: Int,
+    icon: DrawableResource,
+    label: StringResource,
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
@@ -292,7 +333,7 @@ private fun FormatButton(
 
 @Composable
 private fun ToolbarIconButton(
-    @DrawableRes icon: Int,
+    icon: DrawableResource,
     label: String,
     onClick: () -> Unit,
     enabled: Boolean = true,
@@ -314,7 +355,7 @@ private fun ToolbarIconButton(
 
 @Composable
 private fun ToolbarToggleButton(
-    @DrawableRes icon: Int,
+    icon: DrawableResource,
     label: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
@@ -340,7 +381,7 @@ private fun ToolbarToggleButton(
 
 @Composable
 private fun ToolbarButton(
-    @DrawableRes icon: Int,
+    icon: DrawableResource,
     label: String,
     button: @Composable (content: @Composable () -> Unit) -> Unit,
 ) {

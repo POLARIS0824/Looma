@@ -34,16 +34,63 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.app_name
+import com.example.looma.shared.resources.ic_arrow_back
+import com.example.looma.shared.resources.ic_chevron_right
+import com.example.looma.shared.resources.nav_back
+import com.example.looma.shared.resources.settings_dynamic_color
+import com.example.looma.shared.resources.settings_dynamic_color_desc
+import com.example.looma.shared.resources.settings_dynamic_color_unavailable
+import com.example.looma.shared.resources.settings_image_bed
+import com.example.looma.shared.resources.settings_image_bed_intro
+import com.example.looma.shared.resources.settings_keep_empty_notes
+import com.example.looma.shared.resources.settings_keep_empty_notes_desc
+import com.example.looma.shared.resources.settings_language
+import com.example.looma.shared.resources.settings_model_providers_desc
+import com.example.looma.shared.resources.settings_model_providers_title
+import com.example.looma.shared.resources.settings_section_about
+import com.example.looma.shared.resources.settings_section_appearance
+import com.example.looma.shared.resources.settings_section_images
+import com.example.looma.shared.resources.settings_section_language
+import com.example.looma.shared.resources.settings_section_models
+import com.example.looma.shared.resources.settings_section_notes
+import com.example.looma.shared.resources.settings_section_search
+import com.example.looma.shared.resources.settings_section_storage
+import com.example.looma.shared.resources.settings_section_sync
+import com.example.looma.shared.resources.settings_section_vault
+import com.example.looma.shared.resources.settings_semantic_desc
+import com.example.looma.shared.resources.settings_semantic_title
+import com.example.looma.shared.resources.settings_show_inline_title
+import com.example.looma.shared.resources.settings_show_inline_title_desc
+import com.example.looma.shared.resources.settings_storage_allowed
+import com.example.looma.shared.resources.settings_storage_denied
+import com.example.looma.shared.resources.settings_storage_grant
+import com.example.looma.shared.resources.settings_sync_desc
+import com.example.looma.shared.resources.settings_sync_title
+import com.example.looma.shared.resources.settings_theme
+import com.example.looma.shared.resources.settings_theme_wallpaper
+import com.example.looma.shared.resources.settings_theme_wallpaper_hint
+import com.example.looma.shared.resources.settings_title
+import com.example.looma.shared.resources.settings_toolbar_order
+import com.example.looma.shared.resources.settings_toolbar_order_desc
+import com.example.looma.shared.resources.settings_vault_change
+import com.example.looma.shared.resources.settings_vault_none
+import com.example.looma.shared.resources.settings_vault_unavailable
+import com.example.looma.shared.resources.settings_version
+import com.example.looma.shared.resources.vault_permission_all_files
+import com.example.looma.shared.resources.vault_permission_storage
+import com.example.looma.shared.resources.vault_setup_error_settings
+import com.example.looma.shared.resources.vault_setup_unnamed_folder
+import com.example.looma.core.locale.AppLanguage
 import com.example.looma.core.model.Vault
 import com.example.looma.core.model.VaultId
 import com.example.looma.core.ui.components.ErrorBanner
@@ -59,8 +106,6 @@ import com.example.looma.core.ui.theme.ThemePreset
 import com.example.looma.core.vault.VaultProblem
 import com.example.looma.core.vault.VaultStatus
 import com.example.looma.core.vault.VaultStorageAccess
-import com.example.looma.feature.settings.data.AppLanguage
-import com.example.looma.feature.settings.data.AppLocale
 import com.example.looma.feature.settings.data.AppearanceSettings
 
 @Composable
@@ -105,16 +150,13 @@ fun SettingsRoute(
         viewModel.refreshStorageAccess()
     }
 
-    val configuration = LocalConfiguration.current
-    val language = remember(configuration) { AppLocale.current() }
-
     SettingsScreen(
         vaultStatus = state.vaultStatus,
         hasStorageAccess = state.hasStorageAccess,
         storageSettingsError = storageSettingsError,
         versionName = versionName,
         appearance = state.appearance,
-        language = language,
+        language = state.language,
         onChangeVaultClick = onChangeVaultClick,
         onStorageAccessClick = {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -135,7 +177,7 @@ fun SettingsRoute(
         },
         onDynamicColorChange = viewModel::setDynamicColor,
         onThemePresetSelect = viewModel::setThemePreset,
-        onLanguageSelect = AppLocale::apply,
+        onLanguageSelect = viewModel::setLanguage,
         onSemanticSearchClick = onSemanticSearchClick,
         onImageBedClick = onImageBedClick,
         onModelProvidersClick = onModelProvidersClick,
@@ -179,7 +221,7 @@ internal fun SettingsScreen(
         is VaultStatus.Unavailable -> vaultStatus.vault
         VaultStatus.Checking, VaultStatus.None -> null
     }
-    val vaultName = vault?.name?.ifBlank { stringResource(R.string.vault_setup_unnamed_folder) }
+    val vaultName = vault?.name?.ifBlank { stringResource(Res.string.vault_setup_unnamed_folder) }
     val vaultProblem = (vaultStatus as? VaultStatus.Unavailable)?.problem
 
     Scaffold(
@@ -189,12 +231,12 @@ internal fun SettingsScreen(
         containerColor = LoomaTokens.colors.page,
         topBar = {
             LargeFlexibleTopAppBar(
-                title = { Text(stringResource(R.string.settings_title)) },
+                title = { Text(stringResource(Res.string.settings_title)) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateUp, shapes = IconButtonDefaults.shapes()) {
                         Icon(
-                            painter = painterResource(R.drawable.ic_arrow_back),
-                            contentDescription = stringResource(R.string.nav_back),
+                            painter = painterResource(Res.drawable.ic_arrow_back),
+                            contentDescription = stringResource(Res.string.nav_back),
                         )
                     }
                 },
@@ -222,18 +264,18 @@ internal fun SettingsScreen(
                     .padding(top = 8.dp, bottom = innerPadding.calculateBottomPadding() + 24.dp),
                 verticalArrangement = Arrangement.spacedBy(SettingsGroupGap),
             ) {
-                SettingsGroup(stringResource(R.string.settings_section_vault)) {
+                SettingsGroup(stringResource(Res.string.settings_section_vault)) {
                     SettingsRow(
                         index = 0,
                         count = 1,
-                        title = vaultName ?: stringResource(R.string.settings_vault_none),
+                        title = vaultName ?: stringResource(Res.string.settings_vault_none),
                         description = vault?.rootPath,
                         trailing = {
                             TextButton(
                                 onClick = onChangeVaultClick,
                                 shapes = ButtonDefaults.shapes(),
                             ) {
-                                Text(stringResource(R.string.settings_vault_change))
+                                Text(stringResource(Res.string.settings_vault_change))
                             }
                         },
                     )
@@ -242,16 +284,16 @@ internal fun SettingsScreen(
                     }
                 }
 
-                SettingsGroup(stringResource(R.string.settings_section_appearance)) {
+                SettingsGroup(stringResource(Res.string.settings_section_appearance)) {
                     SettingsSwitchRow(
                         index = 0,
                         count = 2,
-                        title = stringResource(R.string.settings_dynamic_color),
+                        title = stringResource(Res.string.settings_dynamic_color),
                         description = stringResource(
                             if (dynamicColorSupported) {
-                                R.string.settings_dynamic_color_desc
+                                Res.string.settings_dynamic_color_desc
                             } else {
-                                R.string.settings_dynamic_color_unavailable
+                                Res.string.settings_dynamic_color_unavailable
                             },
                         ),
                         checked = dynamicColorActive,
@@ -261,14 +303,14 @@ internal fun SettingsScreen(
                     SettingsRow(
                         index = 1,
                         count = 2,
-                        title = stringResource(R.string.settings_theme),
+                        title = stringResource(Res.string.settings_theme),
                         description = if (dynamicColorActive) {
-                            stringResource(R.string.settings_theme_wallpaper)
+                            stringResource(Res.string.settings_theme_wallpaper)
                         } else {
                             themeName(appearance.themePreset)
                         },
                         hint = if (dynamicColorActive) {
-                            stringResource(R.string.settings_theme_wallpaper_hint)
+                            stringResource(Res.string.settings_theme_wallpaper_hint)
                         } else {
                             null
                         },
@@ -282,11 +324,11 @@ internal fun SettingsScreen(
                     )
                 }
 
-                SettingsGroup(stringResource(R.string.settings_section_language)) {
+                SettingsGroup(stringResource(Res.string.settings_section_language)) {
                     SettingsRow(
                         index = 0,
                         count = 1,
-                        title = stringResource(R.string.settings_language),
+                        title = stringResource(Res.string.settings_language),
                         description = languageName(language),
                         onClick = { overlay = SettingsOverlay.Language },
                     )
@@ -294,63 +336,63 @@ internal fun SettingsScreen(
 
                 editorSection()
 
-                SettingsGroup(stringResource(R.string.settings_section_models)) {
+                SettingsGroup(stringResource(Res.string.settings_section_models)) {
                     SettingsRow(
                         index = 0,
                         count = 1,
-                        title = stringResource(R.string.settings_model_providers_title),
-                        description = stringResource(R.string.settings_model_providers_desc),
+                        title = stringResource(Res.string.settings_model_providers_title),
+                        description = stringResource(Res.string.settings_model_providers_desc),
                         onClick = onModelProvidersClick,
                     )
                 }
 
-                SettingsGroup(stringResource(R.string.settings_section_search)) {
+                SettingsGroup(stringResource(Res.string.settings_section_search)) {
                     SettingsRow(
                         index = 0,
                         count = 1,
-                        title = stringResource(R.string.settings_semantic_title),
-                        description = stringResource(R.string.settings_semantic_desc),
+                        title = stringResource(Res.string.settings_semantic_title),
+                        description = stringResource(Res.string.settings_semantic_desc),
                         onClick = onSemanticSearchClick,
                     )
                 }
 
                 if (onSyncClick != null) {
-                    SettingsGroup(stringResource(R.string.settings_section_sync)) {
+                    SettingsGroup(stringResource(Res.string.settings_section_sync)) {
                         SettingsRow(
                             index = 0,
                             count = 1,
-                            title = stringResource(R.string.settings_sync_title),
-                            description = stringResource(R.string.settings_sync_desc),
+                            title = stringResource(Res.string.settings_sync_title),
+                            description = stringResource(Res.string.settings_sync_desc),
                             onClick = onSyncClick,
                         )
                     }
                 }
 
-                SettingsGroup(stringResource(R.string.settings_section_images)) {
+                SettingsGroup(stringResource(Res.string.settings_section_images)) {
                     SettingsRow(
                         index = 0,
                         count = 1,
-                        title = stringResource(R.string.settings_image_bed),
-                        description = stringResource(R.string.settings_image_bed_intro),
+                        title = stringResource(Res.string.settings_image_bed),
+                        description = stringResource(Res.string.settings_image_bed_intro),
                         onClick = onImageBedClick,
                     )
                 }
 
-                SettingsGroup(stringResource(R.string.settings_section_storage)) {
+                SettingsGroup(stringResource(Res.string.settings_section_storage)) {
                     SettingsRow(
                         index = 0,
                         count = 1,
                         title = stringResource(
                             if (hasStorageAccess) {
-                                R.string.settings_storage_allowed
+                                Res.string.settings_storage_allowed
                             } else {
-                                R.string.settings_storage_denied
+                                Res.string.settings_storage_denied
                             },
                         ),
                         trailing = if (!hasStorageAccess) {
                             {
                                 TextButton(onClick = onStorageAccessClick, shapes = ButtonDefaults.shapes()) {
-                                    Text(stringResource(R.string.settings_storage_grant))
+                                    Text(stringResource(Res.string.settings_storage_grant))
                                 }
                             }
                         } else {
@@ -358,16 +400,16 @@ internal fun SettingsScreen(
                         },
                     )
                     if (storageSettingsError && !hasStorageAccess) {
-                        ErrorBanner(message = stringResource(R.string.vault_setup_error_settings))
+                        ErrorBanner(message = stringResource(Res.string.vault_setup_error_settings))
                     }
                 }
 
-                SettingsGroup(stringResource(R.string.settings_section_about)) {
+                SettingsGroup(stringResource(Res.string.settings_section_about)) {
                     SettingsRow(
                         index = 0,
                         count = 1,
-                        title = stringResource(R.string.app_name),
-                        description = stringResource(R.string.settings_version, versionName),
+                        title = stringResource(Res.string.app_name),
+                        description = stringResource(Res.string.settings_version, versionName),
                         onClick = onAboutClick,
                     )
                 }
@@ -405,15 +447,15 @@ private sealed interface SettingsOverlay {
 private fun vaultProblemText(problem: VaultProblem): String = stringResource(
     when (problem) {
         VaultProblem.NoPermission -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            R.string.vault_permission_all_files
+            Res.string.vault_permission_all_files
         } else {
-            R.string.vault_permission_storage
+            Res.string.vault_permission_storage
         }
         VaultProblem.NotMounted,
         VaultProblem.OutsidePrimaryStorage,
         VaultProblem.Missing,
         VaultProblem.NotReadWritable,
-        -> R.string.settings_vault_unavailable
+        -> Res.string.settings_vault_unavailable
     },
 )
 
@@ -450,14 +492,14 @@ private fun SettingsScreenPreview() {
             onSyncClick = {},
             editorSection = {
                 SettingsGroup(
-                    title = stringResource(R.string.settings_section_notes),
+                    title = stringResource(Res.string.settings_section_notes),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     SettingsSwitchRow(
                         index = 0,
                         count = 3,
-                        title = stringResource(R.string.settings_show_inline_title),
-                        description = stringResource(R.string.settings_show_inline_title_desc),
+                        title = stringResource(Res.string.settings_show_inline_title),
+                        description = stringResource(Res.string.settings_show_inline_title_desc),
                         checked = true,
                         enabled = true,
                         onCheckedChange = {},
@@ -465,8 +507,8 @@ private fun SettingsScreenPreview() {
                     SettingsSwitchRow(
                         index = 1,
                         count = 3,
-                        title = stringResource(R.string.settings_keep_empty_notes),
-                        description = stringResource(R.string.settings_keep_empty_notes_desc),
+                        title = stringResource(Res.string.settings_keep_empty_notes),
+                        description = stringResource(Res.string.settings_keep_empty_notes_desc),
                         checked = false,
                         enabled = true,
                         onCheckedChange = {},
@@ -474,11 +516,11 @@ private fun SettingsScreenPreview() {
                     SettingsRow(
                         index = 2,
                         count = 3,
-                        title = stringResource(R.string.settings_toolbar_order),
-                        description = stringResource(R.string.settings_toolbar_order_desc),
+                        title = stringResource(Res.string.settings_toolbar_order),
+                        description = stringResource(Res.string.settings_toolbar_order_desc),
                         trailing = {
                             Icon(
-                                painter = painterResource(R.drawable.ic_chevron_right),
+                                painter = painterResource(Res.drawable.ic_chevron_right),
                                 contentDescription = null,
                             )
                         },

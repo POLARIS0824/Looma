@@ -30,11 +30,12 @@ import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.viewinterop.AndroidView
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.editor_placeholder
 import com.example.looma.core.ui.components.PageMaxWidth
 import com.example.looma.core.ui.components.pageMargin
 import com.example.looma.core.ui.theme.LoomaTokens
@@ -183,7 +184,7 @@ internal fun NoteBodyEditor(
                         Dp.Unspecified
                     }
                     Text(
-                        text = stringResource(R.string.editor_placeholder),
+                        text = stringResource(Res.string.editor_placeholder),
                         style = LoomaTokens.type.noteBody,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier

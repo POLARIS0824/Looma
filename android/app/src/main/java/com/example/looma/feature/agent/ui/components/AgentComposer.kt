@@ -43,10 +43,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.unit.dp
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.agent_choose_model
+import com.example.looma.shared.resources.agent_input_placeholder
+import com.example.looma.shared.resources.agent_length
+import com.example.looma.shared.resources.agent_send
+import com.example.looma.shared.resources.agent_stop
+import com.example.looma.shared.resources.ic_arrow_up
+import com.example.looma.shared.resources.ic_expand_more
+import com.example.looma.shared.resources.ic_stop
 import com.example.looma.core.ui.components.PageMaxWidth
 import com.example.looma.core.ui.components.pageMargin
 import com.example.looma.core.ui.theme.LoomaTokens
@@ -87,12 +95,12 @@ internal fun AgentComposer(
                     TextField(
                         state = input,
                         modifier = Modifier.weight(1f).onFocusChanged { focused = it.isFocused },
-                        placeholder = { Text(stringResource(R.string.agent_input_placeholder)) },
+                        placeholder = { Text(stringResource(Res.string.agent_input_placeholder)) },
                         lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 1, maxHeightInLines = 6),
                         textStyle = MaterialTheme.typography.bodyLarge,
                         isError = tooLong,
                         supportingText = if (tooLong) {
-                            { Text(stringResource(R.string.agent_length)) }
+                            { Text(stringResource(Res.string.agent_length)) }
                         } else {
                             null
                         },
@@ -139,8 +147,8 @@ private fun SendButton(running: Boolean, enabled: Boolean, onSend: () -> Unit, o
         shapes = IconButtonDefaults.shapes(),
     ) {
         SwapIcon(
-            iconRes = if (running) R.drawable.ic_stop else R.drawable.ic_arrow_up,
-            contentDescription = stringResource(if (running) R.string.agent_stop else R.string.agent_send),
+            iconRes = if (running) Res.drawable.ic_stop else Res.drawable.ic_arrow_up,
+            contentDescription = stringResource(if (running) Res.string.agent_stop else Res.string.agent_send),
         )
     }
 }
@@ -155,7 +163,7 @@ private fun AgentModelChip(model: String, sheetOpen: Boolean, onModel: () -> Uni
             shapes = ButtonDefaults.shapesFor(height),
             contentPadding = ButtonDefaults.contentPaddingFor(height),
         ) {
-            Text(stringResource(R.string.agent_choose_model))
+            Text(stringResource(Res.string.agent_choose_model))
         }
         return
     }
@@ -179,8 +187,8 @@ private fun AgentModelChip(model: String, sheetOpen: Boolean, onModel: () -> Uni
                 contentPadding = SplitButtonDefaults.trailingButtonContentPaddingFor(height),
             ) {
                 androidx.compose.material3.Icon(
-                    painter = painterResource(R.drawable.ic_expand_more),
-                    contentDescription = stringResource(R.string.agent_choose_model),
+                    painter = painterResource(Res.drawable.ic_expand_more),
+                    contentDescription = stringResource(Res.string.agent_choose_model),
                     modifier = Modifier.size(SplitButtonDefaults.trailingButtonIconSizeFor(height)),
                 )
             }

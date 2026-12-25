@@ -19,9 +19,15 @@ import androidx.compose.material3.SearchBarState
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
-import com.example.looma.R
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.home_sort_description
+import com.example.looma.shared.resources.home_switch_to_grid_description
+import com.example.looma.shared.resources.home_switch_to_list_description
+import com.example.looma.shared.resources.ic_grid
+import com.example.looma.shared.resources.ic_swap_vert
+import com.example.looma.shared.resources.ic_view_agenda
 import com.example.looma.feature.home.HomeCrumb
 import com.example.looma.feature.home.HomeSelection
 import com.example.looma.feature.home.HomeSelectionActions
@@ -92,16 +98,16 @@ internal fun HomeListControls(
     Row(verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onToggleLayout, shapes = IconButtonDefaults.shapes()) {
             Icon(
-                painter = painterResource(if (isGridMode) R.drawable.ic_view_agenda else R.drawable.ic_grid),
+                painter = painterResource(if (isGridMode) Res.drawable.ic_view_agenda else Res.drawable.ic_grid),
                 contentDescription = stringResource(
-                    if (isGridMode) R.string.home_switch_to_list_description else R.string.home_switch_to_grid_description,
+                    if (isGridMode) Res.string.home_switch_to_list_description else Res.string.home_switch_to_grid_description,
                 ),
             )
         }
         IconButton(onClick = onSortClick, shapes = IconButtonDefaults.shapes()) {
             Icon(
-                painter = painterResource(R.drawable.ic_swap_vert),
-                contentDescription = stringResource(R.string.home_sort_description),
+                painter = painterResource(Res.drawable.ic_swap_vert),
+                contentDescription = stringResource(Res.string.home_sort_description),
             )
         }
     }

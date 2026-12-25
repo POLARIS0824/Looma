@@ -53,8 +53,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -62,7 +62,35 @@ import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.dialog_cancel
+import com.example.looma.shared.resources.dialog_save
+import com.example.looma.shared.resources.ic_add
+import com.example.looma.shared.resources.ic_arrow_back
+import com.example.looma.shared.resources.ic_check
+import com.example.looma.shared.resources.ic_more_vert
+import com.example.looma.shared.resources.ic_retry
+import com.example.looma.shared.resources.nav_back
+import com.example.looma.shared.resources.provider_add_title
+import com.example.looma.shared.resources.provider_edit_add_model
+import com.example.looma.shared.resources.provider_edit_add_model_hint
+import com.example.looma.shared.resources.provider_edit_api_key
+import com.example.looma.shared.resources.provider_edit_base_url
+import com.example.looma.shared.resources.provider_edit_copy_name
+import com.example.looma.shared.resources.provider_edit_delete
+import com.example.looma.shared.resources.provider_edit_delete_message
+import com.example.looma.shared.resources.provider_edit_delete_title
+import com.example.looma.shared.resources.provider_edit_duplicate
+import com.example.looma.shared.resources.provider_edit_fetch
+import com.example.looma.shared.resources.provider_edit_models
+import com.example.looma.shared.resources.provider_edit_models_empty
+import com.example.looma.shared.resources.provider_edit_more
+import com.example.looma.shared.resources.provider_edit_name
+import com.example.looma.shared.resources.provider_edit_preset
+import com.example.looma.shared.resources.provider_edit_protocol
+import com.example.looma.shared.resources.provider_edit_test
+import com.example.looma.shared.resources.provider_edit_title
+import com.example.looma.shared.resources.provider_key_unavailable
 import com.example.looma.core.ui.components.ErrorBanner
 import com.example.looma.core.ui.components.FeatureAction
 import com.example.looma.core.ui.components.FeatureActionStyle
@@ -83,7 +111,7 @@ internal fun ModelProviderEditRoute(
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val copyName = stringResource(R.string.provider_edit_copy_name, viewModel.name.text.toString().trim())
+    val copyName = stringResource(Res.string.provider_edit_copy_name, viewModel.name.text.toString().trim())
     ModelProviderEditScreen(
         state = state,
         name = viewModel.name,
@@ -145,15 +173,15 @@ internal fun ModelProviderEditScreen(
                 title = {
                     Text(
                         stringResource(
-                            if (state.saved) R.string.provider_edit_title else R.string.provider_add_title,
+                            if (state.saved) Res.string.provider_edit_title else Res.string.provider_add_title,
                         ),
                     )
                 },
                 navigationIcon = {
                     IconButton(onClick = onNavigateUp, shapes = IconButtonDefaults.shapes()) {
                         Icon(
-                            painter = painterResource(R.drawable.ic_arrow_back),
-                            contentDescription = stringResource(R.string.nav_back),
+                            painter = painterResource(Res.drawable.ic_arrow_back),
+                            contentDescription = stringResource(Res.string.nav_back),
                         )
                     }
                 },
@@ -184,28 +212,28 @@ internal fun ModelProviderEditScreen(
                     .verticalScroll(scrollState)
                     .padding(top = 8.dp),
             ) {
-                ProviderTextField(state = name, label = stringResource(R.string.provider_edit_name))
-                SectionHeader(title = stringResource(R.string.provider_edit_preset), first = false)
+                ProviderTextField(state = name, label = stringResource(Res.string.provider_edit_name))
+                SectionHeader(title = stringResource(Res.string.provider_edit_preset), first = false)
                 PresetChips(selected = state.preset, onSelect = onSelectPreset)
                 if (state.preset.selectableProtocol) {
-                    SectionHeader(title = stringResource(R.string.provider_edit_protocol), first = false)
+                    SectionHeader(title = stringResource(Res.string.provider_edit_protocol), first = false)
                     ProtocolChips(selected = state.protocol, onSelect = onSelectProtocol)
                 }
                 Spacer(Modifier.height(16.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ProviderTextField(
                         state = baseUrl,
-                        label = stringResource(R.string.provider_edit_base_url),
+                        label = stringResource(Res.string.provider_edit_base_url),
                         placeholder = state.preset.defaultBaseUrl.takeIf { it.isNotEmpty() },
                     )
                     ProviderSecureField(
                         state = apiKey,
-                        label = stringResource(R.string.provider_edit_api_key),
+                        label = stringResource(Res.string.provider_edit_api_key),
                     )
                 }
                 if (state.keyUnavailable) {
                     Spacer(Modifier.height(8.dp))
-                    ErrorBanner(message = stringResource(R.string.provider_key_unavailable))
+                    ErrorBanner(message = stringResource(Res.string.provider_key_unavailable))
                 }
                 ModelsHeader(enabled = !checking, onFetch = onFetchModels)
                 ModelList(models = state.models, onToggle = onToggleModel)
@@ -238,20 +266,20 @@ internal fun ModelProviderEditScreen(
             ) {
                 if (state.saved) {
                     FeatureAction(
-                        text = stringResource(R.string.provider_edit_test),
+                        text = stringResource(Res.string.provider_edit_test),
                         onClick = onTest,
                         style = FeatureActionStyle.Tonal,
                         enabled = !checking,
                     )
                 } else {
                     FeatureAction(
-                        text = stringResource(R.string.dialog_cancel),
+                        text = stringResource(Res.string.dialog_cancel),
                         onClick = onNavigateUp,
                         style = FeatureActionStyle.Tonal,
                     )
                 }
                 FeatureAction(
-                    text = stringResource(R.string.dialog_save),
+                    text = stringResource(Res.string.dialog_save),
                     onClick = onSave,
                     enabled = !checking,
                 )
@@ -276,14 +304,14 @@ private fun OverflowMenu(onDuplicate: () -> Unit, onDelete: () -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     IconButton(onClick = { expanded = true }, shapes = IconButtonDefaults.shapes()) {
         Icon(
-            painter = painterResource(R.drawable.ic_more_vert),
-            contentDescription = stringResource(R.string.provider_edit_more),
+            painter = painterResource(Res.drawable.ic_more_vert),
+            contentDescription = stringResource(Res.string.provider_edit_more),
         )
     }
     DropdownMenuPopup(expanded = expanded, onDismissRequest = { expanded = false }) {
         DropdownMenuGroup(shapes = MenuDefaults.groupShape(0, 1)) {
             DropdownMenuItem(
-                text = { Text(stringResource(R.string.provider_edit_duplicate)) },
+                text = { Text(stringResource(Res.string.provider_edit_duplicate)) },
                 shape = MenuDefaults.itemShape(0, 2).shape,
                 onClick = {
                     expanded = false
@@ -291,7 +319,7 @@ private fun OverflowMenu(onDuplicate: () -> Unit, onDelete: () -> Unit) {
                 },
             )
             DropdownMenuItem(
-                text = { Text(stringResource(R.string.provider_edit_delete)) },
+                text = { Text(stringResource(Res.string.provider_edit_delete)) },
                 shape = MenuDefaults.itemShape(1, 2).shape,
                 onClick = {
                     expanded = false
@@ -317,7 +345,7 @@ private fun PresetChips(selected: ProviderPreset, onSelect: (ProviderPreset) -> 
                 leadingIcon = if (isSelected) {
                     {
                         Icon(
-                            painter = painterResource(R.drawable.ic_check),
+                            painter = painterResource(Res.drawable.ic_check),
                             contentDescription = null,
                             modifier = Modifier.size(FilterChipDefaults.IconSize),
                         )
@@ -345,7 +373,7 @@ private fun ProtocolChips(selected: ProviderProtocol, onSelect: (ProviderProtoco
                 leadingIcon = if (isSelected) {
                     {
                         Icon(
-                            painter = painterResource(R.drawable.ic_check),
+                            painter = painterResource(Res.drawable.ic_check),
                             contentDescription = null,
                             modifier = Modifier.size(FilterChipDefaults.IconSize),
                         )
@@ -370,7 +398,7 @@ private fun ModelsHeader(enabled: Boolean, onFetch: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SectionHeader(
-            title = stringResource(R.string.provider_edit_models),
+            title = stringResource(Res.string.provider_edit_models),
             modifier = Modifier.weight(1f),
             parentSpacing = SectionHeaderDefaults.ContentGap,
         )
@@ -383,12 +411,12 @@ private fun ModelsHeader(enabled: Boolean, onFetch: () -> Unit) {
             contentPadding = ButtonDefaults.contentPaddingFor(height),
         ) {
             Icon(
-                painter = painterResource(R.drawable.ic_retry),
+                painter = painterResource(Res.drawable.ic_retry),
                 contentDescription = null,
                 modifier = Modifier.size(ButtonDefaults.iconSizeFor(height)),
             )
             Spacer(Modifier.size(ButtonDefaults.iconSpacingFor(height)))
-            Text(stringResource(R.string.provider_edit_fetch), style = ButtonDefaults.textStyleFor(height))
+            Text(stringResource(Res.string.provider_edit_fetch), style = ButtonDefaults.textStyleFor(height))
         }
     }
 }
@@ -397,7 +425,7 @@ private fun ModelsHeader(enabled: Boolean, onFetch: () -> Unit) {
 private fun ModelList(models: List<ProviderModel>, onToggle: (String, Boolean) -> Unit) {
     if (models.isEmpty()) {
         Text(
-            text = stringResource(R.string.provider_edit_models_empty),
+            text = stringResource(Res.string.provider_edit_models_empty),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 4.dp),
@@ -438,7 +466,7 @@ private fun AddModelRow(
         OutlinedTextField(
             state = state,
             enabled = enabled,
-            placeholder = { Text(stringResource(R.string.provider_edit_add_model_hint)) },
+            placeholder = { Text(stringResource(Res.string.provider_edit_add_model_hint)) },
             lineLimits = TextFieldLineLimits.SingleLine,
             shape = OutlinedTextFieldDefaults.roundedShape,
             modifier = Modifier.weight(1f),
@@ -449,8 +477,8 @@ private fun AddModelRow(
             shapes = IconButtonDefaults.shapes(),
         ) {
             Icon(
-                painter = painterResource(R.drawable.ic_add),
-                contentDescription = stringResource(R.string.provider_edit_add_model),
+                painter = painterResource(Res.drawable.ic_add),
+                contentDescription = stringResource(Res.string.provider_edit_add_model),
             )
         }
     }
@@ -460,19 +488,19 @@ private fun AddModelRow(
 private fun DeleteConnectionDialog(name: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.provider_edit_delete_title)) },
-        text = { Text(stringResource(R.string.provider_edit_delete_message, name)) },
+        title = { Text(stringResource(Res.string.provider_edit_delete_title)) },
+        text = { Text(stringResource(Res.string.provider_edit_delete_message, name)) },
         confirmButton = {
             TextButton(onClick = onConfirm, shapes = ButtonDefaults.shapes()) {
                 Text(
-                    text = stringResource(R.string.provider_edit_delete),
+                    text = stringResource(Res.string.provider_edit_delete),
                     color = MaterialTheme.colorScheme.error,
                 )
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) {
-                Text(stringResource(R.string.dialog_cancel))
+                Text(stringResource(Res.string.dialog_cancel))
             }
         },
     )

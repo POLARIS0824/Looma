@@ -28,9 +28,19 @@ import com.example.looma.feature.sync.data.SyncWork.Companion.VAULT_CHANGED
 import com.example.looma.feature.sync.data.SyncWork.Companion.VAULT_ID
 import com.example.looma.feature.sync.data.SyncWork.Companion.VAULT_PATH
 import com.example.looma.feature.sync.domain.SyncPhase
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.settings_sync_phase_indexing
+import com.example.looma.shared.resources.settings_sync_phase_local
+import com.example.looma.shared.resources.settings_sync_phase_remote
+import com.example.looma.shared.resources.settings_sync_phase_syncing
+import com.example.looma.shared.resources.sync_work_cancel
+import com.example.looma.shared.resources.sync_work_channel
+import com.example.looma.shared.resources.sync_work_title
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.getString
 
 class SyncWorker(context: Context, parameters: WorkerParameters) :
     CoroutineWorker(context, parameters) {
@@ -95,11 +105,11 @@ class SyncWorker(context: Context, parameters: WorkerParameters) :
         lastPhase = phase
     }
 
-    private fun foregroundInfo(phase: SyncPhase, completed: Int, total: Int): ForegroundInfo {
+    private suspend fun foregroundInfo(phase: SyncPhase, completed: Int, total: Int): ForegroundInfo {
         val context = applicationContext
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, context.getString(R.string.sync_work_channel), NotificationManager.IMPORTANCE_LOW),
+            NotificationChannel(CHANNEL_ID, getString(Res.string.sync_work_channel), NotificationManager.IMPORTANCE_LOW),
         )
         val cancel = WorkManager.getInstance(context).createCancelPendingIntent(id)
         val openApp = PendingIntent.getActivity(
@@ -110,26 +120,17 @@ class SyncWorker(context: Context, parameters: WorkerParameters) :
             ),
             PendingIntent.FLAG_IMMUTABLE,
         )
-        val contentText = when (phase) {
-            SyncPhase.SCANNING_LOCAL -> context.getString(R.string.settings_sync_phase_local)
-            SyncPhase.LISTING_REMOTE -> context.getString(R.string.settings_sync_phase_remote)
-            SyncPhase.SYNCING -> if (total > 0) {
-                context.getString(R.string.settings_sync_phase_syncing, completed, total)
-            } else {
-                context.getString(R.string.sync_work_title)
-            }
-            SyncPhase.UPDATING_INDEX -> context.getString(R.string.settings_sync_phase_indexing)
-        }
+        val contentText = resolveSyncPhaseText(phase, completed, total)
         val indeterminate = phase != SyncPhase.SYNCING || total == 0
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_cloud_sync)
-            .setContentTitle(context.getString(R.string.sync_work_title))
+            .setContentTitle(getString(Res.string.sync_work_title))
             .setContentText(contentText)
             .setContentIntent(openApp)
             .setOnlyAlertOnce(true)
             .setOngoing(true)
             .setProgress(total, completed, indeterminate)
-            .addAction(0, context.getString(R.string.sync_work_cancel), cancel)
+            .addAction(0, getString(Res.string.sync_work_cancel), cancel)
             .build()
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ForegroundInfo(id.hashCode(), notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
@@ -141,5 +142,21 @@ class SyncWorker(context: Context, parameters: WorkerParameters) :
     companion object {
         private const val CHANNEL_ID = "vault_sync_tasks"
         private const val PROGRESS_THROTTLE_MS = 400L
+    }
+}
+
+internal fun syncPhaseStringResource(phase: SyncPhase, total: Int): StringResource = when (phase) {
+    SyncPhase.SCANNING_LOCAL -> Res.string.settings_sync_phase_local
+    SyncPhase.LISTING_REMOTE -> Res.string.settings_sync_phase_remote
+    SyncPhase.SYNCING -> if (total > 0) Res.string.settings_sync_phase_syncing else Res.string.sync_work_title
+    SyncPhase.UPDATING_INDEX -> Res.string.settings_sync_phase_indexing
+}
+
+internal suspend fun resolveSyncPhaseText(phase: SyncPhase, completed: Int, total: Int): String {
+    val res = syncPhaseStringResource(phase, total)
+    return if (phase == SyncPhase.SYNCING && total > 0) {
+        getString(res, completed, total)
+    } else {
+        getString(res)
     }
 }

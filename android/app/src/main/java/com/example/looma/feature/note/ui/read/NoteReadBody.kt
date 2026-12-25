@@ -17,9 +17,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.unit.dp
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.editor_load_failed
 import com.example.looma.core.model.NoteId
 import com.example.looma.core.model.wiki.WikiContext
 import com.example.looma.core.ui.components.LoadingPage
@@ -54,7 +55,7 @@ internal fun NoteReadBody(
         }
         is PreparedMarkdown.Failed -> {
             MessagePage(
-                title = stringResource(R.string.editor_load_failed),
+                title = stringResource(Res.string.editor_load_failed),
                 isError = true,
                 modifier = modifier,
             )

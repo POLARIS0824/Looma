@@ -7,10 +7,30 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.ic_folder
+import com.example.looma.shared.resources.settings_vault_unavailable
+import com.example.looma.shared.resources.vault_permission_all_files
+import com.example.looma.shared.resources.vault_permission_storage
+import com.example.looma.shared.resources.vault_setup_change
+import com.example.looma.shared.resources.vault_setup_choose
+import com.example.looma.shared.resources.vault_setup_confirm
+import com.example.looma.shared.resources.vault_setup_connected
+import com.example.looma.shared.resources.vault_setup_connecting
+import com.example.looma.shared.resources.vault_setup_current_label
+import com.example.looma.shared.resources.vault_setup_error_generic
+import com.example.looma.shared.resources.vault_setup_error_settings
+import com.example.looma.shared.resources.vault_setup_error_uri
+import com.example.looma.shared.resources.vault_setup_pending_hint
+import com.example.looma.shared.resources.vault_setup_pending_label
+import com.example.looma.shared.resources.vault_setup_previous
+import com.example.looma.shared.resources.vault_setup_reselect
+import com.example.looma.shared.resources.vault_setup_subtitle
+import com.example.looma.shared.resources.vault_setup_title
+import com.example.looma.shared.resources.vault_setup_unnamed_folder
 import com.example.looma.core.ui.components.ErrorBanner
 import com.example.looma.core.ui.components.FeatureAction
 import com.example.looma.core.ui.components.FeatureActionStyle
@@ -84,29 +104,29 @@ fun VaultSetupScreen(
     val motion = MaterialTheme.motionScheme
 
     FeaturePage(
-        iconRes = R.drawable.ic_folder,
-        title = stringResource(R.string.vault_setup_title),
-        subtitle = stringResource(R.string.vault_setup_subtitle),
+        iconRes = Res.drawable.ic_folder,
+        title = stringResource(Res.string.vault_setup_title),
+        subtitle = stringResource(Res.string.vault_setup_subtitle),
         modifier = modifier,
         actions = {
             when (content) {
                 VaultContent.Loading -> Unit
                 VaultContent.Empty -> FeatureAction(
-                    text = stringResource(R.string.vault_setup_choose),
+                    text = stringResource(Res.string.vault_setup_choose),
                     onClick = onChooseFolderClick,
                     enabled = !isBusy,
                 )
                 is VaultContent.Pending, is VaultContent.Current -> {
                     FeatureAction(
                         text = stringResource(
-                            if (content is VaultContent.Pending) R.string.vault_setup_reselect else R.string.vault_setup_change,
+                            if (content is VaultContent.Pending) Res.string.vault_setup_reselect else Res.string.vault_setup_change,
                         ),
                         onClick = onChooseFolderClick,
                         style = FeatureActionStyle.Tonal,
                         enabled = !isBusy,
                     )
                     FeatureAction(
-                        text = stringResource(if (isBusy) R.string.vault_setup_connecting else R.string.vault_setup_confirm),
+                        text = stringResource(if (isBusy) Res.string.vault_setup_connecting else Res.string.vault_setup_confirm),
                         onClick = onConfirmClick,
                         enabled = !isBusy,
                     )
@@ -134,12 +154,12 @@ fun VaultSetupScreen(
 @Composable
 fun vaultErrorText(error: VaultSetupError?): String = stringResource(
     when (error) {
-        VaultSetupError.INVALID_FOLDER -> R.string.vault_setup_error_uri
-        VaultSetupError.STORAGE_SETTINGS -> R.string.vault_setup_error_settings
-        VaultSetupError.PERMISSION_ALL_FILES -> R.string.vault_permission_all_files
-        VaultSetupError.PERMISSION_STORAGE -> R.string.vault_permission_storage
-        VaultSetupError.UNAVAILABLE -> R.string.settings_vault_unavailable
-        VaultSetupError.GENERIC, null -> R.string.vault_setup_error_generic
+        VaultSetupError.INVALID_FOLDER -> Res.string.vault_setup_error_uri
+        VaultSetupError.STORAGE_SETTINGS -> Res.string.vault_setup_error_settings
+        VaultSetupError.PERMISSION_ALL_FILES -> Res.string.vault_permission_all_files
+        VaultSetupError.PERMISSION_STORAGE -> Res.string.vault_permission_storage
+        VaultSetupError.UNAVAILABLE -> Res.string.settings_vault_unavailable
+        VaultSetupError.GENERIC, null -> Res.string.vault_setup_error_generic
     },
 )
 
@@ -154,20 +174,20 @@ private sealed interface VaultContent {
 private fun vaultStatus(content: VaultContent): FeatureStatus? = when (content) {
     VaultContent.Loading, VaultContent.Empty -> null
     is VaultContent.Pending -> FeatureStatus(
-        label = stringResource(R.string.vault_setup_pending_label),
+        label = stringResource(Res.string.vault_setup_pending_label),
         title = folderTitle(content.name),
-        detail = stringResource(R.string.vault_setup_pending_hint),
-        note = content.previous?.let { stringResource(R.string.vault_setup_previous, it) },
+        detail = stringResource(Res.string.vault_setup_pending_hint),
+        note = content.previous?.let { stringResource(Res.string.vault_setup_previous, it) },
     )
     is VaultContent.Current -> FeatureStatus(
-        label = stringResource(R.string.vault_setup_current_label),
+        label = stringResource(Res.string.vault_setup_current_label),
         title = folderTitle(content.name),
-        detail = stringResource(R.string.vault_setup_connected),
+        detail = stringResource(Res.string.vault_setup_connected),
     )
 }
 
 @Composable
-private fun folderTitle(name: String): String = name.ifBlank { stringResource(R.string.vault_setup_unnamed_folder) }
+private fun folderTitle(name: String): String = name.ifBlank { stringResource(Res.string.vault_setup_unnamed_folder) }
 
 @Preview(name = "未连接", showBackground = true)
 @Composable

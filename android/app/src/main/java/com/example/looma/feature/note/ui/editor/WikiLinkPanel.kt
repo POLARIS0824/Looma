@@ -35,12 +35,17 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.editor_cancel
+import com.example.looma.shared.resources.editor_wikilink_empty
+import com.example.looma.shared.resources.editor_wikilink_search
+import com.example.looma.shared.resources.ic_close
+import com.example.looma.shared.resources.ic_search
 import com.example.looma.core.model.wiki.WikiNote
 import com.example.looma.core.ui.theme.LoomaTokens
 import com.example.looma.feature.note.domain.WikiLinkMatcher
@@ -66,7 +71,7 @@ internal fun WikiLinkPanel(
         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    painter = painterResource(R.drawable.ic_search),
+                    painter = painterResource(Res.drawable.ic_search),
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
                 )
@@ -100,7 +105,7 @@ internal fun WikiLinkPanel(
                         Box {
                             if (query.text.isEmpty()) {
                                 Text(
-                                    text = stringResource(R.string.editor_wikilink_search),
+                                    text = stringResource(Res.string.editor_wikilink_search),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -111,8 +116,8 @@ internal fun WikiLinkPanel(
                 )
                 IconButton(onClick = onDismiss, shapes = IconButtonDefaults.shapes()) {
                     Icon(
-                        painter = painterResource(R.drawable.ic_close),
-                        contentDescription = stringResource(R.string.editor_cancel),
+                        painter = painterResource(Res.drawable.ic_close),
+                        contentDescription = stringResource(Res.string.editor_cancel),
                         modifier = Modifier.size(18.dp),
                     )
                 }
@@ -120,7 +125,7 @@ internal fun WikiLinkPanel(
 
             if (matches.isEmpty()) {
                 Text(
-                    text = stringResource(R.string.editor_wikilink_empty),
+                    text = stringResource(Res.string.editor_wikilink_empty),
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
                     style = LoomaTokens.type.cardMeta,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

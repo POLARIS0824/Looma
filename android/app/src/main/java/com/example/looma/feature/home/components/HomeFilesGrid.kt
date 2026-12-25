@@ -24,10 +24,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.home_empty_folder
+import com.example.looma.shared.resources.home_folder_actions_description
+import com.example.looma.shared.resources.home_section_folders
+import com.example.looma.shared.resources.home_section_notes
+import com.example.looma.shared.resources.home_section_recents
 import com.example.looma.core.model.FolderPath
 import com.example.looma.core.model.NoteId
 import com.example.looma.core.model.VaultFolder
@@ -70,7 +75,7 @@ internal fun HomeFilesGrid(
     }
     val motion = MaterialTheme.motionScheme
     val notePreviewType = LoomaTokens.type.notePreview
-    val folderActionsLabel = stringResource(R.string.home_folder_actions_description)
+    val folderActionsLabel = stringResource(Res.string.home_folder_actions_description)
     NoteGrid(
         isGridMode = isGridMode,
         modifier = modifier.consumeWindowInsets(contentPadding).testTag("home_files_grid"),
@@ -85,7 +90,7 @@ internal fun HomeFilesGrid(
                     contentType = "section-header",
                 ) {
                     SectionHeader(
-                        title = stringResource(R.string.home_section_recents),
+                        title = stringResource(Res.string.home_section_recents),
                         modifier = Modifier.animateItem(
                             fadeInSpec = motion.defaultEffectsSpec(),
                             placementSpec = motion.defaultSpatialSpec(),
@@ -115,7 +120,7 @@ internal fun HomeFilesGrid(
                     contentType = "section-header",
                 ) {
                     SectionHeader(
-                        title = stringResource(R.string.home_section_folders),
+                        title = stringResource(Res.string.home_section_folders),
                         modifier = Modifier.animateItem(
                             fadeInSpec = motion.defaultEffectsSpec(),
                             placementSpec = motion.defaultSpatialSpec(),
@@ -142,7 +147,7 @@ internal fun HomeFilesGrid(
                     contentType = "section-header",
                 ) {
                     SectionHeader(
-                        title = stringResource(R.string.home_section_notes),
+                        title = stringResource(Res.string.home_section_notes),
                         modifier = Modifier.animateItem(
                             fadeInSpec = motion.defaultEffectsSpec(),
                             placementSpec = motion.defaultSpatialSpec(),
@@ -161,7 +166,7 @@ internal fun HomeFilesGrid(
                     contentType = "empty-folder",
                 ) {
                     Text(
-                        text = stringResource(R.string.home_empty_folder),
+                        text = stringResource(Res.string.home_empty_folder),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),

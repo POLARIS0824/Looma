@@ -4,7 +4,6 @@
 
 package com.example.looma.feature.home.trash
 
-import android.content.res.Resources
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,16 +45,50 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.getPluralString
+import org.jetbrains.compose.resources.getString
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.looma.R
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.action_undo
+import com.example.looma.shared.resources.action_undo_failed
+import com.example.looma.shared.resources.dialog_cancel
+import com.example.looma.shared.resources.home_error_action
+import com.example.looma.shared.resources.ic_arrow_back
+import com.example.looma.shared.resources.ic_delete
+import com.example.looma.shared.resources.ic_restore
+import com.example.looma.shared.resources.nav_back
+import com.example.looma.shared.resources.trash_bulk_partial
+import com.example.looma.shared.resources.trash_delete
+import com.example.looma.shared.resources.trash_delete_confirm
+import com.example.looma.shared.resources.trash_delete_message
+import com.example.looma.shared.resources.trash_delete_title
+import com.example.looma.shared.resources.trash_deleted
+import com.example.looma.shared.resources.trash_deleted_at
+import com.example.looma.shared.resources.trash_emptied_count
+import com.example.looma.shared.resources.trash_empty
+import com.example.looma.shared.resources.trash_empty_confirm
+import com.example.looma.shared.resources.trash_empty_confirm_message
+import com.example.looma.shared.resources.trash_empty_confirm_title
+import com.example.looma.shared.resources.trash_empty_hint
+import com.example.looma.shared.resources.trash_empty_partial
+import com.example.looma.shared.resources.trash_empty_trash
+import com.example.looma.shared.resources.trash_load_failed
+import com.example.looma.shared.resources.trash_original_path
+import com.example.looma.shared.resources.trash_restore
+import com.example.looma.shared.resources.trash_restore_all
+import com.example.looma.shared.resources.trash_restore_failed
+import com.example.looma.shared.resources.trash_restore_undone
+import com.example.looma.shared.resources.trash_restored
+import com.example.looma.shared.resources.trash_restored_count
+import com.example.looma.shared.resources.trash_retry
+import com.example.looma.shared.resources.trash_title
 import com.example.looma.core.note.TrashBulkOutcome
 import com.example.looma.core.ui.components.LoadingPage
 import com.example.looma.core.ui.components.MessagePage
@@ -73,8 +106,7 @@ fun TrashRoute(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
-    val resources = LocalContext.current.resources
-    val undoLabel = stringResource(R.string.action_undo)
+    val undoLabel = stringResource(Res.string.action_undo)
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.load() }
 
@@ -84,7 +116,7 @@ fun TrashRoute(
     state.message?.let { message ->
         LaunchedEffect(message) {
             val result = snackbarHostState.showSnackbar(
-                message = formatTrashNotice(message.notice, resources),
+                message = formatTrashNotice(message.notice),
                 actionLabel = if (message.undo != null) undoLabel else null,
             )
             currentOnMessageShown()
@@ -135,12 +167,12 @@ internal fun TrashScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             MediumFlexibleTopAppBar(
-                title = { Text(stringResource(R.string.trash_title)) },
+                title = { Text(stringResource(Res.string.trash_title)) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateUp, shapes = IconButtonDefaults.shapes()) {
                         Icon(
-                            painter = painterResource(R.drawable.ic_arrow_back),
-                            contentDescription = stringResource(R.string.nav_back),
+                            painter = painterResource(Res.drawable.ic_arrow_back),
+                            contentDescription = stringResource(Res.string.nav_back),
                         )
                     }
                 },
@@ -152,8 +184,8 @@ internal fun TrashScreen(
                             shapes = IconButtonDefaults.shapes(),
                         ) {
                             Icon(
-                                painter = painterResource(R.drawable.ic_restore),
-                                contentDescription = stringResource(R.string.trash_restore_all),
+                                painter = painterResource(Res.drawable.ic_restore),
+                                contentDescription = stringResource(Res.string.trash_restore_all),
                             )
                         }
                         IconButton(
@@ -162,8 +194,8 @@ internal fun TrashScreen(
                             shapes = IconButtonDefaults.shapes(),
                         ) {
                             Icon(
-                                painter = painterResource(R.drawable.ic_delete),
-                                contentDescription = stringResource(R.string.trash_empty_trash),
+                                painter = painterResource(Res.drawable.ic_delete),
+                                contentDescription = stringResource(Res.string.trash_empty_trash),
                             )
                         }
                     }
@@ -180,16 +212,16 @@ internal fun TrashScreen(
             state.isLoading && state.items.isEmpty() -> LoadingPage(Modifier.padding(innerPadding))
 
             state.loadFailed -> MessagePage(
-                title = stringResource(R.string.trash_load_failed),
+                title = stringResource(Res.string.trash_load_failed),
                 isError = true,
-                actionLabel = stringResource(R.string.trash_retry),
+                actionLabel = stringResource(Res.string.trash_retry),
                 onAction = onRetryClick,
                 modifier = Modifier.padding(innerPadding),
             )
 
             state.isEmpty -> MessagePage(
-                title = stringResource(R.string.trash_empty),
-                supportingText = stringResource(R.string.trash_empty_hint),
+                title = stringResource(Res.string.trash_empty),
+                supportingText = stringResource(Res.string.trash_empty_hint),
                 modifier = Modifier.padding(innerPadding),
             )
 
@@ -204,8 +236,8 @@ internal fun TrashScreen(
                     LinearWavyProgressIndicator(Modifier.fillMaxWidth())
                 }
                 val motion = MaterialTheme.motionScheme
-                val restoreLabel = stringResource(R.string.trash_restore)
-                val deleteLabel = stringResource(R.string.trash_delete)
+                val restoreLabel = stringResource(Res.string.trash_restore)
+                val deleteLabel = stringResource(Res.string.trash_delete)
                 LazyColumn(
                     modifier = Modifier.weight(1f).widthIn(max = PageMaxWidth).fillMaxWidth(),
                     contentPadding = PaddingValues(
@@ -264,19 +296,19 @@ private fun TrashDeleteDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.trash_delete_title)) },
-        text = { Text(stringResource(R.string.trash_delete_message)) },
+        title = { Text(stringResource(Res.string.trash_delete_title)) },
+        text = { Text(stringResource(Res.string.trash_delete_message)) },
         confirmButton = {
             TextButton(onClick = onConfirm, shapes = ButtonDefaults.shapes()) {
                 Text(
-                    text = stringResource(R.string.trash_delete_confirm),
+                    text = stringResource(Res.string.trash_delete_confirm),
                     color = MaterialTheme.colorScheme.error,
                 )
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) {
-                Text(stringResource(R.string.dialog_cancel))
+                Text(stringResource(Res.string.dialog_cancel))
             }
         },
     )
@@ -290,21 +322,21 @@ private fun TrashEmptyDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.trash_empty_confirm_title)) },
+        title = { Text(stringResource(Res.string.trash_empty_confirm_title)) },
         text = {
-            Text(pluralStringResource(R.plurals.trash_empty_confirm_message, noteCount, noteCount))
+            Text(pluralStringResource(Res.plurals.trash_empty_confirm_message, noteCount, noteCount))
         },
         confirmButton = {
             TextButton(onClick = onConfirm, shapes = ButtonDefaults.shapes()) {
                 Text(
-                    text = stringResource(R.string.trash_empty_confirm),
+                    text = stringResource(Res.string.trash_empty_confirm),
                     color = MaterialTheme.colorScheme.error,
                 )
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) {
-                Text(stringResource(R.string.dialog_cancel))
+                Text(stringResource(Res.string.dialog_cancel))
             }
         },
     )
@@ -343,14 +375,14 @@ private fun TrashRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = stringResource(R.string.trash_original_path, item.originalPath),
+                    text = stringResource(Res.string.trash_original_path, item.originalPath),
                     style = LoomaTokens.type.cardMeta,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = stringResource(R.string.trash_deleted_at, formattedDeletedAt),
+                    text = stringResource(Res.string.trash_deleted_at, formattedDeletedAt),
                     style = LoomaTokens.type.cardMeta,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -370,7 +402,7 @@ private fun TrashRow(
                             shapes = IconButtonDefaults.shapes(),
                         ) {
                             Icon(
-                                painter = painterResource(R.drawable.ic_restore),
+                                painter = painterResource(Res.drawable.ic_restore),
                                 contentDescription = restoreLabel,
                             )
                         }
@@ -380,7 +412,7 @@ private fun TrashRow(
                             shapes = IconButtonDefaults.shapes(),
                         ) {
                             Icon(
-                                painter = painterResource(R.drawable.ic_delete),
+                                painter = painterResource(Res.drawable.ic_delete),
                                 contentDescription = deleteLabel,
                             )
                         }
@@ -391,47 +423,45 @@ private fun TrashRow(
     }
 }
 
-private fun formatTrashNotice(
+private suspend fun formatTrashNotice(
     notice: TrashNotice,
-    resources: Resources,
 ): String = when (notice) {
-    TrashNotice.Restored -> resources.getString(R.string.trash_restored)
-    TrashNotice.RestoreFailed -> resources.getString(R.string.trash_restore_failed)
-    TrashNotice.Deleted -> resources.getString(R.string.trash_deleted)
-    TrashNotice.ActionFailed -> resources.getString(R.string.home_error_action)
-    TrashNotice.Undone -> resources.getString(R.string.trash_restore_undone)
-    TrashNotice.UndoFailed -> resources.getString(R.string.action_undo_failed)
-    is TrashNotice.RestoredAll -> formatRestoreAll(notice.outcome, resources)
+    TrashNotice.Restored -> getString(Res.string.trash_restored)
+    TrashNotice.RestoreFailed -> getString(Res.string.trash_restore_failed)
+    TrashNotice.Deleted -> getString(Res.string.trash_deleted)
+    TrashNotice.ActionFailed -> getString(Res.string.home_error_action)
+    TrashNotice.Undone -> getString(Res.string.trash_restore_undone)
+    TrashNotice.UndoFailed -> getString(Res.string.action_undo_failed)
+    is TrashNotice.RestoredAll -> formatRestoreAll(notice.outcome)
     is TrashNotice.Emptied -> emptyTrashFeedback(
         outcome = notice.outcome,
-        actionFailedText = resources.getString(R.string.home_error_action),
+        actionFailedText = getString(Res.string.home_error_action),
         fullSuccess = { total ->
-            resources.getQuantityString(R.plurals.trash_emptied_count, total, total)
+            getPluralString(Res.plurals.trash_emptied_count, total, total)
         },
         partial = { succeeded, failed ->
-            resources.getString(R.string.trash_empty_partial, succeeded, failed)
+            getString(Res.string.trash_empty_partial, succeeded, failed)
         },
     )
 }
 
-private fun formatRestoreAll(
+private suspend fun formatRestoreAll(
     outcome: TrashBulkOutcome,
-    resources: Resources,
 ): String = when {
-    outcome.isFullSuccess -> resources.getQuantityString(
-        R.plurals.trash_restored_count,
+    outcome.isFullSuccess -> getPluralString(
+        Res.plurals.trash_restored_count,
         outcome.total,
         outcome.total,
     )
 
-    else -> resources.getString(
-        R.string.trash_bulk_partial,
+    else -> getString(
+        Res.string.trash_bulk_partial,
         outcome.succeeded,
         outcome.failed,
     )
 }
 
-internal fun emptyTrashFeedback(
+internal inline fun emptyTrashFeedback(
     outcome: TrashBulkOutcome?,
     actionFailedText: String,
     fullSuccess: (Int) -> String,

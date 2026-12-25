@@ -1,16 +1,20 @@
 package com.example.looma.core.ui.theme
 
-import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MotionScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
-import androidx.compose.ui.platform.LocalContext
+
+@Composable
+expect fun platformColorScheme(
+    darkTheme: Boolean,
+    dynamicColor: Boolean,
+    preset: ThemePreset,
+): ColorScheme
 
 @Composable
 fun LoomaTheme(
@@ -19,15 +23,11 @@ fun LoomaTheme(
     preset: ThemePreset = ThemePreset.Default,
     content: @Composable () -> Unit,
 ) {
-    val context = LocalContext.current
-    val colorScheme = remember(context, darkTheme, dynamicColor, preset) {
-        when {
-            dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-                if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-            }
-            else -> presetScheme(preset, darkTheme)
-        }
-    }
+    val colorScheme = platformColorScheme(
+        darkTheme = darkTheme,
+        dynamicColor = dynamicColor,
+        preset = preset,
+    )
     val typography = rememberLoomaTypography()
     val colors = remember(colorScheme) { loomaColors(colorScheme) }
     val type = remember(typography) { loomaTypography(typography) }

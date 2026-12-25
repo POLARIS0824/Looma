@@ -42,7 +42,6 @@ class AgentModule(
 
     private val cachedAgentViewModelFactory: ViewModelProvider.Factory by lazy {
         AgentViewModel.factory(
-            context = appContext,
             repository = repository,
             localModels = localModelRepository,
             localEngine = localEngine,
