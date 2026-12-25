@@ -26,6 +26,7 @@ import com.example.looma.feature.search.SearchModule
 import com.example.looma.feature.settings.SettingsModule
 import com.example.looma.feature.sync.SyncModule
 import io.ktor.client.HttpClient
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -98,5 +99,6 @@ class LoomaApp : Application(), SingletonImageLoader.Factory {
         }
     }
 
-    override fun newImageLoader(context: PlatformContext): ImageLoader = createImageLoader(context)
+    override fun newImageLoader(context: PlatformContext): ImageLoader =
+        createImageLoader(context, File(appPaths.cacheSubdirPath("image_cache")))
 }

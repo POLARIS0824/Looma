@@ -40,6 +40,7 @@ compose.desktop {
             packageVersion = loomaVersionName
             description = "Local-first Markdown notes"
             vendor = "Looma"
+            appResourcesRootDir.set(project.layout.projectDirectory.dir("resources"))
 
             windows {
                 menuGroup = "Looma"

@@ -1,17 +1,14 @@
 package com.example.looma.feature.imagebed.data
 
-import android.content.Context
-import android.net.Uri
-import android.provider.OpenableColumns
 import com.example.looma.core.model.NoteId
 import com.example.looma.core.model.removeMarkdownSuffix
 import com.example.looma.core.note.NoteStore
 import com.example.looma.feature.imagebed.api.ImageInsertFailure
 import com.example.looma.feature.imagebed.api.ImageInsertResult
 import com.example.looma.feature.imagebed.api.ImageInserter
+import com.example.looma.feature.imagebed.api.PickedMedia
 import com.example.looma.feature.imagebed.domain.ImageFormatSniffer
 import com.example.looma.feature.imagebed.domain.ImageUploadTarget
-import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
@@ -20,17 +17,17 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 class DefaultImageInserter(
-    private val context: Context,
     private val notes: NoteStore,
     private val preferences: ImageBedPreferences,
     private val s3Uploader: S3ImageBedUploader,
 ) : ImageInserter {
-    override suspend fun insert(image: Uri, note: NoteId): ImageInsertResult = withContext(Dispatchers.IO) {
+    override suspend fun insert(media: PickedMedia, note: NoteId): ImageInsertResult = withContext(Dispatchers.IO) {
         try {
-            val mimeType = context.contentResolver.getType(image)
-            val displayName = queryDisplayName(image)
-            val bytes = readBytes(image)
-            val detected = ImageFormatSniffer.detect(mimeType, bytes, displayName)
+            val bytes = media.bytes
+            if (bytes.size > MAX_IMAGE_BYTES) {
+                return@withContext ImageInsertResult.Failed(ImageInsertFailure.ImageTooLarge)
+            }
+            val detected = ImageFormatSniffer.detect(media.mimeType, bytes, media.displayName)
                 ?: return@withContext ImageInsertResult.Failed(ImageInsertFailure.Unsupported)
             val settings = preferences.settings.first()
             when (settings.target) {
@@ -44,7 +41,7 @@ class DefaultImageInserter(
                         bytes = bytes,
                         detected = detected,
                         config = settings.s3,
-                        fileName = displayName,
+                        fileName = media.displayName,
                         noteTitle = noteTitle,
                     )
                     ImageInsertResult.Inserted(snippet)
@@ -98,46 +95,6 @@ class DefaultImageInserter(
         throw e
     } catch (e: Exception) {
         ImageInsertResult.Failed(ImageInsertFailure.Storage, e.message)
-    }
-
-    private fun queryDisplayName(uri: Uri): String? = runCatching {
-        context.contentResolver.query(
-            uri,
-            arrayOf(OpenableColumns.DISPLAY_NAME),
-            null,
-            null,
-            null,
-        )?.use { cursor ->
-            if (cursor.moveToFirst()) {
-                val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (index >= 0) cursor.getString(index)?.takeIf { it.isNotBlank() } else null
-            } else {
-                null
-            }
-        }
-    }.getOrNull()
-
-    private fun readBytes(uri: Uri): ByteArray {
-        val stream = try {
-            context.contentResolver.openInputStream(uri)
-        } catch (e: Exception) {
-            throw ImageBedUploadException(ImageInsertFailure.Storage, e.message, e)
-        } ?: throw ImageBedUploadException(ImageInsertFailure.Storage)
-        return stream.use { input ->
-            val buffer = ByteArray(16 * 1024)
-            val output = ByteArrayOutputStream()
-            var total = 0
-            while (true) {
-                val read = input.read(buffer)
-                if (read <= 0) break
-                total += read
-                if (total > MAX_IMAGE_BYTES) {
-                    throw ImageBedUploadException(ImageInsertFailure.ImageTooLarge)
-                }
-                output.write(buffer, 0, read)
-            }
-            output.toByteArray()
-        }
     }
 
     private fun sha256Hex(bytes: ByteArray): String {

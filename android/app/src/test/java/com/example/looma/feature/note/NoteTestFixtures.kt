@@ -23,6 +23,7 @@ import com.example.looma.core.note.VaultFileFailure
 import com.example.looma.feature.imagebed.api.ImageInsertFailure
 import com.example.looma.feature.imagebed.api.ImageInsertResult
 import com.example.looma.feature.imagebed.api.ImageInserter
+import com.example.looma.feature.imagebed.api.PickedMedia
 import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
@@ -247,7 +248,7 @@ class FakeNoteIndex : NoteWikiPort {
 
 class FakeImageInserter : ImageInserter {
     data class Request(
-        val image: Uri,
+        val media: PickedMedia,
         val note: NoteId,
         val deferred: CompletableDeferred<ImageInsertResult> = CompletableDeferred(),
     )
@@ -256,8 +257,8 @@ class FakeImageInserter : ImageInserter {
     var autoComplete: Boolean = true
     val requests = mutableListOf<Request>()
 
-    override suspend fun insert(image: Uri, note: NoteId): ImageInsertResult {
-        val request = Request(image = image, note = note)
+    override suspend fun insert(media: PickedMedia, note: NoteId): ImageInsertResult {
+        val request = Request(media = media, note = note)
         if (autoComplete) {
             request.deferred.complete(nextResult)
         }

@@ -5,6 +5,8 @@ import android.net.Uri
 import android.util.Log
 import androidx.core.content.edit
 import com.example.looma.core.localmodel.LocalModelSession
+import com.example.looma.core.note.moveAtomicallyWithRetry
+import com.example.looma.core.ui.picker.PickedDocumentHandle
 import com.example.looma.feature.agent.domain.AgentFailure
 import com.example.looma.feature.agent.domain.ModelRequestException
 import com.example.looma.feature.agent.domain.ThinkingEffort
@@ -55,6 +57,16 @@ internal class LocalModelEngineManager(
     @Volatile
     private var activeConversation: Conversation? = null
 
+    suspend fun importFromDocument(document: PickedDocumentHandle) = withContext(Dispatchers.IO) {
+        val stage = repository.stagingFile()
+        try {
+            document.copyTo(stage)
+            finalizeImport(stage)
+        } finally {
+            stage.delete()
+        }
+    }
+
     suspend fun importFromUri(uri: Uri) = withContext(Dispatchers.IO) {
         val stage = repository.stagingFile()
         try {
@@ -70,23 +82,26 @@ internal class LocalModelEngineManager(
                     }
                 }
             }
-            session.use(LocalModelSession.Model.Generation, null, ::closeEngine) {
-                closeEngine()
-                Engine(engineConfig(stage, Backend.CPU())).use { it.initialize() }
-                coroutineContext.ensureActive()
-                Files.move(
-                    stage.toPath(),
-                    repository.importedFile.toPath(),
-                    StandardCopyOption.ATOMIC_MOVE,
-                    StandardCopyOption.REPLACE_EXISTING,
-                )
-                thinkingSupport.remove(repository.importedFile.absolutePath)
-                Unit
-            }
-            repository.changed()
+            finalizeImport(stage)
         } finally {
             stage.delete()
         }
+    }
+
+    private suspend fun finalizeImport(stage: File) {
+        session.use(LocalModelSession.Model.Generation, null, ::closeEngine) {
+            closeEngine()
+            Engine(engineConfig(stage, Backend.CPU())).use { it.initialize() }
+            coroutineContext.ensureActive()
+            moveAtomicallyWithRetry(
+                stage.toPath(),
+                repository.importedFile.toPath(),
+                replaceExisting = true,
+            )
+            thinkingSupport.remove(repository.importedFile.absolutePath)
+            Unit
+        }
+        repository.changed()
     }
 
     suspend fun releaseIfUsing(file: File?) {

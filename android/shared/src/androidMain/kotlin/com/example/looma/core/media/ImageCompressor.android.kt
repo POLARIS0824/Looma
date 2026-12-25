@@ -1,50 +1,27 @@
-package com.example.looma.feature.imagebed.data
+package com.example.looma.core.media
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.os.Build
 import androidx.exifinterface.media.ExifInterface
-import com.example.looma.feature.imagebed.domain.DetectedImageFormat
-import com.example.looma.feature.imagebed.domain.ImageFormatSniffer
-import com.example.looma.feature.imagebed.domain.S3UploadOptions
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 
-data class CompressedImage(
-    val bytes: ByteArray,
-    val extension: String,
-    val mimeType: String,
-) {
-    override fun equals(other: Any?): Boolean {
-        if (this === other) return true
-        if (other !is CompressedImage) return false
-        return bytes.contentEquals(other.bytes) &&
-            extension == other.extension &&
-            mimeType == other.mimeType
-    }
-
-    override fun hashCode(): Int {
-        var result = bytes.contentHashCode()
-        result = 31 * result + extension.hashCode()
-        result = 31 * result + mimeType.hashCode()
-        return result
-    }
-}
-
-class AndroidImageCompressor {
-    fun compress(
+actual class ImageCompressor actual constructor() {
+    actual fun compress(
         bytes: ByteArray,
-        format: DetectedImageFormat,
+        extension: String,
+        mimeType: String,
         quality: Int,
         convertToWebp: Boolean,
     ): CompressedImage {
-        val original = CompressedImage(bytes, format.extension, format.mimeType)
-        if (format.extension == "gif") return original
-        if (format.extension == "webp" && ImageFormatSniffer.isAnimatedWebp(bytes)) return original
-        if (!convertToWebp && (format.extension == "bmp" || format.extension == "png")) return original
+        val original = CompressedImage(bytes, extension, mimeType)
+        if (extension == "gif") return original
+        if (extension == "webp" && ImageFormatUtils.isAnimatedWebp(bytes)) return original
+        if (!convertToWebp && (extension == "bmp" || extension == "png")) return original
 
-        val clampedQuality = quality.coerceIn(S3UploadOptions.COMPRESS_QUALITY_RANGE)
+        val clampedQuality = quality.coerceIn(MIN_QUALITY, MAX_QUALITY)
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         try {
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
@@ -86,7 +63,7 @@ class AndroidImageCompressor {
             val target = if (convertToWebp) {
                 Triple(webpFormat(), "webp", "image/webp")
             } else {
-                when (format.extension) {
+                when (extension) {
                     "jpg", "jpeg" -> Triple(Bitmap.CompressFormat.JPEG, "jpg", "image/jpeg")
                     "webp" -> Triple(webpFormat(), "webp", "image/webp")
                     else -> return original
@@ -157,5 +134,7 @@ class AndroidImageCompressor {
 
     private companion object {
         const val MAX_DIMENSION_PX = 4096
+        const val MIN_QUALITY = 50
+        const val MAX_QUALITY = 95
     }
 }

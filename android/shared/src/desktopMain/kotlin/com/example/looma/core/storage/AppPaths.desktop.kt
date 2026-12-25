@@ -20,6 +20,9 @@ actual class AppPaths(
     actual fun noBackupSubdirPath(name: String): String =
         File(baseDir, name).apply { mkdirs() }.absolutePath
 
+    actual fun cacheSubdirPath(name: String): String =
+        File(File(baseDir, "cache"), name).apply { mkdirs() }.absolutePath
+
     companion object {
         fun defaultDesktopAppDataDir(
             osName: String = System.getProperty("os.name").orEmpty(),

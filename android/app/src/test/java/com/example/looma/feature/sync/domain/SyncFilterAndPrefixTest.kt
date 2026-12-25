@@ -127,6 +127,36 @@ class SyncFilterAndPrefixTest {
     }
 
     @Test
+    fun `isValidSyncFile rejects Windows reserved device names and trailing spaces or dots`() {
+        val illegalWindows = listOf(
+            "CON",
+            "con.md",
+            "PRN.txt",
+            "AUX",
+            "dir/aux.tar.gz",
+            "NUL.md",
+            "COM1",
+            "dir/com9.md",
+            "LPT1",
+            "LPT9.md",
+            "COM1/note.md",
+            "CON .md",
+            "note.md ",
+            "note.md.",
+            "folder /note.md",
+            "folder./note.md",
+        )
+        for (raw in illegalWindows) {
+            assertFalse("Expected illegal Windows path rejected: $raw", SyncFileFilter.isValidSyncFile(raw))
+            assertNull("Expected null parse for illegal Windows path: $raw", SyncRelativePath.parseOrNull(raw))
+        }
+
+        assertTrue(SyncFileFilter.isValidSyncFile("console.md"))
+        assertTrue(SyncFileFilter.isValidSyncFile("dir/COM10.md"))
+        assertTrue(SyncFileFilter.isValidSyncFile("dir/_CON.md"))
+    }
+
+    @Test
     fun `RemotePrefix normalizeOrNull handles slashes, backslashes, dot-dot, and control chars`() {
         assertEquals(RemotePrefix(""), RemotePrefix.normalizeOrNull(""))
         assertEquals(RemotePrefix(""), RemotePrefix.normalizeOrNull("   "))

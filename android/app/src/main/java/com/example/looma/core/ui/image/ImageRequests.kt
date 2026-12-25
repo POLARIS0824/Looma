@@ -34,12 +34,12 @@ fun rememberImageRequest(
         .build()
 }
 
-fun createImageLoader(context: PlatformContext): ImageLoader =
+fun createImageLoader(context: PlatformContext, cacheDir: File): ImageLoader =
     ImageLoader.Builder(context)
         .precision(Precision.INEXACT)
         .diskCache {
             DiskCache.Builder()
-                .directory(context.cacheDir.resolve("image_cache"))
+                .directory(cacheDir)
                 .build()
         }
         .build()

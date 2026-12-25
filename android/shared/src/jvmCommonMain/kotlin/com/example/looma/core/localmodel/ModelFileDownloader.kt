@@ -422,11 +422,21 @@ class ModelFileDownloader(private val directory: File) {
         return ContentRange.Satisfied(start, end, total)
     }
 
-    private fun isOutOfStorage(e: IOException): Boolean =
+    internal fun isOutOfStorage(e: IOException): Boolean =
         generateSequence<Throwable>(e) { it.cause }
-            .any { it.message?.contains("ENOSPC", ignoreCase = true) == true }
+            .any { cause ->
+                val message = cause.message ?: return@any false
+                OUT_OF_STORAGE_PATTERNS.any { pattern -> message.contains(pattern, ignoreCase = true) }
+            }
 
     companion object {
         private const val BUFFER_SIZE = 64 * 1024
+        private val OUT_OF_STORAGE_PATTERNS = listOf(
+            "ENOSPC",
+            "not enough space",
+            "disk full",
+            "ERROR_DISK_FULL",
+            "no space left",
+        )
     }
 }

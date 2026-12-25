@@ -16,6 +16,9 @@ actual class AppPaths(context: Context) {
 
     actual fun noBackupSubdirPath(name: String): String =
         File(applicationContext.noBackupFilesDir, name).absolutePath
+
+    actual fun cacheSubdirPath(name: String): String =
+        File(applicationContext.cacheDir, name).absolutePath
 }
 
 actual val storageIoDispatcher: CoroutineDispatcher = Dispatchers.IO

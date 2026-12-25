@@ -1,5 +1,7 @@
 package com.example.looma.feature.imagebed.data
 
+import com.example.looma.core.media.CompressedImage
+import com.example.looma.core.media.ImageCompressor
 import com.example.looma.core.s3.S3Client
 import com.example.looma.core.s3.S3EndpointConfig
 import com.example.looma.core.s3.S3ErrorKind
@@ -29,7 +31,7 @@ internal class ImageBedUploadException(
 
 class S3ImageBedUploader(
     private val s3Client: S3Client,
-    private val compressor: AndroidImageCompressor = AndroidImageCompressor(),
+    private val compressor: ImageCompressor = ImageCompressor(),
 ) {
     suspend fun testConnection(connection: S3ConnectionConfig) {
         if (!connection.isConfigured) {
@@ -65,7 +67,8 @@ class S3ImageBedUploader(
         ) {
             compressor.compress(
                 bytes = bytes,
-                format = detected,
+                extension = detected.extension,
+                mimeType = detected.mimeType,
                 quality = options.compressQuality.coerceIn(S3UploadOptions.COMPRESS_QUALITY_RANGE),
                 convertToWebp = options.convertToWebp,
             )

@@ -11,8 +11,6 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
-import java.nio.file.StandardCopyOption.ATOMIC_MOVE
-import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.nio.file.attribute.BasicFileAttributes
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
@@ -166,7 +164,7 @@ internal fun writeBytesAtomically(
         }
         val fingerprint = FileFingerprint(bytes.size.toLong(), temporary.toFile().lastModified())
         beforeReplace()
-        Files.move(temporary, destination, ATOMIC_MOVE, REPLACE_EXISTING)
+        moveAtomicallyWithRetry(temporary, destination, replaceExisting = true)
         return try {
             val attributes = Files.readAttributes(destination, BasicFileAttributes::class.java)
             if (attributes.isRegularFile && attributes.size() == bytes.size.toLong()) {

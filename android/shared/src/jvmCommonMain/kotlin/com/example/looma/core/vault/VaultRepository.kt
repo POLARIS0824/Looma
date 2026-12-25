@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.example.looma.core.model.Vault
 import com.example.looma.core.model.VaultId
+import com.example.looma.core.note.defaultMaxPathLength
 import com.example.looma.core.storage.AppPaths
 import com.example.looma.core.storage.LoomaPreferencesDataStore
 import java.io.File
@@ -32,6 +33,7 @@ class VaultRepository(
     appPaths: AppPaths,
     private val storage: VaultStorageAccess,
     scope: CoroutineScope,
+    private val maxPathLength: Int? = defaultMaxPathLength(),
 ) : VaultProvider {
     private val dataStore: DataStore<Preferences> = LoomaPreferencesDataStore.getOrCreate(appPaths, STORE_NAME)
     private val refreshes = MutableStateFlow(0)
@@ -52,6 +54,9 @@ class VaultRepository(
     suspend fun connect(directory: File): VaultProblem? = withContext(Dispatchers.IO) {
         storage.problemWith(directory)?.let { return@withContext it }
         val path = directory.canonicalPath
+        if (maxPathLength != null && path.length > maxPathLength) {
+            return@withContext VaultProblem.PathTooLong
+        }
         dataStore.edit { preferences ->
             val idKey = idKeyFor(path)
             preferences[idKey] = preferences[idKey] ?: UUID.randomUUID().toString()
@@ -67,6 +72,9 @@ class VaultRepository(
 
     private fun statusOf(vault: Vault?): VaultStatus {
         if (vault == null) return VaultStatus.None
+        if (maxPathLength != null && vault.rootPath.length > maxPathLength) {
+            return VaultStatus.Unavailable(vault, VaultProblem.PathTooLong)
+        }
         val problem = storage.problemWith(File(vault.rootPath)) ?: return VaultStatus.Ready(vault)
         return VaultStatus.Unavailable(vault, problem)
     }

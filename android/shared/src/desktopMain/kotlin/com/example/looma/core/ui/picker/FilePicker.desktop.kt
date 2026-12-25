@@ -1,0 +1,233 @@
+package com.example.looma.core.ui.picker
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import com.example.looma.core.note.moveAtomicallyWithRetry
+import com.example.looma.core.vault.VaultStorageAccess
+import java.awt.FileDialog
+import java.awt.Frame
+import java.awt.GraphicsEnvironment
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FilenameFilter
+import java.nio.file.Files
+import java.util.Locale
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+actual fun rememberImagePicker(
+    maxBytes: Int,
+    onPicked: (PickedFileContent) -> Unit,
+    onTooLarge: () -> Unit,
+    onError: (String?) -> Unit,
+): () -> Unit {
+    val scope = rememberCoroutineScope()
+    val currentMaxBytes by rememberUpdatedState(maxBytes)
+    val currentOnPicked by rememberUpdatedState(onPicked)
+    val currentOnTooLarge by rememberUpdatedState(onTooLarge)
+    val currentOnError by rememberUpdatedState(onError)
+
+    return remember(scope) {
+        {
+            scope.launch {
+                val file = withContext(Dispatchers.IO) {
+                    showOpenFileDialog(
+                        title = "Select Image",
+                        allowedExtensions = IMAGE_EXTENSIONS,
+                    )
+                } ?: return@launch
+                try {
+                    val content = withContext(Dispatchers.IO) {
+                        readBoundedFile(file, currentMaxBytes)
+                    }
+                    if (content == null) {
+                        currentOnTooLarge()
+                    } else {
+                        currentOnPicked(content)
+                    }
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (e: Exception) {
+                    currentOnError(e.message)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+actual fun rememberDocumentSaver(
+    mimeType: String,
+    onResult: (SaveDocumentResult) -> Unit,
+): (suggestedFileName: String, content: String) -> Unit {
+    val scope = rememberCoroutineScope()
+    val currentOnResult by rememberUpdatedState(onResult)
+
+    return remember(scope) {
+        { suggestedFileName, content ->
+            scope.launch {
+                val target = withContext(Dispatchers.IO) {
+                    showSaveFileDialog(
+                        title = "Export Document",
+                        suggestedFileName = suggestedFileName,
+                    )
+                }
+                if (target == null) {
+                    currentOnResult(SaveDocumentResult.Cancelled)
+                    return@launch
+                }
+                try {
+                    withContext(Dispatchers.IO) {
+                        val parent = target.absoluteFile.parentFile
+                        if (parent != null && !parent.exists()) parent.mkdirs()
+                        val temp = Files.createTempFile(parent.toPath(), ".looma-export-", ".tmp")
+                        try {
+                            temp.toFile().outputStream().use { stream ->
+                                val writer = stream.bufferedWriter(Charsets.UTF_8)
+                                writer.write(content)
+                                writer.flush()
+                                stream.fd.sync()
+                            }
+                            moveAtomicallyWithRetry(temp, target.toPath(), replaceExisting = true)
+                        } catch (e: Exception) {
+                            Files.deleteIfExists(temp)
+                            throw e
+                        }
+                    }
+                    currentOnResult(SaveDocumentResult.Saved)
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (e: Exception) {
+                    currentOnResult(SaveDocumentResult.Failed(e.message))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+actual fun rememberDocumentPicker(
+    mimeTypes: List<String>,
+    onPicked: (PickedDocumentHandle) -> Unit,
+): () -> Unit {
+    val scope = rememberCoroutineScope()
+    val currentOnPicked by rememberUpdatedState(onPicked)
+
+    return remember(scope) {
+        {
+            scope.launch {
+                val file = withContext(Dispatchers.IO) {
+                    showOpenFileDialog(title = "Select File", allowedExtensions = null)
+                } ?: return@launch
+                currentOnPicked(DesktopPickedDocumentHandle(file))
+            }
+        }
+    }
+}
+
+@Composable
+actual fun rememberDirectoryPicker(
+    storage: VaultStorageAccess,
+    onPicked: (File?) -> Unit,
+): () -> Unit {
+    val scope = rememberCoroutineScope()
+    val currentStorage by rememberUpdatedState(storage)
+    val currentOnPicked by rememberUpdatedState(onPicked)
+
+    return remember(scope) {
+        {
+            scope.launch {
+                val directory = withContext(Dispatchers.IO) {
+                    currentStorage.pickVaultDirectory()
+                }
+                currentOnPicked(directory)
+            }
+        }
+    }
+}
+
+private val IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg", "webp", "gif", "bmp")
+
+private fun showOpenFileDialog(title: String, allowedExtensions: Set<String>?): File? {
+    if (GraphicsEnvironment.isHeadless()) return null
+    val dialog = FileDialog(null as Frame?, title, FileDialog.LOAD)
+    if (allowedExtensions != null) {
+        dialog.filenameFilter = FilenameFilter { _, name ->
+            val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+            ext in allowedExtensions
+        }
+    }
+    dialog.isVisible = true
+    val dir = dialog.directory ?: return null
+    val file = dialog.file ?: return null
+    return File(dir, file)
+}
+
+private fun showSaveFileDialog(title: String, suggestedFileName: String): File? {
+    if (GraphicsEnvironment.isHeadless()) return null
+    val dialog = FileDialog(null as Frame?, title, FileDialog.SAVE)
+    dialog.file = suggestedFileName
+    dialog.isVisible = true
+    val dir = dialog.directory ?: return null
+    val file = dialog.file ?: return null
+    return File(dir, file)
+}
+
+internal fun readBoundedFile(file: File, maxBytes: Int): PickedFileContent? {
+    if (file.length() > maxBytes.toLong()) return null
+    val bytes = file.inputStream().use { input ->
+        val buffer = ByteArray(16 * 1024)
+        val output = ByteArrayOutputStream()
+        var total = 0
+        while (true) {
+            val read = input.read(buffer)
+            if (read <= 0) break
+            total += read
+            if (total > maxBytes) return null
+            output.write(buffer, 0, read)
+        }
+        output.toByteArray()
+    }
+    val ext = file.extension.lowercase(Locale.ROOT)
+    val mimeType = when (ext) {
+        "png" -> "image/png"
+        "jpg", "jpeg" -> "image/jpeg"
+        "webp" -> "image/webp"
+        "gif" -> "image/gif"
+        "bmp" -> "image/bmp"
+        else -> null
+    }
+    return PickedFileContent(
+        bytes = bytes,
+        displayName = file.name,
+        mimeType = mimeType,
+    )
+}
+
+internal class DesktopPickedDocumentHandle(
+    private val file: File,
+) : PickedDocumentHandle {
+    override val displayName: String? get() = file.name
+
+    override suspend fun copyTo(target: File) = withContext(Dispatchers.IO) {
+        file.inputStream().use { source ->
+            target.outputStream().buffered().use { output ->
+                val buffer = ByteArray(128 * 1024)
+                while (true) {
+                    coroutineContext.ensureActive()
+                    val count = source.read(buffer)
+                    if (count < 0) break
+                    output.write(buffer, 0, count)
+                }
+            }
+        }
+    }
+}
