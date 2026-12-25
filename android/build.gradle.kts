@@ -81,8 +81,13 @@ val verifyFeatureBoundaries = tasks.register("verifyFeatureBoundaries") {
         val featureImport = Regex("""^import com\.example\.looma\.feature\.(\w+)\.(\w+)""")
         val dataImport = Regex("""^import com\.example\.looma\.data\.""")
         val indexImport = Regex("""^import com\.example\.looma\.core\.index\.""")
-        val androidImport = Regex("""^import (android|androidx)\.""")
-        val desktopForbiddenAndroidImport = Regex("""^import (android\.|androidx\.(?!compose\.))""")
+        val strictAndroidImport = Regex("""^import (android|androidx)\.""")
+        val sharedForbiddenAndroidImport = Regex(
+            """^import (android\.|androidx\.(?!(room|sqlite|datastore)\.)|androidx\.room\.withTransaction\b|androidx\.datastore\.preferences\.(preferencesDataStore|preferencesDataStoreFile|SharedPreferencesMigration)\b)""",
+        )
+        val desktopForbiddenAndroidImport = Regex(
+            """^import (android\.|androidx\.(?!(compose|room|sqlite|datastore)\.)|androidx\.room\.withTransaction\b|androidx\.datastore\.preferences\.(preferencesDataStore|preferencesDataStoreFile|SharedPreferencesMigration)\b)""",
+        )
         val jvmImport = Regex("""^import (java|javax)\.""")
         val offenders = mutableListOf<String>()
         roots.forEach { (label, sourceDir) ->
@@ -100,10 +105,12 @@ val verifyFeatureBoundaries = tasks.register("verifyFeatureBoundaries") {
                         else -> null
                     }
                     val forbidIndex = relative.startsWith("core/note/") || relative.startsWith("core/model/")
-                    val forbidAndroid = forbidAndroidAll || relative.startsWith("core/markdown/")
+                    val strictMarkdownBoundary = relative.startsWith("core/markdown/")
                     file.readLines().forEachIndexed { index, line ->
                         val trimmed = line.trim()
-                        if (forbidAndroid && androidImport.containsMatchIn(trimmed)) {
+                        if (strictMarkdownBoundary && strictAndroidImport.containsMatchIn(trimmed)) {
+                            offenders += "$label/$relative:${index + 1}  $trimmed"
+                        } else if (forbidAndroidAll && sharedForbiddenAndroidImport.containsMatchIn(trimmed)) {
                             offenders += "$label/$relative:${index + 1}  $trimmed"
                         }
                         if (forbidDesktopAndroid && desktopForbiddenAndroidImport.containsMatchIn(trimmed)) {

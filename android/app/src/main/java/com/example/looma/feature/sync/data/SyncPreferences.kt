@@ -7,8 +7,9 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
 import com.example.looma.core.security.CredentialCipher
+import com.example.looma.core.storage.AppPaths
+import com.example.looma.core.storage.LoomaPreferencesDataStore
 import com.example.looma.feature.sync.domain.S3SyncConfig
 import com.example.looma.feature.sync.domain.SyncSettings
 import java.io.IOException
@@ -23,10 +24,10 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
-private val Context.vaultSyncDataStore: DataStore<Preferences> by preferencesDataStore(name = "vault_sync")
+internal class SyncPreferences(appPaths: AppPaths) {
+    constructor(context: Context) : this(AppPaths(context))
 
-internal class SyncPreferences(context: Context) {
-    private val dataStore: DataStore<Preferences> = context.applicationContext.vaultSyncDataStore
+    private val dataStore: DataStore<Preferences> = LoomaPreferencesDataStore.getOrCreate(appPaths, STORE_NAME)
 
     val settings: Flow<SyncSettings> = dataStore.data
         .catch { exception ->
@@ -94,6 +95,7 @@ internal class SyncPreferences(context: Context) {
     )
 
     private companion object {
+        const val STORE_NAME = "vault_sync"
         const val KEY_ALIAS = "looma_sync_credentials_v1"
 
         val KEY_ENDPOINT = stringPreferencesKey("key_sync_endpoint")

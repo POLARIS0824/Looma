@@ -8,8 +8,9 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
 import com.example.looma.core.security.CredentialCipher
+import com.example.looma.core.storage.AppPaths
+import com.example.looma.core.storage.LoomaPreferencesDataStore
 import com.example.looma.feature.imagebed.domain.ImageBedSettings
 import com.example.looma.feature.imagebed.domain.ImageLinkFormat
 import com.example.looma.feature.imagebed.domain.ImageUploadTarget
@@ -28,10 +29,10 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
-private val Context.imageBedDataStore: DataStore<Preferences> by preferencesDataStore(name = "image_bed")
+class ImageBedPreferences(appPaths: AppPaths) {
+    constructor(context: Context) : this(AppPaths(context))
 
-class ImageBedPreferences(context: Context) {
-    private val dataStore: DataStore<Preferences> = context.applicationContext.imageBedDataStore
+    private val dataStore: DataStore<Preferences> = LoomaPreferencesDataStore.getOrCreate(appPaths, STORE_NAME)
 
     val settings: Flow<ImageBedSettings> = dataStore.data
         .catch { exception ->
@@ -153,6 +154,7 @@ class ImageBedPreferences(context: Context) {
     )
 
     private companion object {
+        const val STORE_NAME = "image_bed"
         const val KEY_ALIAS = "looma_s3_credentials_v1"
 
         val KEY_IMAGE_UPLOAD_TARGET = stringPreferencesKey("key_image_upload_target")

@@ -6,6 +6,7 @@ import com.example.looma.core.index.IndexChange
 import com.example.looma.core.index.NoteIndex
 import com.example.looma.core.localmodel.LocalModelSession
 import com.example.looma.core.note.NoteFiles
+import com.example.looma.core.storage.AppPaths
 import com.example.looma.core.vault.VaultRepository
 import com.example.looma.feature.search.api.NoteSearch
 import com.example.looma.feature.search.data.KeywordFtsStore
@@ -30,7 +31,7 @@ class SearchModule(
     private val appScope: CoroutineScope,
 ) {
     private val appContext = context.applicationContext
-    private val database by lazy { SearchDatabase.build(appContext) }
+    private val database by lazy { SearchDatabase.build(AppPaths(appContext)) }
 
     private val history by lazy { SearchHistoryRepository(vaults, database.history()) }
     private val keywordFtsLazy = lazy {

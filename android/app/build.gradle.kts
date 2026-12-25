@@ -195,6 +195,7 @@ dependencies {
     testImplementation(libs.ktor.client.mock)
     testImplementation(libs.org.json)
     testImplementation(libs.androidx.work.testing)
+    testImplementation(libs.androidx.sqlite.bundled.jvm)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)

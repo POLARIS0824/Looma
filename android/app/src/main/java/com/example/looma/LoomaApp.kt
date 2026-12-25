@@ -13,6 +13,7 @@ import com.example.looma.core.localmodel.LocalModelSession
 import com.example.looma.core.note.NoteFiles
 import com.example.looma.core.note.NoteStore
 import com.example.looma.core.s3.S3Client
+import com.example.looma.core.storage.AppPaths
 import com.example.looma.core.ui.image.createImageLoader
 import com.example.looma.core.vault.VaultProvider
 import com.example.looma.core.vault.VaultRepository
@@ -31,8 +32,9 @@ import kotlinx.coroutines.SupervisorJob
 
 class LoomaApp : Application(), SingletonImageLoader.Factory {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val appPaths by lazy { AppPaths(this) }
     val vaultStorage by lazy { VaultStorageAccess(this) }
-    val vaults by lazy { VaultRepository(this, vaultStorage, appScope) }
+    val vaults by lazy { VaultRepository(appPaths, vaultStorage, appScope) }
 
     val graph by lazy {
         LoomaGraph.create(
@@ -40,7 +42,7 @@ class LoomaApp : Application(), SingletonImageLoader.Factory {
                 override val appScope: CoroutineScope get() = this@LoomaApp.appScope
                 override val vaults: VaultProvider get() = this@LoomaApp.vaults
                 override fun createIndexStore(noteFiles: NoteFiles): IndexStorePort =
-                    IndexStore(IndexDatabase.build(this@LoomaApp), noteFiles)
+                    IndexStore(IndexDatabase.build(appPaths), noteFiles)
             },
         )
     }

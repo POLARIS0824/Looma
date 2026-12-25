@@ -238,51 +238,49 @@ class PassageVectorStoreInt8IndexTest {
         passagesPerNote: Int,
         random: Random,
     ) {
-        val db = targetStore.writableDatabase
         val buffer = ByteBuffer.allocate(EmbeddingGemma.DIMENSIONS * Float.SIZE_BYTES).order(ByteOrder.LITTLE_ENDIAN)
-        db.beginTransactionNonExclusive()
-        try {
-            val insertDoc = db.compileStatement("INSERT OR REPLACE INTO documents VALUES(?,?,?,?,?)")
-            val insertVec = db.compileStatement("INSERT OR REPLACE INTO vectors VALUES(?,?,?,?)")
-            val insertPassage = db.compileStatement("INSERT OR REPLACE INTO passages VALUES(?,?,?,?,?,?)")
-            for (n in 0 until noteCount) {
-                val path = "note_%04d.md".format(n)
-                insertDoc.bindString(1, vaultId.value)
-                insertDoc.bindString(2, path)
-                insertDoc.bindString(3, "rev-$n")
-                insertDoc.bindLong(4, 512L)
-                insertDoc.bindLong(5, 1_700_000_000_000L + n)
-                insertDoc.executeInsert()
+        targetStore.inWriteTransaction { conn ->
+            conn.prepare("INSERT OR REPLACE INTO documents VALUES(?,?,?,?,?)").use { insertDoc ->
+                conn.prepare("INSERT OR REPLACE INTO vectors VALUES(?,?,?,?)").use { insertVec ->
+                    conn.prepare("INSERT OR REPLACE INTO passages VALUES(?,?,?,?,?,?)").use { insertPassage ->
+                        for (n in 0 until noteCount) {
+                            val path = "note_%04d.md".format(n)
+                            insertDoc.reset()
+                            insertDoc.bindText(1, vaultId.value)
+                            insertDoc.bindText(2, path)
+                            insertDoc.bindText(3, "rev-$n")
+                            insertDoc.bindLong(4, 512L)
+                            insertDoc.bindLong(5, 1_700_000_000_000L + n)
+                            insertDoc.step()
 
-                for (p in 0 until passagesPerNote) {
-                    val key = "k-$n-$p"
-                    val vec = randomUnitVector(random)
-                    buffer.clear()
-                    buffer.asFloatBuffer().put(vec)
-                    val bytes = buffer.array().copyOf()
+                            for (p in 0 until passagesPerNote) {
+                                val key = "k-$n-$p"
+                                val vec = randomUnitVector(random)
+                                buffer.clear()
+                                buffer.asFloatBuffer().put(vec)
+                                val bytes = buffer.array().copyOf()
 
-                    insertVec.bindString(1, vaultId.value)
-                    insertVec.bindString(2, path)
-                    insertVec.bindString(3, key)
-                    insertVec.bindBlob(4, bytes)
-                    insertVec.executeInsert()
+                                insertVec.reset()
+                                insertVec.bindText(1, vaultId.value)
+                                insertVec.bindText(2, path)
+                                insertVec.bindText(3, key)
+                                insertVec.bindBlob(4, bytes)
+                                insertVec.step()
 
-                    val start = p * 100
-                    insertPassage.bindString(1, vaultId.value)
-                    insertPassage.bindString(2, path)
-                    insertPassage.bindLong(3, start.toLong())
-                    insertPassage.bindLong(4, (start + 80).toLong())
-                    insertPassage.bindString(5, "Section $p")
-                    insertPassage.bindString(6, key)
-                    insertPassage.executeInsert()
+                                val start = p * 100
+                                insertPassage.reset()
+                                insertPassage.bindText(1, vaultId.value)
+                                insertPassage.bindText(2, path)
+                                insertPassage.bindLong(3, start.toLong())
+                                insertPassage.bindLong(4, (start + 80).toLong())
+                                insertPassage.bindText(5, "Section $p")
+                                insertPassage.bindText(6, key)
+                                insertPassage.step()
+                            }
+                        }
+                    }
                 }
             }
-            insertDoc.close()
-            insertVec.close()
-            insertPassage.close()
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
         }
         targetStore.evictCache()
     }

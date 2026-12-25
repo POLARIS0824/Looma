@@ -7,7 +7,8 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
+import com.example.looma.core.storage.AppPaths
+import com.example.looma.core.storage.LoomaPreferencesDataStore
 import com.example.looma.core.ui.theme.ThemePreset
 import java.io.IOException
 import kotlinx.coroutines.flow.Flow
@@ -15,16 +16,16 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
-private val Context.appearanceDataStore: DataStore<Preferences> by preferencesDataStore(name = "looma_appearance")
-
 data class AppearanceSettings(
     val dynamicColor: Boolean = true,
     val themePreset: ThemePreset = ThemePreset.Default,
     val isLoaded: Boolean = false,
 )
 
-class AppearancePreferences(context: Context) {
-    private val dataStore = context.applicationContext.appearanceDataStore
+class AppearancePreferences(appPaths: AppPaths) {
+    constructor(context: Context) : this(AppPaths(context))
+
+    private val dataStore: DataStore<Preferences> = LoomaPreferencesDataStore.getOrCreate(appPaths, STORE_NAME)
 
     val appearance: Flow<AppearanceSettings> = dataStore.data
         .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
@@ -49,6 +50,7 @@ class AppearancePreferences(context: Context) {
         ThemePreset.entries.firstOrNull { it.name == raw } ?: ThemePreset.Default
 
     private companion object {
+        const val STORE_NAME = "looma_appearance"
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         val THEME_PRESET = stringPreferencesKey("theme_preset")
     }

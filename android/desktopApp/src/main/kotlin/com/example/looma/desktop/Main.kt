@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -78,14 +79,35 @@ fun DesktopShell(
                     singleLine = true,
                     modifier = Modifier.weight(1f),
                 )
+                OutlinedButton(
+                    onClick = {
+                        val initial = pathInput.takeIf { it.isNotBlank() }?.let(::File)
+                        vaultProvider.pickDirectory(initial)?.let { selected ->
+                            pathInput = selected.path
+                            scope.launch {
+                                errorMessage = null
+                                val problem = vaultProvider.connectValidated(selected)
+                                if (problem != null) {
+                                    errorMessage = problem.toString()
+                                } else {
+                                    graph.noteIndex.refresh(force = true)
+                                }
+                            }
+                        }
+                    },
+                ) {
+                    Text("Browse")
+                }
                 Button(
                     onClick = {
                         scope.launch {
                             errorMessage = null
-                            runCatching {
-                                vaultProvider.connect(File(pathInput))
+                            val problem = vaultProvider.connectValidated(File(pathInput))
+                            if (problem != null) {
+                                errorMessage = problem.toString()
+                            } else {
                                 graph.noteIndex.refresh(force = true)
-                            }.onFailure { errorMessage = it.message }
+                            }
                         }
                     },
                 ) {

@@ -143,10 +143,7 @@ class SemanticIndexStateRegressionTest {
     @Test
     fun completedDisabledIndexIsCancelled() = runBlocking {
         enableCompletedIndex()
-        store.writableDatabase.execSQL(
-            "UPDATE vault_state SET enabled = 0 WHERE vault = ?",
-            arrayOf(vault.id.value),
-        )
+        store.disable(vault.id)
 
         assertEquals(SemanticWorkState.Cancelled, indexState())
     }
