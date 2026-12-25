@@ -37,14 +37,14 @@ internal class SemanticSearchWork(
     private val vaults: VaultRepository,
     private val modelFiles: ModelFileDownloader,
     private val store: PassageVectorStore,
-) {
+) : SemanticWorkPort {
     private val scheduling = Mutex()
     private val manager by lazy { WorkManager.getInstance(context) }
     private val modelVersion = MutableStateFlow(0)
 
-    val supported: Boolean get() = Process.is64Bit()
+    override val supported: Boolean get() = Process.is64Bit()
 
-    val modelState: Flow<SemanticWorkState>
+    override val modelState: Flow<SemanticWorkState>
         get() = if (supported) {
             combine(observe(MODEL_WORK_NAME), modelVersion) { jobs, _ ->
                 val info = selectWorkInfo(jobs) { it.state }
@@ -55,15 +55,15 @@ internal class SemanticSearchWork(
             flowOf(SemanticWorkState.Unavailable)
         }
 
-    val indexState: Flow<SemanticWorkState> = currentVaultWork(SemanticWorkState.Unavailable) { vault, jobs ->
+    override val indexState: Flow<SemanticWorkState> = currentVaultWork(SemanticWorkState.Unavailable) { vault, jobs ->
         indexStateOf(vault, jobs)
     }
 
-    val hasIndex: Flow<Boolean> = currentVaultWork(false) { vault, _ ->
+    override val hasIndex: Flow<Boolean> = currentVaultWork(false) { vault, _ ->
         store.hasDocuments(vault.id)
     }
 
-    suspend fun enqueueDownload() {
+    override suspend fun enqueueDownload() {
         check(supported)
         if (modelIsReady()) return
         val request = OneTimeWorkRequestBuilder<SemanticModelDownloadWorker>()
@@ -72,16 +72,16 @@ internal class SemanticSearchWork(
         manager.enqueueUniqueWork(MODEL_WORK_NAME, ExistingWorkPolicy.KEEP, request).await()
     }
 
-    suspend fun cancelDownload() {
+    override suspend fun cancelDownload() {
         manager.cancelUniqueWork(MODEL_WORK_NAME).await()
     }
 
-    suspend fun notifyModelChanged() {
+    override suspend fun notifyModelChanged() {
         manager.pruneWork().await()
         modelVersion.update { it + 1 }
     }
 
-    suspend fun enqueueIndex() = scheduling.withLock {
+    override suspend fun enqueueIndex() = scheduling.withLock {
         check(supported)
         val vault = vaults.requireCurrentVault()
         if (!modelIsReady()) throw SemanticModelMissingException()
@@ -93,7 +93,7 @@ internal class SemanticSearchWork(
         Unit
     }
 
-    suspend fun enqueueUpdates(vault: Vault) = scheduling.withLock {
+    override suspend fun enqueueUpdates(vault: Vault) = scheduling.withLock {
         if (!withContext(Dispatchers.IO) { store.enabled(vault.id) }) return@withLock
         val name = indexName(vault)
         val jobs = manager.getWorkInfosForUniqueWorkFlow(name).first()
@@ -105,12 +105,12 @@ internal class SemanticSearchWork(
         Unit
     }
 
-    suspend fun cancelIndex() {
+    override suspend fun cancelIndex() {
         val vault = vaults.currentVault.first() ?: return
         cancelIndex(vault.id)
     }
 
-    suspend fun cancelIndex(vaultId: VaultId) = scheduling.withLock {
+    override suspend fun cancelIndex(vaultId: VaultId) = scheduling.withLock {
         withContext(Dispatchers.IO) { store.disable(vaultId) }
         manager.cancelUniqueWork(indexName(vaultId)).await()
         Unit

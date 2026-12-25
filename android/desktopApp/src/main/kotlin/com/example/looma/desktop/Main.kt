@@ -10,11 +10,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -22,6 +24,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
@@ -33,15 +36,21 @@ import com.example.looma.core.locale.ProvideAppLocale
 import com.example.looma.core.locale.createDesktopLocaleDataStore
 import com.example.looma.core.ui.theme.LoomaTheme
 import com.example.looma.core.vault.VaultStatus
+import com.example.looma.core.work.ActiveBackgroundWork
+import com.example.looma.core.work.BackgroundWorkStatus
+import com.example.looma.core.work.DesktopWorkRunner
 import com.example.looma.shared.resources.Res
 import com.example.looma.shared.resources.app_name
 import java.io.File
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
 fun main() = application {
     val defaultVaultDir = remember { File(System.getProperty("user.home"), "Looma") }
     val (graph, vaultProvider) = remember { createDesktopGraph(defaultVaultDir) }
+    val workRunner = remember { DesktopWorkRunner(parentScope = graph.appScope) }
     val localePreferences = remember {
         val prefsFile = File(File(System.getProperty("user.home"), ".looma"), "looma_locale.preferences_pb")
         AppLocalePreferences(createDesktopLocaleDataStore(prefsFile))
@@ -49,12 +58,19 @@ fun main() = application {
     val language by localePreferences.language.collectAsState(initial = AppLanguage.System)
 
     Window(
-        onCloseRequest = ::exitApplication,
+        onCloseRequest = {
+            workRunner.close()
+            exitApplication()
+        },
         title = "Looma",
     ) {
         ProvideAppLocale(language = language) {
             LoomaTheme {
-                DesktopShell(graph = graph, vaultProvider = vaultProvider)
+                DesktopShell(
+                    graph = graph,
+                    vaultProvider = vaultProvider,
+                    activeWorkFlow = workRunner.activeWork,
+                )
             }
         }
     }
@@ -64,10 +80,12 @@ fun main() = application {
 fun DesktopShell(
     graph: LoomaGraph,
     vaultProvider: DesktopVaultProvider,
+    activeWorkFlow: StateFlow<List<ActiveBackgroundWork>> = remember { MutableStateFlow(emptyList()) },
 ) {
     val scope = rememberCoroutineScope()
     val vaultStatus by vaultProvider.status.collectAsState()
     val listing by graph.noteIndex.listing.collectAsState()
+    val activeWork by activeWorkFlow.collectAsState()
     var pathInput by remember {
         mutableStateOf((vaultStatus as? VaultStatus.Ready)?.vault?.rootPath.orEmpty())
     }
@@ -162,6 +180,77 @@ fun DesktopShell(
                                 text = note.id.path.relativePath,
                                 style = MaterialTheme.typography.bodySmall,
                             )
+                        }
+                    }
+                }
+            }
+
+            if (activeWork.isNotEmpty()) {
+                DesktopWorkStatusBar(
+                    items = activeWork,
+                    onCancel = { item -> scope.launch { item.cancel() } },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DesktopWorkStatusBar(
+    items: List<ActiveBackgroundWork>,
+    onCancel: (ActiveBackgroundWork) -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        for (item in items) {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = item.title,
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            val detail = when (val status = item.status) {
+                                BackgroundWorkStatus.Queued -> "Queued"
+                                is BackgroundWorkStatus.Running -> {
+                                    val label = status.label
+                                    when {
+                                        status.total > 0 && label != null ->
+                                            "$label (${status.completed}/${status.total})"
+                                        status.total > 0 -> "${status.completed}/${status.total}"
+                                        label != null -> label
+                                        else -> "Running"
+                                    }
+                                }
+                            }
+                            Text(
+                                text = detail,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        TextButton(onClick = { onCancel(item) }) {
+                            Text("Cancel")
+                        }
+                    }
+                    when (val status = item.status) {
+                        is BackgroundWorkStatus.Running if status.total > 0 -> {
+                            LinearProgressIndicator(
+                                progress = { (status.completed.toFloat() / status.total).coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        else -> {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                         }
                     }
                 }

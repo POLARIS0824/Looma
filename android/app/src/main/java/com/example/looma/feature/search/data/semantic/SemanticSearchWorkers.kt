@@ -7,7 +7,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
-import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
@@ -18,6 +17,7 @@ import com.example.looma.LoomaApp
 import com.example.looma.MainActivity
 import com.example.looma.R
 import com.example.looma.core.model.VaultId
+import com.example.looma.core.work.WorkProgressThrottler
 import com.example.looma.feature.search.data.semantic.SemanticSearchWork.Companion.COMPLETED
 import com.example.looma.feature.search.data.semantic.SemanticSearchWork.Companion.INCREMENTAL
 import com.example.looma.feature.search.data.semantic.SemanticSearchWork.Companion.TOTAL
@@ -64,7 +64,7 @@ abstract class SemanticSearchWorker(
     protected val repository: SemanticSearchRepository
         get() = (applicationContext as LoomaApp).search.semantic
     private var foreground = false
-    private var lastUpdateAt: Long? = null
+    private val progressThrottler = WorkProgressThrottler<Unit>()
 
     final override suspend fun doWork(): Result = try {
         check(repository.supported)
@@ -97,12 +97,9 @@ abstract class SemanticSearchWorker(
     }
 
     protected suspend fun updateProgress(completed: Int, total: Int) {
-        val now = SystemClock.elapsedRealtime()
-        val previous = lastUpdateAt
-        if (previous != null && completed < total && now - previous < 400) return
+        if (!progressThrottler.shouldEmit(Unit, completed, total)) return
         setProgress(workDataOf(COMPLETED to completed, TOTAL to total))
         if (foreground) foreground = publishForeground(completed, total)
-        lastUpdateAt = now
     }
 
     private suspend fun foregroundInfo(completed: Int, total: Int): ForegroundInfo {

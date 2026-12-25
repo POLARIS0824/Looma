@@ -9,6 +9,7 @@ import com.example.looma.core.vault.VaultRepository
 import com.example.looma.feature.agent.data.AdkAgentRuntime
 import com.example.looma.feature.agent.data.AgentProviderRepository
 import com.example.looma.feature.agent.data.AgentProviderStore
+import com.example.looma.feature.agent.data.local.AndroidModelDownloadWork
 import com.example.looma.feature.agent.data.local.LocalModelEngineManager
 import com.example.looma.feature.agent.data.local.LocalModelRepository
 import com.example.looma.feature.agent.data.provider.AgentModelFactory
@@ -32,7 +33,11 @@ class AgentModule(
 ) {
     private val appContext = context.applicationContext
     private val catalog = ProviderCatalogClient(httpClient)
-    internal val localModelRepository = LocalModelRepository(appContext, appScope)
+    internal val localModelRepository = LocalModelRepository(
+        context = appContext,
+        scope = appScope,
+        workPort = AndroidModelDownloadWork(appContext),
+    )
     private val localEngine = LocalModelEngineManager(appContext, localModels, localModelRepository)
     private val models = AgentModelFactory(httpClient, localEngine)
     private val repository = AgentProviderRepository(

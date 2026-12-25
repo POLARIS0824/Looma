@@ -223,10 +223,3 @@ enum class SyncRunOutcome {
     FAILED,
     CANCELLED,
 }
-
-enum class SyncPhase {
-    SCANNING_LOCAL,
-    LISTING_REMOTE,
-    SYNCING,
-    UPDATING_INDEX,
-}

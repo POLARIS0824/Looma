@@ -9,6 +9,7 @@ import com.example.looma.core.note.NoteFiles
 import com.example.looma.core.storage.AppPaths
 import com.example.looma.core.vault.VaultProvider
 import com.example.looma.core.vault.VaultStorageAccess
+import com.example.looma.core.work.DesktopWorkRunner
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +25,7 @@ class DesktopPlatformBindings(
         storage = vaultStorage,
         scope = appScope,
     ),
+    val workRunner: DesktopWorkRunner = DesktopWorkRunner(parentScope = appScope),
 ) : LoomaPlatformBindings {
     override val vaults: VaultProvider
         get() = vaultProvider

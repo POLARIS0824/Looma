@@ -50,6 +50,9 @@ class SemanticSearchRepository(
     private val files: NoteFiles,
     private val session: LocalModelSession,
     scope: CoroutineScope,
+    workFactory: (ModelFileDownloader, PassageVectorStore) -> SemanticWorkPort = { downloader, vectorStore ->
+        SemanticSearchWork(context, vaults, downloader, vectorStore)
+    },
 ) : SemanticSearchPort {
     private val directory = context.noBackupFilesDir.resolve("semantic-search")
     private val modelFiles = ModelFileDownloader(directory)
@@ -58,7 +61,7 @@ class SemanticSearchRepository(
         context,
         directory.resolve("passages-" + EmbeddingModelCatalog.VECTOR_SPACE_ID + ".db"),
     )
-    private val work = SemanticSearchWork(context, vaults, modelFiles, store)
+    private val work: SemanticWorkPort = workFactory(modelFiles, store)
     private val indexMutex = Mutex()
     private var model: SemanticEmbedder? = null
     internal var modelAvailable: () -> Boolean = { modelFiles.exists(EmbeddingModelCatalog.MODEL) }
