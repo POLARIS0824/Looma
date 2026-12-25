@@ -82,8 +82,10 @@ val verifyFeatureBoundaries = tasks.register("verifyFeatureBoundaries") {
         val dataImport = Regex("""^import com\.example\.looma\.data\.""")
         val indexImport = Regex("""^import com\.example\.looma\.core\.index\.""")
         val androidImport = Regex("""^import (android|androidx)\.""")
-        val sharedForbiddenAndroidImport = Regex("""^import (android\.|androidx\.(?!compose\.|datastore\.)|com\.example\.looma\.R\b)""")
-        val desktopForbiddenAndroidImport = Regex("""^import (android\.|androidx\.(?!compose\.|datastore\.)|com\.example\.looma\.R\b)""")
+        val sharedForbiddenAndroidImport = Regex(
+            """^import (android\.|androidx\.(?!(compose|room|sqlite|datastore)\.)|androidx\.room\.withTransaction\b|androidx\.datastore\.preferences\.(preferencesDataStore|preferencesDataStoreFile|SharedPreferencesMigration)\b|com\.example\.looma\.R\b)""",
+        )
+        val desktopForbiddenAndroidImport = sharedForbiddenAndroidImport
         val jvmImport = Regex("""^import (java|javax)\.""")
         val offenders = mutableListOf<String>()
         roots.forEach { (label, sourceDir) ->
@@ -106,8 +108,7 @@ val verifyFeatureBoundaries = tasks.register("verifyFeatureBoundaries") {
                         val trimmed = line.trim()
                         if (forbidPureMarkdownAndroid && androidImport.containsMatchIn(trimmed)) {
                             offenders += "$label/$relative:${index + 1}  $trimmed"
-                        }
-                        if (forbidSharedAndroid && sharedForbiddenAndroidImport.containsMatchIn(trimmed)) {
+                        } else if (forbidSharedAndroid && sharedForbiddenAndroidImport.containsMatchIn(trimmed)) {
                             offenders += "$label/$relative:${index + 1}  $trimmed"
                         }
                         if (forbidDesktopAndroid && desktopForbiddenAndroidImport.containsMatchIn(trimmed)) {

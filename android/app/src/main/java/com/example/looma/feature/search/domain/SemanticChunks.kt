@@ -8,8 +8,6 @@ import org.intellij.markdown.ast.getTextInNode
 import org.intellij.markdown.parser.CancellationToken
 import org.intellij.markdown.parser.MarkdownParser
 
-data class SemanticChunk(val start: Int, val end: Int, val section: String)
-
 fun semanticChunks(source: String, checkActive: () -> Unit = {}): List<SemanticChunk> {
     val bodyStart = frontmatterEnd(source)
     val body = source.substring(bodyStart)

@@ -7,8 +7,9 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
 import com.example.looma.core.security.CredentialCipher
+import com.example.looma.core.storage.AppPaths
+import com.example.looma.core.storage.LoomaPreferencesDataStore
 import com.example.looma.feature.agent.domain.AgentConfigValidator
 import com.example.looma.feature.agent.domain.AgentModelChoice
 import com.example.looma.feature.agent.domain.ProviderConnection
@@ -27,16 +28,16 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
-private val Context.agentDataStore: DataStore<Preferences> by preferencesDataStore(name = "looma_agent")
-
 internal data class StoredAgentState(
     val connections: List<ProviderConnection>,
     val selection: AgentModelChoice?,
     val disabledSkills: Set<String> = emptySet(),
 )
 
-internal class AgentProviderStore(context: Context) {
-    private val dataStore = context.applicationContext.agentDataStore
+internal class AgentProviderStore(appPaths: AppPaths) {
+    constructor(context: Context) : this(AppPaths(context))
+
+    private val dataStore: DataStore<Preferences> = LoomaPreferencesDataStore.getOrCreate(appPaths, STORE_NAME)
 
     suspend fun load(): StoredAgentState = withContext(Dispatchers.IO) {
         val preferences = dataStore.data
@@ -278,6 +279,7 @@ internal class AgentProviderStore(context: Context) {
     }
 
     private companion object {
+        const val STORE_NAME = "looma_agent"
         const val KEYS_ALIAS = "looma_provider_keys_v1"
         const val LEGACY_KEY_ALIAS = "looma_agent_api_key_v1"
 

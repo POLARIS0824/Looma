@@ -7,7 +7,8 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
+import com.example.looma.core.storage.AppPaths
+import com.example.looma.core.storage.LoomaPreferencesDataStore
 import com.example.looma.feature.note.domain.ToolbarItem
 import java.io.IOException
 import kotlinx.coroutines.flow.Flow
@@ -15,19 +16,16 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
-// 持久化保存和读取笔记编辑器的用户偏好（NoteEditorPrefs：是否显示内联标题 showInlineTitle、
-// 是否保留空笔记 keepEmptyNotes、格式工具栏顺序 toolbarOrder
-
-private val Context.noteEditorDataStore: DataStore<Preferences> by preferencesDataStore(name = "note_editor")
-
 data class NoteEditorPrefs(
     val showInlineTitle: Boolean = true,
     val keepEmptyNotes: Boolean = false,
     val toolbarOrder: List<ToolbarItem> = ToolbarItem.DEFAULT_ORDER,
 )
 
-class NoteEditorPreferences(context: Context) {
-    private val dataStore = context.applicationContext.noteEditorDataStore
+class NoteEditorPreferences(appPaths: AppPaths) {
+    constructor(context: Context) : this(AppPaths(context))
+
+    private val dataStore: DataStore<Preferences> = LoomaPreferencesDataStore.getOrCreate(appPaths, STORE_NAME)
 
     val prefs: Flow<NoteEditorPrefs> = dataStore.data
         .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
@@ -55,6 +53,7 @@ class NoteEditorPreferences(context: Context) {
     }
 
     private companion object {
+        const val STORE_NAME = "note_editor"
         val SHOW_INLINE_TITLE = booleanPreferencesKey("show_inline_title")
         val KEEP_EMPTY_NOTES = booleanPreferencesKey("keep_empty_notes")
         val TOOLBAR_ORDER = stringPreferencesKey("toolbar_order")

@@ -6,6 +6,7 @@ plugins {
     alias(libs.plugins.compose.multiplatform)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.ksp)
 }
 
 kotlin {
@@ -48,6 +49,8 @@ kotlin {
                 api(libs.kotlinx.serialization.core)
                 api(libs.kotlinx.serialization.json)
                 api(libs.markdown.renderer.core)
+                api(libs.androidx.room.runtime)
+                api(libs.androidx.sqlite.bundled)
             }
         }
 
@@ -83,16 +86,33 @@ kotlin {
 
         val androidHostTest by getting {
             dependsOn(jvmCommonTest)
+            dependencies {
+                implementation(libs.androidx.sqlite.bundled.jvm)
+            }
         }
 
         val desktopMain by getting {
             dependsOn(jvmCommonMain)
+            dependencies {
+                implementation(libs.jna)
+                implementation(libs.jna.platform)
+            }
         }
 
         val desktopTest by getting {
             dependsOn(jvmCommonTest)
         }
     }
+}
+
+ksp {
+    arg("room.schemaLocation", "${rootProject.projectDir}/app/schemas")
+    arg("room.generateKotlin", "true")
+}
+
+dependencies {
+    add("kspAndroid", libs.androidx.room.compiler)
+    add("kspDesktop", libs.androidx.room.compiler)
 }
 
 compose.resources {

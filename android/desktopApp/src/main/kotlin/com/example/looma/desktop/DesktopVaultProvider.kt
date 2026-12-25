@@ -1,20 +1,27 @@
 package com.example.looma.desktop
 
 import com.example.looma.core.model.Vault
-import com.example.looma.core.model.VaultId
+import com.example.looma.core.storage.AppPaths
+import com.example.looma.core.vault.VaultProblem
 import com.example.looma.core.vault.VaultProvider
+import com.example.looma.core.vault.VaultRepository
 import com.example.looma.core.vault.VaultStatus
+import com.example.looma.core.vault.VaultStorageAccess
 import java.io.File
-import java.util.UUID
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.runBlocking
 
 class DesktopVaultProvider(
     initialDirectory: File? = null,
+    appPaths: AppPaths = AppPaths(),
+    val storage: VaultStorageAccess = VaultStorageAccess(),
+    scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) : VaultProvider {
-    private val _status = MutableStateFlow<VaultStatus>(VaultStatus.None)
-    val status: StateFlow<VaultStatus> = _status.asStateFlow()
+    val repository: VaultRepository = VaultRepository(appPaths, storage, scope)
+    val status: StateFlow<VaultStatus> = repository.status
 
     init {
         if (initialDirectory != null) {
@@ -27,14 +34,21 @@ class DesktopVaultProvider(
         if (!canonical.exists()) {
             canonical.mkdirs()
         }
-        val vault = Vault(
-            id = VaultId(UUID.nameUUIDFromBytes(canonical.path.toByteArray(Charsets.UTF_8)).toString()),
-            rootPath = canonical.path,
-        )
-        _status.value = VaultStatus.Ready(vault)
-        return vault
+        val problem = runBlocking { repository.connect(canonical) }
+        require(problem == null) { "Vault directory is not usable: $problem" }
+        return runBlocking { repository.requireCurrentVault() }
     }
 
-    override suspend fun requireCurrentVault(): Vault =
-        (_status.value as? VaultStatus.Ready)?.vault ?: error("vault is not ready: ${_status.value}")
+    suspend fun connectValidated(directory: File): VaultProblem? {
+        val canonical = directory.canonicalFile
+        if (!canonical.exists()) {
+            canonical.mkdirs()
+        }
+        return repository.connect(canonical)
+    }
+
+    fun pickDirectory(initialDirectory: File? = null): File? =
+        storage.pickVaultDirectory(initialDirectory)
+
+    override suspend fun requireCurrentVault(): Vault = repository.requireCurrentVault()
 }
