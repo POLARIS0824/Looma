@@ -30,7 +30,7 @@ import com.example.looma.core.ui.components.FeatureStatusCard
 import com.example.looma.core.ui.components.SectionHeader
 import com.example.looma.core.ui.theme.LoomaTheme
 
-internal const val ProjectUrl = "https://github.com/POLARIS0824/HUST-Software-Engineering-Project"
+internal const val ProjectUrl = "https://github.com/POLARIS0824/Looma"
 private const val IssuesUrl = "$ProjectUrl/issues"
 private const val LicenseUrl = "$ProjectUrl/blob/main/LICENSE"
 
