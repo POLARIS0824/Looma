@@ -19,7 +19,6 @@ internal abstract class SyncDatabase : RoomDatabase() {
     companion object {
         fun build(context: Context): SyncDatabase =
             Room.databaseBuilder(context.applicationContext, SyncDatabase::class.java, "looma_sync.db")
-                .fallbackToDestructiveMigration(dropAllTables = true)
                 .build()
     }
 }
