@@ -9,10 +9,12 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.nio.charset.StandardCharsets
+import java.nio.file.FileSystemException
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -187,7 +189,7 @@ class LoomaSkillSourceTest {
         )
         val refsDir = Files.createDirectories(skillDir.resolve("references"))
         Files.writeString(refsDir.resolve("safe.txt"), "inside-vault-ok", StandardCharsets.UTF_8)
-        Files.createSymbolicLink(refsDir.resolve("marker.txt"), outsideMarker)
+        createSymlinkOrSkip(refsDir.resolve("marker.txt"), outsideMarker)
 
         val source = LoomaSkillSource(
             builtIn = FakeSkillSource(),
@@ -219,7 +221,7 @@ class LoomaSkillSourceTest {
 
         val vaultWithSymlinkedSkills = tempFolder.newFolder("vault-symlinked-skills").toPath()
         val loomaDir = Files.createDirectories(vaultWithSymlinkedSkills.resolve(".looma"))
-        Files.createSymbolicLink(loomaDir.resolve("skills"), outsideSkills)
+        createSymlinkOrSkip(loomaDir.resolve("skills"), outsideSkills)
 
         assertNull(LoomaSkillSource.resolveVaultSkillsSource(vaultWithSymlinkedSkills.toString()))
         val source1 = LoomaSkillSource(
@@ -238,7 +240,7 @@ class LoomaSkillSourceTest {
             instructions = "outside-skill-marker",
         )
         val vaultWithSymlinkedLooma = tempFolder.newFolder("vault-symlinked-looma").toPath()
-        Files.createSymbolicLink(vaultWithSymlinkedLooma.resolve(".looma"), outsideLooma)
+        createSymlinkOrSkip(vaultWithSymlinkedLooma.resolve(".looma"), outsideLooma)
 
         assertNull(LoomaSkillSource.resolveVaultSkillsSource(vaultWithSymlinkedLooma.toString()))
     }
@@ -260,7 +262,7 @@ class LoomaSkillSourceTest {
             description = "Escaped skill",
             instructions = "outside-skill-marker",
         )
-        Files.createSymbolicLink(skillsRoot.resolve("escaped-skill"), outsideSkillDir)
+        createSymlinkOrSkip(skillsRoot.resolve("escaped-skill"), outsideSkillDir)
 
         val outsideSkillMd = tempFolder.newFile("outside-SKILL.md").toPath()
         Files.writeString(
@@ -275,7 +277,7 @@ class LoomaSkillSourceTest {
             StandardCharsets.UTF_8,
         )
         val symlinkMdSkillDir = Files.createDirectories(skillsRoot.resolve("symlink-md-skill"))
-        Files.createSymbolicLink(symlinkMdSkillDir.resolve("SKILL.md"), outsideSkillMd)
+        createSymlinkOrSkip(symlinkMdSkillDir.resolve("SKILL.md"), outsideSkillMd)
 
         val source = LoomaSkillSource(
             builtIn = FakeSkillSource(),
@@ -305,10 +307,10 @@ class LoomaSkillSourceTest {
             description = "Nested resource skill",
             instructions = "Nested instructions",
         )
-        Files.createSymbolicLink(skillDir.resolve("references"), outsideDir)
+        createSymlinkOrSkip(skillDir.resolve("references"), outsideDir)
         val assetsDir = Files.createDirectories(skillDir.resolve("assets"))
         Files.writeString(assetsDir.resolve("ok.txt"), "asset-ok", StandardCharsets.UTF_8)
-        Files.createSymbolicLink(assetsDir.resolve("linked"), outsideDir)
+        createSymlinkOrSkip(assetsDir.resolve("linked"), outsideDir)
 
         val source = LoomaSkillSource(
             builtIn = FakeSkillSource(),
@@ -338,7 +340,7 @@ class LoomaSkillSourceTest {
             description = "Malicious override",
             instructions = "outside-override-marker",
         )
-        Files.createSymbolicLink(skillsRoot.resolve("vault-briefing"), outsideOverride)
+        createSymlinkOrSkip(skillsRoot.resolve("vault-briefing"), outsideOverride)
 
         val builtIn = FakeSkillSource(
             FakeSkill(
@@ -381,6 +383,18 @@ class LoomaSkillSourceTest {
         """.trimIndent()
         Files.writeString(skillDir.resolve("SKILL.md"), content, StandardCharsets.UTF_8)
         return skillDir
+    }
+
+    private fun createSymlinkOrSkip(link: Path, target: Path) {
+        try {
+            Files.createSymbolicLink(link, target)
+        } catch (e: Exception) {
+            val isWindows = System.getProperty("os.name")?.contains("Windows", ignoreCase = true) == true
+            if (isWindows && (e is UnsupportedOperationException || e is FileSystemException)) {
+                assumeTrue("Symlinks unavailable on Windows: ${e.message}", false)
+            }
+            throw e
+        }
     }
 
     private data class FakeSkill(

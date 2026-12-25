@@ -8,7 +8,9 @@ import com.example.looma.core.model.NoteRevision
 import com.example.looma.core.model.Vault
 import com.example.looma.core.model.VaultId
 import java.io.File
+import java.nio.file.FileSystemException
 import java.nio.file.Files
+import java.nio.file.Path
 import java.time.Instant
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -16,6 +18,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -237,7 +240,7 @@ class NoteFileStoreAndRulesTest {
         val realTarget = File(root, "real-source.md").apply { writeText("linked") }
         val symlinkMdId = "00000000-0000-0000-0000-000000000006"
         val symlinkMdFile = File(trashDir, "$symlinkMdId.md")
-        Files.createSymbolicLink(symlinkMdFile.toPath(), realTarget.toPath())
+        createSymlinkOrSkip(symlinkMdFile.toPath(), realTarget.toPath())
         val symlinkMdMeta = File(trashDir, "$symlinkMdId.properties").apply {
             writeText("originalPath=restored-from-symlink.md\ndeletedAt=1700000000006\n")
         }
@@ -248,7 +251,7 @@ class NoteFileStoreAndRulesTest {
         val symlinkMetaId = "00000000-0000-0000-0000-000000000007"
         val symlinkMetaMd = File(trashDir, "$symlinkMetaId.md").apply { writeText("payload") }
         val symlinkMetaFile = File(trashDir, "$symlinkMetaId.properties")
-        Files.createSymbolicLink(symlinkMetaFile.toPath(), realMeta.toPath())
+        createSymlinkOrSkip(symlinkMetaFile.toPath(), realMeta.toPath())
 
         val validId = "00000000-0000-0000-0000-000000000008"
         seedTrash(validId, "deleted-folder/valid.md", 1700000000008L)
@@ -342,5 +345,17 @@ class NoteFileStoreAndRulesTest {
             ImageSource.Local(newlyAdded.canonicalPath, null),
             resolveImageSource(root.absolutePath, note.absolutePath, "later.png"),
         )
+    }
+
+    private fun createSymlinkOrSkip(link: Path, target: Path) {
+        try {
+            Files.createSymbolicLink(link, target)
+        } catch (e: Exception) {
+            val isWindows = System.getProperty("os.name")?.contains("Windows", ignoreCase = true) == true
+            if (isWindows && (e is UnsupportedOperationException || e is FileSystemException)) {
+                assumeTrue("Symlinks unavailable on Windows: ${e.message}", false)
+            }
+            throw e
+        }
     }
 }
