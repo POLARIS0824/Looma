@@ -2,11 +2,13 @@ package com.example.looma.feature.search
 
 import android.content.Context
 import androidx.lifecycle.ViewModelProvider
+import com.example.looma.core.index.IndexChange
 import com.example.looma.core.index.NoteIndex
 import com.example.looma.core.localmodel.LocalModelSession
 import com.example.looma.core.note.NoteFiles
 import com.example.looma.core.vault.VaultRepository
 import com.example.looma.feature.search.api.NoteSearch
+import com.example.looma.feature.search.data.KeywordFtsStore
 import com.example.looma.feature.search.data.KeywordSearcher
 import com.example.looma.feature.search.data.NoteSearchGateway
 import com.example.looma.feature.search.data.SearchDatabase
@@ -16,6 +18,8 @@ import com.example.looma.feature.search.data.weave.WeaveFeedbackStore
 import com.example.looma.feature.search.ui.home.HomeSearchViewModel
 import com.example.looma.feature.search.ui.settings.SemanticSearchSettingsViewModel
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class SearchModule(
     context: Context,
@@ -29,8 +33,15 @@ class SearchModule(
     private val database by lazy { SearchDatabase.build(appContext) }
 
     private val history by lazy { SearchHistoryRepository(vaults, database.history()) }
-    private val keywordSearcher by lazy { KeywordSearcher(vaults, noteFiles) }
-    val semantic by lazy {
+    private val keywordFtsLazy = lazy {
+        KeywordFtsStore(
+            context = appContext,
+            file = appContext.noBackupFilesDir.resolve("keyword-search").resolve("keyword-fts.db"),
+        )
+    }
+    private val keywordFtsStore: KeywordFtsStore by keywordFtsLazy
+    private val keywordSearcher by lazy { KeywordSearcher(vaults, noteFiles, keywordFtsStore) }
+    private val semanticLazy = lazy {
         SemanticSearchRepository(
             context = appContext,
             vaults = vaults,
@@ -40,10 +51,26 @@ class SearchModule(
             scope = appScope,
         )
     }
+    val semantic: SemanticSearchRepository by semanticLazy
     val noteSearch: NoteSearch by lazy {
         NoteSearchGateway(vaults, noteIndex, keywordSearcher, semantic)
     }
     internal val weaveFeedback by lazy { WeaveFeedbackStore(database.weaveFeedback()) }
+
+    init {
+        appScope.launch(Dispatchers.IO) {
+            noteIndex.changes.collect { change ->
+                if (change is IndexChange.Updated) {
+                    keywordSearcher.applyIndexChange(change)
+                }
+            }
+        }
+    }
+
+    fun evictVectorCache() {
+        if (semanticLazy.isInitialized()) semantic.evictCache()
+        if (keywordFtsLazy.isInitialized()) keywordFtsStore.evictCache()
+    }
 
     fun homeSearchViewModelFactory(): ViewModelProvider.Factory =
         HomeSearchViewModel.factory(

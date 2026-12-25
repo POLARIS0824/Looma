@@ -73,12 +73,12 @@ class NoteIndex internal constructor(
         val current = _listing.value
         if (current != null && current.vault == vault) return@withContext current
 
-        val cached = store.load(vault.id)
+        val cached = store.loadListing(vault.id)
         if (cached.isEmpty()) return@withContext null
 
         NoteListing(
             vault = vault,
-            items = cached.map { it.toEntry() }.sortedByDescending { it.modifiedAt },
+            items = cached.map { it.entry }.sortedByDescending { it.modifiedAt },
             folders = emptyList(),
             unreadableCount = 0,
             complete = false,
@@ -92,7 +92,7 @@ class NoteIndex internal constructor(
         val scan = scanner.scan(vault, force = force)
         return NoteListing(
             vault = vault,
-            items = scan.notes.map { it.toEntry() }.sortedByDescending { it.modifiedAt },
+            items = scan.notes.sortedByDescending { it.modifiedAt },
             folders = scan.folders,
             unreadableCount = scan.unreadableCount,
             complete = scan.complete,

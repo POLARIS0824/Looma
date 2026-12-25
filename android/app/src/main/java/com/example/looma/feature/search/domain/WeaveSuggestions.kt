@@ -128,7 +128,7 @@ internal suspend fun computeWeaveSuggestions(
         emptyList()
     } else {
         try {
-            val hits = semantic.search(query, candidates)
+            val hits = semantic.search(query, candidates, limit = MAX_SUGGESTIONS)
             semanticStatus = when (semantic.indexState.first()) {
                 SemanticWorkState.Queued, is SemanticWorkState.Running -> WeaveSemanticStatus.Indexing
                 SemanticWorkState.Ready -> WeaveSemanticStatus.Ready

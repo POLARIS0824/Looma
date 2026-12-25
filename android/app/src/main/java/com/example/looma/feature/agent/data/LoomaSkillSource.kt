@@ -7,7 +7,10 @@ import com.google.adk.kt.skills.Frontmatter
 import com.google.adk.kt.skills.NewFileSystemSource
 import com.google.adk.kt.skills.SkillSource
 import com.google.adk.kt.skills.SkillSourceException
-import java.io.File
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.Path
+import java.nio.file.Paths
 
 internal class LoomaSkillSource(
     private val builtIn: SkillSource,
@@ -83,7 +86,9 @@ internal class LoomaSkillSource(
 
     companion object {
         private const val BUILT_IN_ASSETS_DIR = "skills"
-        private const val VAULT_SKILLS_RELATIVE_DIR = ".looma/skills"
+        private const val VAULT_METADATA_DIR = ".looma"
+        private const val VAULT_SKILLS_DIR = "skills"
+        private const val SKILL_FILE_NAME = "SKILL.md"
 
         fun forVault(
             context: Context,
@@ -91,9 +96,189 @@ internal class LoomaSkillSource(
             disabledSkills: () -> Set<String>,
         ): LoomaSkillSource {
             val builtIn = AssetSkillSource.fromContext(context.applicationContext, BUILT_IN_ASSETS_DIR)
-            val customDir = vaultRootPath?.let { File(it, VAULT_SKILLS_RELATIVE_DIR) }
-            val custom = customDir?.takeIf { it.isDirectory }?.let { NewFileSystemSource(it.absolutePath) }
+            val custom = resolveVaultSkillsSource(vaultRootPath)
             return LoomaSkillSource(builtIn = builtIn, custom = custom, disabledSkills = disabledSkills)
         }
+
+        internal fun resolveVaultSkillsSource(vaultRootPath: String?): SkillSource? {
+            if (vaultRootPath.isNullOrBlank()) return null
+            val vaultRoot = runCatching { Paths.get(vaultRootPath).toRealPath() }.getOrNull() ?: return null
+            val skillsRoot = resolveConfinedSkillsRoot(vaultRoot) ?: return null
+            return VaultConfinedSkillSource(
+                vaultRoot = vaultRoot,
+                skillsRoot = skillsRoot,
+                delegate = NewFileSystemSource(skillsRoot.toString()),
+            )
+        }
+
+        private fun resolveConfinedSkillsRoot(vaultRoot: Path): Path? = runCatching {
+            if (!Files.isDirectory(vaultRoot, NOFOLLOW_LINKS)) return@runCatching null
+            val loomaDir = vaultRoot.resolve(VAULT_METADATA_DIR)
+            if (Files.isSymbolicLink(loomaDir) || !Files.isDirectory(loomaDir, NOFOLLOW_LINKS)) {
+                return@runCatching null
+            }
+            val loomaReal = loomaDir.toRealPath()
+            if (!loomaReal.startsWith(vaultRoot)) return@runCatching null
+
+            val skillsDir = loomaReal.resolve(VAULT_SKILLS_DIR)
+            if (Files.isSymbolicLink(skillsDir) || !Files.isDirectory(skillsDir, NOFOLLOW_LINKS)) {
+                return@runCatching null
+            }
+            val skillsReal = skillsDir.toRealPath()
+            if (!skillsReal.startsWith(vaultRoot)) return@runCatching null
+            skillsReal
+        }.getOrNull()
+    }
+
+    private class VaultConfinedSkillSource(
+        private val vaultRoot: Path,
+        private val skillsRoot: Path,
+        private val delegate: SkillSource,
+    ) : SkillSource {
+        override suspend fun listFrontmatters(): Result<List<Frontmatter>> {
+            val validatedRoot = validateRoot()
+                ?: return Result.failure(SkillSourceException("Vault skills directory is unavailable"))
+            val skillNames = runCatching {
+                Files.newDirectoryStream(validatedRoot).use { entries ->
+                    entries.mapNotNull { it.fileName?.toString() }
+                        .sorted()
+                        .filter { validateSkillDir(validatedRoot, it) != null }
+                }
+            }.getOrElse { error ->
+                return Result.failure(SkillSourceException("Failed to list vault skills", error))
+            }
+            val frontmatters = skillNames.mapNotNull { name ->
+                delegate.loadFrontmatter(name).getOrNull()
+            }
+            return Result.success(frontmatters)
+        }
+
+        override suspend fun loadFrontmatter(skillName: String): Result<Frontmatter> {
+            val validatedRoot = validateRoot()
+                ?: return Result.failure(SkillSourceException("Vault skills directory is unavailable"))
+            if (validateSkillDir(validatedRoot, skillName) == null) {
+                return Result.failure(SkillSourceException("Skill '$skillName' is not available in vault"))
+            }
+            return delegate.loadFrontmatter(skillName)
+        }
+
+        override suspend fun loadInstructions(skillName: String): Result<String> {
+            val validatedRoot = validateRoot()
+                ?: return Result.failure(SkillSourceException("Vault skills directory is unavailable"))
+            if (validateSkillDir(validatedRoot, skillName) == null) {
+                return Result.failure(SkillSourceException("Skill '$skillName' is not available in vault"))
+            }
+            return delegate.loadInstructions(skillName)
+        }
+
+        override suspend fun listResources(skillName: String, resourceDirectoryPath: String): Result<List<String>> {
+            val validatedRoot = validateRoot()
+                ?: return Result.failure(SkillSourceException("Vault skills directory is unavailable"))
+            val skillDir = validateSkillDir(validatedRoot, skillName)
+                ?: return Result.failure(SkillSourceException("Skill '$skillName' is not available in vault"))
+
+            if (resourceDirectoryPath.isEmpty()) {
+                val resources = mutableListOf<String>()
+                for (dir in SkillSource.VALID_RESOURCE_DIRS) {
+                    val candidateDir = validateRelativePath(skillDir, dir, expectDirectory = true) ?: continue
+                    if (!candidateDir.startsWith(skillDir)) continue
+                    val listed = delegate.listResources(skillName, dir).getOrElse { continue }
+                    listed.filterTo(resources) { isSafeResourceFile(skillDir, it) }
+                }
+                return Result.success(resources)
+            }
+
+            if (validateRelativePath(skillDir, resourceDirectoryPath, expectDirectory = true) == null) {
+                return Result.failure(
+                    SkillSourceException("Resource directory '$resourceDirectoryPath' is not allowed"),
+                )
+            }
+            return delegate.listResources(skillName, resourceDirectoryPath).map { paths ->
+                paths.filter { isSafeResourceFile(skillDir, it) }
+            }
+        }
+
+        override suspend fun loadResource(skillName: String, resourcePath: String): Result<ByteArray> {
+            val validatedRoot = validateRoot()
+                ?: return Result.failure(SkillSourceException("Vault skills directory is unavailable"))
+            val skillDir = validateSkillDir(validatedRoot, skillName)
+                ?: return Result.failure(SkillSourceException("Skill '$skillName' is not available in vault"))
+            if (!isSafeResourceFile(skillDir, resourcePath)) {
+                return Result.failure(SkillSourceException("Resource '$resourcePath' is not allowed"))
+            }
+            return delegate.loadResource(skillName, resourcePath)
+        }
+
+        private fun validateRoot(): Path? {
+            val currentRoot = resolveConfinedSkillsRoot(vaultRoot) ?: return null
+            return currentRoot.takeIf { it == skillsRoot }
+        }
+
+        private fun validateSkillDir(validatedRoot: Path, skillName: String): Path? {
+            if (!isSafeSegment(skillName)) return null
+            return runCatching {
+                val skillDir = validatedRoot.resolve(skillName)
+                if (Files.isSymbolicLink(skillDir) || !Files.isDirectory(skillDir, NOFOLLOW_LINKS)) {
+                    return@runCatching null
+                }
+                val skillReal = skillDir.toRealPath()
+                if (skillReal.parent != validatedRoot || !skillReal.startsWith(validatedRoot)) {
+                    return@runCatching null
+                }
+                val skillMd = skillReal.resolve(SKILL_FILE_NAME)
+                if (Files.isSymbolicLink(skillMd) || !Files.isRegularFile(skillMd, NOFOLLOW_LINKS)) {
+                    return@runCatching null
+                }
+                val skillMdReal = skillMd.toRealPath()
+                if (!skillMdReal.startsWith(skillReal)) return@runCatching null
+                skillReal
+            }.getOrNull()
+        }
+
+        private fun isSafeResourceFile(skillDir: Path, resourcePath: String): Boolean =
+            validateRelativePath(skillDir, resourcePath, expectDirectory = false) != null
+
+        private fun validateRelativePath(
+            baseDir: Path,
+            relativePath: String,
+            expectDirectory: Boolean,
+        ): Path? {
+            if (relativePath.isEmpty() || relativePath.startsWith('/') || '\\' in relativePath || '\u0000' in relativePath) {
+                return null
+            }
+            val normalizedInput = if (expectDirectory && relativePath.endsWith('/')) {
+                relativePath.dropLast(1)
+            } else {
+                relativePath
+            }
+            if (normalizedInput.isEmpty()) return null
+            val segments = normalizedInput.split('/')
+            if (segments.any { !isSafeSegment(it) }) return null
+
+            return runCatching {
+                var current = baseDir
+                for (segment in segments) {
+                    current = current.resolve(segment)
+                    if (Files.isSymbolicLink(current)) return@runCatching null
+                }
+                val validType = if (expectDirectory) {
+                    Files.isDirectory(current, NOFOLLOW_LINKS)
+                } else {
+                    Files.isRegularFile(current, NOFOLLOW_LINKS)
+                }
+                if (!validType) return@runCatching null
+                val real = current.toRealPath()
+                if (!real.startsWith(baseDir) || real == baseDir) return@runCatching null
+                real
+            }.getOrNull()
+        }
+
+        private fun isSafeSegment(segment: String): Boolean =
+            segment.isNotBlank() &&
+                segment != "." &&
+                segment != ".." &&
+                '/' !in segment &&
+                '\\' !in segment &&
+                '\u0000' !in segment
     }
 }

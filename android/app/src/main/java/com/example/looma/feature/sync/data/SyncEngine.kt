@@ -32,11 +32,18 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 internal data class SyncPreview(
@@ -115,7 +122,7 @@ internal class NoteStoreSyncAccess(
         path: NotePath,
         expectedLocalSha256: String,
     ): LocalDeleteResult {
-        val outcome = notes.trashIf(vault, path) { file ->
+        val outcome = notes.trashIf(vault, path, notifyIndex = false) { file ->
             if (Files.isSymbolicLink(file.toPath()) || !file.isFile) return@trashIf false
             val digests = SyncLocalStore.computeFileDigests(file) {}
             digests.sha256.equals(expectedLocalSha256, ignoreCase = true)
@@ -146,7 +153,69 @@ internal class SyncEngine(
     private val s3Client: S3Client,
     private val syncStateDao: SyncStateDao,
     private val noteAccess: SyncNoteAccess,
+    private val transferConcurrency: Int = DEFAULT_TRANSFER_CONCURRENCY,
 ) {
+    init {
+        require(transferConcurrency in 1..MAX_TRANSFER_CONCURRENCY) {
+            "transferConcurrency must be in 1..$MAX_TRANSFER_CONCURRENCY"
+        }
+    }
+
+    private class BaselineWriteBuffer(
+        private val vaultId: String,
+        private val targetKey: String,
+        private val syncStateDao: SyncStateDao,
+        private val flushThreshold: Int = BASELINE_FLUSH_THRESHOLD,
+    ) {
+        private val mutex = Mutex()
+        private val pendingUpserts = LinkedHashMap<String, SyncEntryEntity>()
+        private val pendingDeletes = LinkedHashSet<String>()
+
+        suspend fun hasPending(): Boolean = mutex.withLock {
+            pendingUpserts.isNotEmpty() || pendingDeletes.isNotEmpty()
+        }
+
+        suspend fun upsert(entry: SyncEntryEntity) {
+            mutex.withLock {
+                pendingDeletes.remove(entry.path)
+                pendingUpserts[entry.path] = entry
+                if (pendingUpserts.size + pendingDeletes.size >= flushThreshold) {
+                    flushLocked()
+                }
+            }
+        }
+
+        suspend fun delete(path: String) {
+            mutex.withLock {
+                pendingUpserts.remove(path)
+                pendingDeletes += path
+                if (pendingUpserts.size + pendingDeletes.size >= flushThreshold) {
+                    flushLocked()
+                }
+            }
+        }
+
+        suspend fun flush() {
+            mutex.withLock {
+                flushLocked()
+            }
+        }
+
+        private suspend fun flushLocked() {
+            if (pendingUpserts.isEmpty() && pendingDeletes.isEmpty()) return
+            val upserts = if (pendingUpserts.isEmpty()) emptyList() else pendingUpserts.values.toList()
+            val deletes = if (pendingDeletes.isEmpty()) emptyList() else pendingDeletes.toList()
+            syncStateDao.applyBaselineDelta(
+                vaultId = vaultId,
+                targetKey = targetKey,
+                upserts = upserts,
+                deletes = deletes,
+            )
+            pendingUpserts.clear()
+            pendingDeletes.clear()
+        }
+    }
+
     private data class PlannedSync(
         val targetKey: String,
         val endpointConfig: S3EndpointConfig,
@@ -205,6 +274,7 @@ internal class SyncEngine(
         val prefix = planned.prefix
         val plan = planned.plan
 
+        val stateMutex = Mutex()
         var uploaded = 0
         var downloaded = 0
         var deletedLocal = 0
@@ -217,87 +287,143 @@ internal class SyncEngine(
         val removedLocalPaths = LinkedHashSet<SyncRelativePath>()
         var mutatedNonMarkdown = false
         var mutatedAnyMarkdown = false
+        var completedItems = 0
         var aborted = true
+        val baselineBuffer = BaselineWriteBuffer(
+            vaultId = vault.id.value,
+            targetKey = targetKey,
+            syncStateDao = syncStateDao,
+        )
 
-        fun markLocalChanged(path: SyncRelativePath) {
-            if (SyncFileFilter.isMarkdownPath(path)) {
-                removedLocalPaths.remove(path)
-                changedLocalPaths += path
-                mutatedAnyMarkdown = true
-            } else {
-                mutatedNonMarkdown = true
-            }
-        }
-
-        fun markLocalRemoved(path: SyncRelativePath, alreadyIndexed: Boolean = false) {
-            if (SyncFileFilter.isMarkdownPath(path)) {
-                changedLocalPaths.remove(path)
-                mutatedAnyMarkdown = true
-                if (!alreadyIndexed) {
-                    removedLocalPaths += path
+        suspend fun markLocalChanged(path: SyncRelativePath) {
+            withContext(NonCancellable) {
+                stateMutex.withLock {
+                    if (SyncFileFilter.isMarkdownPath(path)) {
+                        removedLocalPaths.remove(path)
+                        changedLocalPaths += path
+                        mutatedAnyMarkdown = true
+                    } else {
+                        mutatedNonMarkdown = true
+                    }
                 }
-            } else {
-                mutatedNonMarkdown = true
             }
         }
 
-        fun recordFailure(message: String) {
+        suspend fun markLocalRemoved(path: SyncRelativePath, alreadyIndexed: Boolean = false) {
+            withContext(NonCancellable) {
+                stateMutex.withLock {
+                    if (SyncFileFilter.isMarkdownPath(path)) {
+                        changedLocalPaths.remove(path)
+                        mutatedAnyMarkdown = true
+                        if (!alreadyIndexed) {
+                            removedLocalPaths += path
+                        }
+                    } else {
+                        mutatedNonMarkdown = true
+                    }
+                }
+            }
+        }
+
+        fun recordFailureLocked(message: String) {
             failed++
             if (firstErrorMessage == null) {
                 firstErrorMessage = message
             }
         }
 
+        suspend fun recordFailure(message: String) {
+            stateMutex.withLock {
+                recordFailureLocked(message)
+            }
+        }
+
         try {
             val totalItems = plan.items.size
             onProgress(SyncPhase.SYNCING, 0, totalItems)
-            for ((index, item) in plan.items.withIndex()) {
-                checkVaultStillActive()
-                try {
-                    executePlanItem(
-                        item = item,
-                        vault = vault,
-                        root = root,
-                        targetKey = targetKey,
-                        endpointConfig = endpointConfig,
-                        prefix = prefix,
-                        checkActive = { callerContext.ensureActive() },
-                        markLocalChanged = ::markLocalChanged,
-                        markLocalRemoved = ::markLocalRemoved,
-                        onUploaded = { uploaded++ },
-                        onDownloaded = { downloaded++ },
-                        onDeletedLocal = { deletedLocal++ },
-                        onDeletedRemote = { deletedRemote++ },
-                        onConflict = { conflicts++ },
-                        onFailed = ::recordFailure,
-                    )
-                    consecutiveTransientErrors = 0
-                } catch (t: Throwable) {
-                    if (isFatalError(t)) throw t
-                    if (t is IOException) {
-                        val isTransient = t !is S3Exception || t.kind in TRANSIENT_S3_ERROR_KINDS
-                        if (isTransient) {
-                            consecutiveTransientErrors++
-                            if (consecutiveTransientErrors >= MAX_CONSECUTIVE_TRANSIENT_ERRORS) {
-                                throw t
+            val workerCount = minOf(transferConcurrency, totalItems)
+            if (workerCount > 0) {
+                val nextIndex = AtomicInteger(0)
+                coroutineScope {
+                    val scope = this
+                    repeat(workerCount) {
+                        launch {
+                            val workerContext = coroutineContext
+                            try {
+                                while (true) {
+                                    val index = nextIndex.getAndIncrement()
+                                    if (index >= totalItems) break
+                                    val item = plan.items[index]
+                                    workerContext.ensureActive()
+                                    checkVaultStillActive()
+                                    try {
+                                        executePlanItem(
+                                            item = item,
+                                            vault = vault,
+                                            root = root,
+                                            targetKey = targetKey,
+                                            endpointConfig = endpointConfig,
+                                            prefix = prefix,
+                                            baselineBuffer = baselineBuffer,
+                                            checkActive = { workerContext.ensureActive() },
+                                            markLocalChanged = ::markLocalChanged,
+                                            markLocalRemoved = ::markLocalRemoved,
+                                            onUploaded = { stateMutex.withLock { uploaded++ } },
+                                            onDownloaded = { stateMutex.withLock { downloaded++ } },
+                                            onDeletedLocal = { stateMutex.withLock { deletedLocal++ } },
+                                            onDeletedRemote = { stateMutex.withLock { deletedRemote++ } },
+                                            onConflict = { stateMutex.withLock { conflicts++ } },
+                                            onFailed = ::recordFailure,
+                                        )
+                                        stateMutex.withLock {
+                                            consecutiveTransientErrors = 0
+                                            completedItems++
+                                            onProgress(SyncPhase.SYNCING, completedItems, totalItems)
+                                        }
+                                    } catch (t: Throwable) {
+                                        if (isFatalError(t)) throw t
+                                        if (t is IOException) {
+                                            val isTransient = t !is S3Exception || t.kind in TRANSIENT_S3_ERROR_KINDS
+                                            stateMutex.withLock {
+                                                if (isTransient) {
+                                                    consecutiveTransientErrors++
+                                                    if (consecutiveTransientErrors >= MAX_CONSECUTIVE_TRANSIENT_ERRORS) {
+                                                        throw t
+                                                    }
+                                                }
+                                                recordFailureLocked(formatError(t))
+                                                completedItems++
+                                                onProgress(SyncPhase.SYNCING, completedItems, totalItems)
+                                            }
+                                        } else {
+                                            throw t
+                                        }
+                                    }
+                                }
+                            } catch (e: CancellationException) {
+                                if (scope.isActive) {
+                                    scope.cancel(e)
+                                }
+                                throw e
                             }
                         }
-                        recordFailure(formatError(t))
-                    } else {
-                        throw t
                     }
                 }
-                onProgress(SyncPhase.SYNCING, index + 1, totalItems)
             }
 
+            baselineBuffer.flush()
             aborted = false
         } finally {
             val pendingExternalChanges = changedLocalPaths.isNotEmpty() ||
                 removedLocalPaths.isNotEmpty() ||
                 mutatedNonMarkdown
             val mutatedLocal = pendingExternalChanges || mutatedAnyMarkdown
-            if (mutatedLocal) {
-                withContext(NonCancellable) {
+            withContext(NonCancellable) {
+                val hasPendingBaselines = baselineBuffer.hasPending()
+                if (hasPendingBaselines) {
+                    runCatching { baselineBuffer.flush() }
+                }
+                if (mutatedLocal) {
                     val vaultStillMatches = runCatching {
                         checkVaultStillActive()
                         true
@@ -307,8 +433,12 @@ internal class SyncEngine(
                             if (!aborted) {
                                 runCatching { onProgress(SyncPhase.UPDATING_INDEX, 0, 0) }
                             }
-                            val changedNotes = changedLocalPaths.map { NotePath(it.value) }
-                            val removedNotes = removedLocalPaths.map { NotePath(it.value) }
+                            val changedNotes = changedLocalPaths
+                                .sortedBy { it.value }
+                                .map { NotePath(it.value) }
+                            val removedNotes = removedLocalPaths
+                                .sortedBy { it.value }
+                                .map { NotePath(it.value) }
                             runCatching {
                                 noteAccess.applyExternalChanges(
                                     vault = vault,
@@ -490,11 +620,12 @@ internal class SyncEngine(
         prefix: RemotePrefix,
         path: SyncRelativePath,
         remote: RemoteObjectSnapshot,
+        baselineBuffer: BaselineWriteBuffer,
         commit: (stagedFile: File, downloadedSha256: String) -> LocalCommitResult,
-        markLocalChanged: (SyncRelativePath) -> Unit,
-        onDownloaded: () -> Unit,
-        onConflict: () -> Unit,
-        onConflictUploaded: () -> Unit,
+        markLocalChanged: suspend (SyncRelativePath) -> Unit,
+        onDownloaded: suspend () -> Unit,
+        onConflict: suspend () -> Unit,
+        onConflictUploaded: suspend () -> Unit,
     ) {
         val stagedFile = VaultWriteCoordinator.write(vault) {
             SyncLocalStore.createStagingFile(root)
@@ -522,6 +653,7 @@ internal class SyncEngine(
                 downloadSizeBytes = download.sizeBytes,
                 downloadLastModifiedMillis = download.lastModifiedMillis,
                 commitResult = commitResult,
+                baselineBuffer = baselineBuffer,
                 markLocalChanged = markLocalChanged,
                 onDownloaded = onDownloaded,
                 onConflict = onConflict,
@@ -546,10 +678,11 @@ internal class SyncEngine(
         downloadSizeBytes: Long,
         downloadLastModifiedMillis: Long,
         commitResult: LocalCommitResult,
-        markLocalChanged: (SyncRelativePath) -> Unit,
-        onDownloaded: () -> Unit,
-        onConflict: () -> Unit,
-        onConflictUploaded: () -> Unit,
+        baselineBuffer: BaselineWriteBuffer,
+        markLocalChanged: suspend (SyncRelativePath) -> Unit,
+        onDownloaded: suspend () -> Unit,
+        onConflict: suspend () -> Unit,
+        onConflictUploaded: suspend () -> Unit,
     ) {
         val effectiveEtag = downloadEtag.ifBlank { remote.etag }
         val effectiveRemoteModified = if (downloadLastModifiedMillis > 0L) downloadLastModifiedMillis else remote.lastModifiedMillis
@@ -559,6 +692,7 @@ internal class SyncEngine(
                 onDownloaded()
                 if (effectiveEtag.isNotBlank()) {
                     saveBaseline(
+                        baselineBuffer = baselineBuffer,
                         vaultId = vault.id,
                         targetKey = targetKey,
                         path = path,
@@ -574,6 +708,7 @@ internal class SyncEngine(
             is LocalCommitResult.AlreadyIdentical -> {
                 if (effectiveEtag.isNotBlank()) {
                     saveBaseline(
+                        baselineBuffer = baselineBuffer,
                         vaultId = vault.id,
                         targetKey = targetKey,
                         path = path,
@@ -593,6 +728,7 @@ internal class SyncEngine(
                 onConflict()
                 if (effectiveEtag.isNotBlank()) {
                     saveBaseline(
+                        baselineBuffer = baselineBuffer,
                         vaultId = vault.id,
                         targetKey = targetKey,
                         path = path,
@@ -611,6 +747,7 @@ internal class SyncEngine(
                         prefix = prefix,
                         conflictPath = commitResult.conflictPath,
                         conflictFile = commitResult.conflictFile,
+                        baselineBuffer = baselineBuffer,
                     )
                 ) {
                     onConflictUploaded()
@@ -626,6 +763,7 @@ internal class SyncEngine(
         prefix: RemotePrefix,
         conflictPath: SyncRelativePath,
         conflictFile: File,
+        baselineBuffer: BaselineWriteBuffer,
     ): Boolean {
         val callerContext = coroutineContext
         return try {
@@ -648,6 +786,7 @@ internal class SyncEngine(
             val persistedModified = if (changedDuringUpload) 0L else digests.modifiedAtMillis
             if (putResult.etag.isNotBlank()) {
                 saveBaseline(
+                    baselineBuffer = baselineBuffer,
                     vaultId = vaultId,
                     targetKey = targetKey,
                     path = conflictPath,
@@ -667,6 +806,7 @@ internal class SyncEngine(
     }
 
     private suspend fun saveBaseline(
+        baselineBuffer: BaselineWriteBuffer,
         vaultId: VaultId,
         targetKey: String,
         path: SyncRelativePath,
@@ -677,7 +817,7 @@ internal class SyncEngine(
         remoteSizeBytes: Long,
         remoteModifiedAtMillis: Long,
     ) {
-        syncStateDao.upsertEntry(
+        baselineBuffer.upsert(
             SyncEntryEntity(
                 vaultId = vaultId.value,
                 targetKey = targetKey,
@@ -711,23 +851,25 @@ internal class SyncEngine(
         targetKey: String,
         endpointConfig: S3EndpointConfig,
         prefix: RemotePrefix,
+        baselineBuffer: BaselineWriteBuffer,
         checkActive: () -> Unit,
-        markLocalChanged: (SyncRelativePath) -> Unit,
-        markLocalRemoved: (SyncRelativePath, Boolean) -> Unit,
-        onUploaded: () -> Unit,
-        onDownloaded: () -> Unit,
-        onDeletedLocal: () -> Unit,
-        onDeletedRemote: () -> Unit,
-        onConflict: () -> Unit,
-        onFailed: (String) -> Unit,
+        markLocalChanged: suspend (SyncRelativePath) -> Unit,
+        markLocalRemoved: suspend (SyncRelativePath, Boolean) -> Unit,
+        onUploaded: suspend () -> Unit,
+        onDownloaded: suspend () -> Unit,
+        onDeletedLocal: suspend () -> Unit,
+        onDeletedRemote: suspend () -> Unit,
+        onConflict: suspend () -> Unit,
+        onFailed: suspend (String) -> Unit,
     ) {
         when (item) {
             is SyncPlanItem.ClearBaseline -> {
-                syncStateDao.deleteEntry(vault.id.value, targetKey, item.path.value)
+                baselineBuffer.delete(item.path.value)
             }
             is SyncPlanItem.RefreshBaselineStats -> {
                 val sha256 = item.local.sha256 ?: item.baseline.localSha256
                 saveBaseline(
+                    baselineBuffer = baselineBuffer,
                     vaultId = vault.id,
                     targetKey = targetKey,
                     path = item.path,
@@ -744,6 +886,7 @@ internal class SyncEngine(
                     SyncLocalStore.resolveSafeTarget(root, item.path),
                 ) { checkActive() }.sha256
                 saveBaseline(
+                    baselineBuffer = baselineBuffer,
                     vaultId = vault.id,
                     targetKey = targetKey,
                     path = item.path,
@@ -786,6 +929,7 @@ internal class SyncEngine(
                 onUploaded()
                 if (putResult.etag.isNotBlank()) {
                     saveBaseline(
+                        baselineBuffer = baselineBuffer,
                         vaultId = vault.id,
                         targetKey = targetKey,
                         path = item.path,
@@ -807,6 +951,7 @@ internal class SyncEngine(
                     prefix = prefix,
                     path = item.path,
                     remote = item.remote,
+                    baselineBuffer = baselineBuffer,
                     commit = { stagedFile, downloadedSha256 ->
                         SyncLocalStore.commitDownloadedNew(
                             root = root,
@@ -830,6 +975,7 @@ internal class SyncEngine(
                     prefix = prefix,
                     path = item.path,
                     remote = item.remote,
+                    baselineBuffer = baselineBuffer,
                     commit = { stagedFile, downloadedSha256 ->
                         SyncLocalStore.commitDownloadedUpdate(
                             root = root,
@@ -854,6 +1000,7 @@ internal class SyncEngine(
                     prefix = prefix,
                     path = item.path,
                     remote = item.remote,
+                    baselineBuffer = baselineBuffer,
                     commit = { stagedFile, downloadedSha256 ->
                         SyncLocalStore.commitConflictResolution(
                             root = root,
@@ -893,12 +1040,12 @@ internal class SyncEngine(
                 }
                 when (deleteResult) {
                     LocalDeleteResult.Deleted -> {
-                        markLocalRemoved(item.path, isMarkdown)
+                        markLocalRemoved(item.path, false)
                         onDeletedLocal()
-                        syncStateDao.deleteEntry(vault.id.value, targetKey, item.path.value)
+                        baselineBuffer.delete(item.path.value)
                     }
                     LocalDeleteResult.AlreadyDeleted -> {
-                        syncStateDao.deleteEntry(vault.id.value, targetKey, item.path.value)
+                        baselineBuffer.delete(item.path.value)
                     }
                     LocalDeleteResult.LocalModifiedAbort -> {
                         onFailed("Local file modified before delete: ${item.path.value}")
@@ -917,7 +1064,7 @@ internal class SyncEngine(
                         expectedEtag = item.expectedRemoteEtag,
                     )
                     onDeletedRemote()
-                    syncStateDao.deleteEntry(vault.id.value, targetKey, item.path.value)
+                    baselineBuffer.delete(item.path.value)
                 }
             }
         }
@@ -936,6 +1083,9 @@ internal class SyncEngine(
     }
 
     companion object {
+        internal const val DEFAULT_TRANSFER_CONCURRENCY = 4
+        internal const val MAX_TRANSFER_CONCURRENCY = 5
+        internal const val BASELINE_FLUSH_THRESHOLD = 100
         private const val MAX_CONSECUTIVE_TRANSIENT_ERRORS = 3
         private val TRANSIENT_S3_ERROR_KINDS = setOf(
             S3ErrorKind.Network,

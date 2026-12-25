@@ -40,31 +40,40 @@ class AgentModule(
         client = catalog,
     )
 
-    fun agentViewModelFactory(): ViewModelProvider.Factory = AgentViewModel.factory(
-        context = appContext,
-        repository = repository,
-        localModels = localModelRepository,
-        localEngine = localEngine,
-        runtime = AdkAgentRuntime(
+    private val cachedAgentViewModelFactory: ViewModelProvider.Factory by lazy {
+        AgentViewModel.factory(
             context = appContext,
-            notes = notes,
-            noteIndex = noteIndex,
-            vaults = vaults,
-            search = search,
-            models = models,
+            repository = repository,
+            localModels = localModelRepository,
             localEngine = localEngine,
-            disabledSkills = { repository.disabledSkills.value },
-        ),
-        vaults = vaults,
-        notes = notes,
-    )
+            runtimeFactory = {
+                AdkAgentRuntime(
+                    context = appContext,
+                    notes = notes,
+                    noteIndex = noteIndex,
+                    vaults = vaults,
+                    search = search,
+                    models = models,
+                    localEngine = localEngine,
+                    disabledSkills = { repository.disabledSkills.value },
+                )
+            },
+            vaults = vaults,
+            notes = notes,
+        )
+    }
 
-    fun modelProvidersViewModelFactory(): ViewModelProvider.Factory =
+    private val cachedModelProvidersViewModelFactory: ViewModelProvider.Factory by lazy {
         ModelProvidersViewModel.factory(
             repository = repository,
             localModels = localModelRepository,
             localEngine = localEngine,
         )
+    }
+
+    fun agentViewModelFactory(): ViewModelProvider.Factory = cachedAgentViewModelFactory
+
+    fun modelProvidersViewModelFactory(): ViewModelProvider.Factory = cachedModelProvidersViewModelFactory
 
     fun modelProviderEditViewModelFactory(connectionId: String?): ViewModelProvider.Factory =
         ModelProviderEditViewModel.factory(repository, connectionId)

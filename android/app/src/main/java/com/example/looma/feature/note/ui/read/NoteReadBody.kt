@@ -29,6 +29,7 @@ import com.example.looma.core.ui.components.pageMargin
 import com.example.looma.core.ui.markdown.MarkdownBody
 import com.example.looma.core.ui.markdown.WikiTargets
 import com.example.looma.core.ui.markdown.PreparedMarkdown
+import com.example.looma.core.ui.markdown.rememberSafeExternalUriHandler
 import com.example.looma.feature.note.ui.components.NoteReadScrollbar
 import com.example.looma.feature.note.ui.editor.NoteFormatBarHeight
 
@@ -63,7 +64,7 @@ internal fun NoteReadBody(
         is PreparedMarkdown.Ready -> preview
     }
     Box(modifier = modifier, contentAlignment = Alignment.TopCenter) {
-        val platform = LocalUriHandler.current
+        val safeExternal = rememberSafeExternalUriHandler()
         val currentWiki = rememberUpdatedState(wiki)
         val currentOpenNote = rememberUpdatedState(onOpenNote)
         val currentMissingLink = rememberUpdatedState(onMissingLink)
@@ -72,18 +73,14 @@ internal fun NoteReadBody(
         val currentCheckboxToggle = rememberUpdatedState(onCheckboxToggle)
         val currentWikiLinkClick = rememberUpdatedState(onWikiLinkClick)
         val wikiTargets = remember(wiki) { WikiTargets { target -> wiki.resolve(target) != null } }
-        val handler = remember(platform) {
+        val handler = remember(safeExternal) {
             object : UriHandler {
                 override fun openUri(uri: String) {
                     val target = currentWiki.value.localNote(uri)
                     when {
                         target != null -> currentOpenNote.value(target)
-                        Uri.parse(uri).isRelative -> currentMissingLink.value(uri)
-                        else -> try {
-                            platform.openUri(uri)
-                        } catch (_: IllegalArgumentException) {
-                            currentMissingLink.value(uri)
-                        }
+                        Uri.parse(uri.trim()).isRelative -> currentMissingLink.value(uri)
+                        else -> safeExternal.openUri(uri)
                     }
                 }
             }

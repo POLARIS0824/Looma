@@ -26,7 +26,7 @@ internal data class IndexedNoteEntity(
             onDelete = ForeignKey.CASCADE,
         ),
     ],
-    indices = [Index("vaultId", "notePath")],
+    indices = [Index("vaultId", "notePath", "ordinal")],
 )
 internal data class NoteTagEntity(
     val vaultId: String,

@@ -12,8 +12,11 @@ import com.example.looma.core.model.NotePath
 import com.example.looma.core.model.Vault
 import com.example.looma.core.model.VaultId
 import com.example.looma.core.note.ChangedNote
+import com.example.looma.core.note.ExternalTrashResult
+import com.example.looma.core.note.LinkHint
 import com.example.looma.core.note.NoteChange
 import com.example.looma.core.note.NoteFiles
+import com.example.looma.core.note.NoteIndexPort
 import com.example.looma.core.note.NoteStore
 import com.example.looma.core.note.NoteWriteMode
 import com.example.looma.core.vault.VaultRepository
@@ -151,5 +154,57 @@ class IndexAndNoteStoreIntegrationTest {
         assertNotNull(cached)
         assertEquals(listOf("Cached"), cached?.items?.map { it.title })
         assertEquals(false, cached?.complete)
+    }
+
+    @Test
+    fun trashIfRespectsNotifyIndexParameter() = runBlocking {
+        val storage = VaultStorageAccess(context)
+        val vaults = VaultRepository(context, storage, scope)
+        assertNull(vaults.connect(vaultDir))
+        val vault = vaults.requireCurrentVault()
+
+        val appliedChanges = mutableListOf<NoteChange>()
+        val recordingIndex = object : NoteIndexPort {
+            override suspend fun apply(change: NoteChange) {
+                appliedChanges += change
+            }
+
+            override suspend fun linkHints(vaultId: VaultId): Map<NotePath, LinkHint> = emptyMap()
+        }
+        val noteStore = NoteStore(vaults, recordingIndex)
+
+        File(vaultDir, "immediate.md").writeText("# Immediate")
+        File(vaultDir, "deferred-1.md").writeText("# Deferred 1")
+        File(vaultDir, "deferred-2.md").writeText("# Deferred 2")
+
+        assertEquals(
+            ExternalTrashResult.Trashed,
+            noteStore.trashIf(vault, NotePath("immediate.md")) { true },
+        )
+        assertEquals(1, appliedChanges.size)
+        assertEquals(listOf(NotePath("immediate.md")), appliedChanges.single().removed)
+
+        appliedChanges.clear()
+        assertEquals(
+            ExternalTrashResult.Trashed,
+            noteStore.trashIf(vault, NotePath("deferred-1.md"), notifyIndex = false) { true },
+        )
+        assertEquals(
+            ExternalTrashResult.Trashed,
+            noteStore.trashIf(vault, NotePath("deferred-2.md"), notifyIndex = false) { true },
+        )
+        assertTrue(appliedChanges.isEmpty())
+
+        noteStore.applyExternalChanges(
+            vault = vault,
+            changed = emptyList(),
+            removed = listOf(NotePath("deferred-1.md"), NotePath("deferred-2.md")),
+            attachmentsChanged = false,
+        )
+        assertEquals(1, appliedChanges.size)
+        assertEquals(
+            listOf(NotePath("deferred-1.md"), NotePath("deferred-2.md")),
+            appliedChanges.single().removed,
+        )
     }
 }

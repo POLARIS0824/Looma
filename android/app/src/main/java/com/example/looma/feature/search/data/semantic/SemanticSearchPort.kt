@@ -24,8 +24,16 @@ interface SemanticSearchPort {
     val indexState: Flow<SemanticWorkState>
     val hasIndex: Flow<Boolean>
 
-    suspend fun search(query: String, candidates: List<NoteEntry>): List<SemanticResult>
+    suspend fun search(
+        query: String,
+        candidates: List<NoteEntry>,
+        limit: Int = MAX_RESULTS,
+    ): List<SemanticResult>
     suspend fun releaseModel()
+
+    companion object {
+        const val MAX_RESULTS = 20
+    }
 }
 
 data class SemanticVaultTarget(val id: VaultId, val rootPath: String) {

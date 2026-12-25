@@ -34,10 +34,7 @@ internal class VaultPathRules(root: File) {
     }
 
     fun noteFile(path: NotePath): File {
-        if (!path.relativePath.endsWith(MARKDOWN_SUFFIX, ignoreCase = true)) {
-            throw VaultFileException(VaultFileFailure.INVALID_PATH)
-        }
-        val file = resolveChild(path.relativePath)
+        val file = resolveNotePath(path)
         if (!file.isFile) throw VaultFileException(VaultFileFailure.NOT_FOUND)
         return file
     }
@@ -201,17 +198,17 @@ internal class VaultPathRules(root: File) {
         val trashDir = trashDirectory(create = false) ?: return emptyList()
         return trashDir.listFiles().orEmpty()
             .asSequence()
-            .filter { it.isFile && it.extension == "properties" && it.isInside(rootDir) }
+            .filter { !Files.isSymbolicLink(it.toPath()) && it.isFile && it.extension == "properties" && it.isInside(rootDir) }
             .mapNotNull { meta -> readTrashRecord(trashDir, meta) }
             .sortedByDescending { it.deletedAt }
             .toList()
     }
 
     fun restore(record: TrashRecord): File {
-        val destination = File(rootDir, record.originalPath.relativePath).canonicalFile
-        if (!destination.isInside(rootDir) || destination == rootDir) {
+        if (Files.isSymbolicLink(record.file.toPath()) || Files.isSymbolicLink(record.metaFile.toPath())) {
             throw VaultFileException(VaultFileFailure.INVALID_PATH)
         }
+        val destination = resolveNotePath(record.originalPath)
         if (destination.exists()) throw VaultFileException(VaultFileFailure.RESTORE_CONFLICT)
         destination.parentFile?.let { parent ->
             if (!parent.isDirectory && !parent.mkdirs()) throw VaultFileException(VaultFileFailure.IO)
@@ -230,6 +227,13 @@ internal class VaultPathRules(root: File) {
     fun deletePermanently(record: TrashRecord) {
         if (!record.file.delete()) throw VaultFileException(VaultFileFailure.IO)
         record.metaFile.delete()
+    }
+
+    private fun resolveNotePath(path: NotePath): File {
+        if (!path.relativePath.endsWith(MARKDOWN_SUFFIX, ignoreCase = true)) {
+            throw VaultFileException(VaultFileFailure.INVALID_PATH)
+        }
+        return resolveChild(path.relativePath)
     }
 
     private fun resolveChild(relative: String): File {
@@ -277,14 +281,17 @@ internal class VaultPathRules(root: File) {
     }
 
     private fun readTrashRecord(trashDir: File, metaFile: File): TrashRecord? = runCatching {
+        if (Files.isSymbolicLink(metaFile.toPath())) return@runCatching null
         val trashId = metaFile.nameWithoutExtension
         if (!UUID_PATTERN.matches(trashId)) return@runCatching null
         val file = File(trashDir, "$trashId$MARKDOWN_SUFFIX")
-        if (!file.isFile || !file.isInside(rootDir)) return@runCatching null
+        if (Files.isSymbolicLink(file.toPath()) || !file.isFile || !file.isInside(rootDir)) return@runCatching null
         val properties = Properties().apply { metaFile.inputStream().use { load(it) } }
         val original = properties.getProperty(KEY_ORIGINAL_PATH) ?: return@runCatching null
         val deletedAt = properties.getProperty(KEY_DELETED_AT)?.toLongOrNull() ?: return@runCatching null
-        TrashRecord(trashId, NotePath(original), Instant.ofEpochMilli(deletedAt), file, metaFile)
+        val originalPath = NotePath(original)
+        resolveNotePath(originalPath)
+        TrashRecord(trashId, originalPath, Instant.ofEpochMilli(deletedAt), file, metaFile)
     }.getOrNull()
 
     private fun trashDirectory(create: Boolean): File? {

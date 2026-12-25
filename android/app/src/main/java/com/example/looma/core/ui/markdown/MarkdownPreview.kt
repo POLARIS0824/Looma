@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -12,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalUriHandler
 import com.example.looma.core.ui.theme.LoomaPreviewTypography
 import com.example.looma.core.ui.theme.LoomaTokens
 import com.example.looma.core.markdown.LoomaMarkdownFlavour
@@ -89,31 +91,34 @@ fun MarkdownPreview(
         )
     }
 
-    Markdown(
-        state = state,
-        imageTransformer = InlineMarkdownImageTransformer,
-        annotator = if (showImages) defaultMarkdownAnnotator else previewMarkdownAnnotator,
-        colors = theme.colors,
-        typography = theme.typography,
-        padding = zeroMarkdownPadding(),
-        extendedSpans = theme.extendedSpans,
-        components = components,
-        modifier = modifier.fillMaxWidth(),
-        success = { successState, activeComponents, bodyModifier ->
-            val plannedBlocks = remember(successState.node, layout, showImages) {
-                planDocumentBlocks(successState.node.children, layout, showImages = showImages)
-            }
-            Column(modifier = bodyModifier) {
-                for (planned in plannedBlocks) {
-                    RenderPlannedMarkdownBlock(
-                        planned = planned,
-                        components = activeComponents,
-                        content = successState.content,
-                    )
+    val uriHandler = rememberSafeExternalUriHandler()
+    CompositionLocalProvider(LocalUriHandler provides uriHandler) {
+        Markdown(
+            state = state,
+            imageTransformer = InlineMarkdownImageTransformer,
+            annotator = if (showImages) defaultMarkdownAnnotator else previewMarkdownAnnotator,
+            colors = theme.colors,
+            typography = theme.typography,
+            padding = zeroMarkdownPadding(),
+            extendedSpans = theme.extendedSpans,
+            components = components,
+            modifier = modifier.fillMaxWidth(),
+            success = { successState, activeComponents, bodyModifier ->
+                val plannedBlocks = remember(successState.node, layout, showImages) {
+                    planDocumentBlocks(successState.node.children, layout, showImages = showImages)
                 }
-            }
-        },
-    )
+                Column(modifier = bodyModifier) {
+                    for (planned in plannedBlocks) {
+                        RenderPlannedMarkdownBlock(
+                            planned = planned,
+                            components = activeComponents,
+                            content = successState.content,
+                        )
+                    }
+                }
+            },
+        )
+    }
 }
 
 private val markdownPreviewCache = MarkdownPreviewCache(capacity = 128)
