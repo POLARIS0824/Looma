@@ -180,6 +180,39 @@ class SemanticSearchBoundedLimitRegressionTest {
         assertEquals(SemanticSearchPort.MAX_RESULTS, countingFiles.readStableCalls.get())
     }
 
+    @Test
+    fun searchWidensPastStaleOverfetchWindowAndMarksBothStaleAndMissingDirty() = runBlocking {
+        val indexedCandidates = seedRankedNotes(30)
+        val missingPath = NotePath("note_missing.md")
+        val missingFile = writeNote(missingPath, "# Missing\nUnindexed note on disk.")
+        val missingEntry = NoteEntry(
+            id = NoteId(vault.id, missingPath),
+            title = "Missing",
+            modifiedAt = Instant.ofEpochMilli(missingFile.lastModified()),
+            tags = emptySet(),
+            coverPath = null,
+            markdownSnippet = "# Missing",
+        )
+        val candidates = indexedCandidates + missingEntry
+
+        val stalePaths = (0 until 15).map { NotePath("note_%02d.md".format(it)) }
+        for ((idx, path) in stalePaths.withIndex()) {
+            writeNote(path, "# Note $idx\nEdited on disk after indexing.", bumpModifiedAt = true)
+        }
+
+        val results = repository.search("architecture", candidates, limit = 4)
+
+        assertEquals(4, results.size)
+        val expectedPaths = (15 until 19).map { NotePath("note_%02d.md".format(it)) }
+        assertEquals(expectedPaths, results.map { it.id.path })
+
+        val dirty = repository.store.dirty(vault.id)
+        for (path in stalePaths) {
+            assertTrue("Expected stale note $path to be marked dirty", path in dirty)
+        }
+        assertTrue("Expected missing note $missingPath to be marked dirty", missingPath in dirty)
+    }
+
     private suspend fun seedRankedNotes(count: Int): List<NoteEntry> {
         val entries = mutableListOf<NoteEntry>()
         for (i in 0 until count) {

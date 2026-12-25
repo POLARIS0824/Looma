@@ -47,7 +47,7 @@ class LoomaApp : Application(), SingletonImageLoader.Factory {
     val settings by lazy { SettingsModule(this, vaults, vaultStorage) }
 
     val localModels = LocalModelSession(lowMemory = ::isLowMemoryDevice)
-    val search by lazy {
+    private val searchLazy = lazy {
         SearchModule(
             context = this,
             vaults = vaults,
@@ -57,6 +57,7 @@ class LoomaApp : Application(), SingletonImageLoader.Factory {
             appScope = appScope,
         )
     }
+    val search: SearchModule by searchLazy
     val agent by lazy {
         AgentModule(
             context = this,
@@ -72,7 +73,10 @@ class LoomaApp : Application(), SingletonImageLoader.Factory {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= TRIM_MEMORY_BACKGROUND) localModels.releaseIdle()
+        if (level >= TRIM_MEMORY_BACKGROUND) {
+            localModels.releaseIdle()
+            if (searchLazy.isInitialized()) search.evictVectorCache()
+        }
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader = createImageLoader(context)

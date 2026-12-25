@@ -30,7 +30,7 @@ class SearchModule(
 
     private val history by lazy { SearchHistoryRepository(vaults, database.history()) }
     private val keywordSearcher by lazy { KeywordSearcher(vaults, noteFiles) }
-    val semantic by lazy {
+    private val semanticLazy = lazy {
         SemanticSearchRepository(
             context = appContext,
             vaults = vaults,
@@ -40,10 +40,15 @@ class SearchModule(
             scope = appScope,
         )
     }
+    val semantic: SemanticSearchRepository by semanticLazy
     val noteSearch: NoteSearch by lazy {
         NoteSearchGateway(vaults, noteIndex, keywordSearcher, semantic)
     }
     internal val weaveFeedback by lazy { WeaveFeedbackStore(database.weaveFeedback()) }
+
+    fun evictVectorCache() {
+        if (semanticLazy.isInitialized()) semantic.evictCache()
+    }
 
     fun homeSearchViewModelFactory(): ViewModelProvider.Factory =
         HomeSearchViewModel.factory(
