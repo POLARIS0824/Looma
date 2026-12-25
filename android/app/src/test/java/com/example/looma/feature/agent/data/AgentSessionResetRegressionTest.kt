@@ -100,13 +100,13 @@ class AgentSessionResetRegressionTest {
         server = FakeAnthropicServer()
         client = createLoomaHttpClient()
         runtime = AdkAgentRuntime(
-            context = app,
             notes = noteStore,
             noteIndex = noteIndex,
             vaults = vaults,
             search = EmptyNoteSearch(),
             models = AgentModelFactory(client, localEngine),
-            localEngine = localEngine,
+            localRuntime = localEngine,
+            builtInSkills = ClasspathSkillSource(),
             disabledSkills = { emptySet() },
             sessionService = InMemorySessionService(),
             memoryService = InMemoryMemoryService(),

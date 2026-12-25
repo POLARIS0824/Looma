@@ -9,6 +9,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.await
 import androidx.work.workDataOf
+import com.example.looma.core.localmodel.AndroidSystemMemoryMonitor
 import com.example.looma.core.localmodel.ModelFileDownloader
 import com.example.looma.core.localmodel.selectWorkInfo
 import com.example.looma.feature.agent.domain.LocalModelEntry
@@ -43,7 +44,7 @@ internal data class InstalledLocalModel(
 internal class LocalModelRepository(
     private val context: Context,
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-    val catalog: GenerationModelCatalog = GenerationModelCatalog(context),
+    val catalog: GenerationModelCatalog = GenerationModelCatalog(AndroidSystemMemoryMonitor(context)),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private val directory by lazy { File(context.noBackupFilesDir, "generation") }

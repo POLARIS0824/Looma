@@ -12,9 +12,10 @@ import java.io.File
 class EmbeddingGemma(
     context: Context,
     modelFile: File,
-) : Closeable {
+) : EmbeddingRuntime {
     private val engineBackend = Backend.CPU()
-    val backend = "LiteRT-LM ${engineBackend.name}"
+    override val backend = "LiteRT-LM ${engineBackend.name}"
+    override val dimensions = EmbeddingRuntime.DIMENSIONS
     private val engine = EmbeddingEngine(
         EmbeddingEngineConfig(
             modelPath = modelFile.absolutePath,
@@ -30,11 +31,11 @@ class EmbeddingGemma(
         }
     }
 
-    fun document(text: String, title: String = "none"): FloatArray =
-        embed(documentInput(text, title))
+    override suspend fun document(text: String, title: String): FloatArray =
+        embed(EmbeddingRuntime.documentInput(text, title))
 
-    fun query(text: String): FloatArray =
-        embed("task: search result | query: ${text.trim()}")
+    override suspend fun query(text: String): FloatArray =
+        embed(EmbeddingRuntime.queryInput(text))
 
     private fun embed(text: String): FloatArray =
         engine.computeEmbedding(
@@ -45,7 +46,7 @@ class EmbeddingGemma(
     override fun close() = engine.close()
 
     companion object {
-        fun documentInput(text: String, title: String) = "title: $title | text: ${text.trim()}"
-        const val DIMENSIONS = 768
+        fun documentInput(text: String, title: String) = EmbeddingRuntime.documentInput(text, title)
+        const val DIMENSIONS = EmbeddingRuntime.DIMENSIONS
     }
 }

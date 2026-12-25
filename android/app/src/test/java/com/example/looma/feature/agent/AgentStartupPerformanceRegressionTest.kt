@@ -17,6 +17,7 @@ import com.example.looma.core.note.NoteStore
 import com.example.looma.core.vault.VaultRepository
 import com.example.looma.core.vault.VaultStorageAccess
 import com.example.looma.feature.agent.data.AdkAgentRuntime
+import com.example.looma.feature.agent.data.ClasspathSkillSource
 import com.example.looma.feature.agent.data.AgentProviderRepository
 import com.example.looma.feature.agent.data.AgentProviderStore
 import com.example.looma.feature.agent.data.local.LocalModelEngineManager
@@ -154,13 +155,13 @@ class AgentStartupPerformanceRegressionTest {
             runtimeFactory = {
                 runtimeCreations.incrementAndGet()
                 AdkAgentRuntime(
-                    context = app,
                     notes = noteStore,
                     noteIndex = noteIndex,
                     vaults = vaults,
                     search = EmptyNoteSearch(),
                     models = AgentModelFactory(client, localEngine),
-                    localEngine = localEngine,
+                    localRuntime = localEngine,
+                    builtInSkills = ClasspathSkillSource(),
                     disabledSkills = { emptySet() },
                     sessionService = InMemorySessionService(),
                     memoryService = InMemoryMemoryService(),
@@ -190,13 +191,13 @@ class AgentStartupPerformanceRegressionTest {
         val sessionCreations = AtomicInteger(0)
         val memoryCreations = AtomicInteger(0)
         val runtime = AdkAgentRuntime(
-            context = app,
             notes = noteStore,
             noteIndex = noteIndex,
             vaults = vaults,
             search = EmptyNoteSearch(),
             models = AgentModelFactory(client, localEngine),
-            localEngine = localEngine,
+            localRuntime = localEngine,
+            builtInSkills = ClasspathSkillSource(),
             disabledSkills = { emptySet() },
             sessionServiceFactory = {
                 sessionCreations.incrementAndGet()
@@ -228,13 +229,13 @@ class AgentStartupPerformanceRegressionTest {
             val createdSession = CloseableSessionService()
             val memoryCreations = AtomicInteger(0)
             val runtime = AdkAgentRuntime(
-                context = app,
                 notes = noteStore,
                 noteIndex = noteIndex,
                 vaults = vaults,
                 search = EmptyNoteSearch(),
                 models = AgentModelFactory(client, localEngine),
-                localEngine = localEngine,
+                localRuntime = localEngine,
+                builtInSkills = ClasspathSkillSource(),
                 disabledSkills = { emptySet() },
                 sessionServiceFactory = {
                     sessionThread.set(Thread.currentThread().name)
@@ -275,13 +276,13 @@ class AgentStartupPerformanceRegressionTest {
             val allowFinish = CountDownLatch(1)
             val createdSession = CloseableSessionService()
             val runtime = AdkAgentRuntime(
-                context = app,
                 notes = noteStore,
                 noteIndex = noteIndex,
                 vaults = vaults,
                 search = EmptyNoteSearch(),
                 models = AgentModelFactory(client, localEngine),
-                localEngine = localEngine,
+                localRuntime = localEngine,
+                builtInSkills = ClasspathSkillSource(),
                 disabledSkills = { emptySet() },
                 sessionServiceFactory = {
                     enteredFactory.countDown()
@@ -321,13 +322,13 @@ class AgentStartupPerformanceRegressionTest {
             val sessionThread = AtomicReference<String?>(null)
             val memoryThread = AtomicReference<String?>(null)
             val runtime = AdkAgentRuntime(
-                context = app,
                 notes = noteStore,
                 noteIndex = noteIndex,
                 vaults = vaults,
                 search = EmptyNoteSearch(),
                 models = AgentModelFactory(client, localEngine),
-                localEngine = localEngine,
+                localRuntime = localEngine,
+                builtInSkills = ClasspathSkillSource(),
                 disabledSkills = {
                     skillsThread.set(Thread.currentThread().name)
                     emptySet()

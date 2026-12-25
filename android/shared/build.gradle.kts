@@ -65,6 +65,12 @@ kotlin {
             dependencies {
                 api(libs.ktor.client.core)
                 api(libs.ktor.client.okhttp)
+                api(libs.google.adk.kotlin.core.get().toString()) {
+                    exclude(group = "net.sf.kxml", module = "kxml2")
+                }
+                api(libs.google.adk.kotlin.integrations.openai.get().toString()) {
+                    exclude(group = "net.sf.kxml", module = "kxml2")
+                }
             }
         }
 

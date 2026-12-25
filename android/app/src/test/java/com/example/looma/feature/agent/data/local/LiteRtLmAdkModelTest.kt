@@ -16,7 +16,7 @@ import com.google.adk.kt.types.Role
 import com.google.adk.kt.types.Schema
 import com.google.adk.kt.types.Tool
 import com.google.adk.kt.types.Type
-import com.google.ai.edge.litertlm.Role as LiteRtLmRole
+import com.example.looma.feature.agent.data.local.LocalInferenceRole as LiteRtLmRole
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.toList

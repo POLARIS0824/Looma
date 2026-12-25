@@ -1,6 +1,5 @@
 package com.example.looma
 
-import android.app.ActivityManager
 import android.app.Application
 import coil3.ImageLoader
 import coil3.PlatformContext
@@ -9,6 +8,7 @@ import com.example.looma.core.index.IndexStore
 import com.example.looma.core.index.IndexStorePort
 import com.example.looma.core.index.NoteIndex
 import com.example.looma.core.index.db.IndexDatabase
+import com.example.looma.core.localmodel.AndroidSystemMemoryMonitor
 import com.example.looma.core.localmodel.LocalModelSession
 import com.example.looma.core.note.NoteFiles
 import com.example.looma.core.note.NoteStore
@@ -60,7 +60,12 @@ class LoomaApp : Application(), SingletonImageLoader.Factory {
     val note by lazy { NoteModule(this, notes, noteIndex, imageBed.inserter) }
     val settings by lazy { SettingsModule(this, vaults, vaultStorage) }
 
-    val localModels = LocalModelSession(lowMemory = ::isLowMemoryDevice)
+    val memoryMonitor by lazy { AndroidSystemMemoryMonitor(this) }
+    val localModels by lazy {
+        LocalModelSession(lowMemory = memoryMonitor::isLowMemoryDevice).also { session ->
+            memoryMonitor.registerPressureListener(session::releaseIdle)
+        }
+    }
     private val searchLazy = lazy {
         SearchModule(
             context = this,
@@ -87,21 +92,11 @@ class LoomaApp : Application(), SingletonImageLoader.Factory {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        memoryMonitor.onTrimMemory(level)
         if (level >= TRIM_MEMORY_BACKGROUND) {
-            localModels.releaseIdle()
             if (searchLazy.isInitialized()) search.evictVectorCache()
         }
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader = createImageLoader(context)
-
-    private fun isLowMemoryDevice(): Boolean {
-        val manager = getSystemService(ActivityManager::class.java) ?: return false
-        val info = ActivityManager.MemoryInfo().also(manager::getMemoryInfo)
-        return manager.isLowRamDevice || info.totalMem < LOW_MEMORY_BYTES
-    }
-
-    private companion object {
-        const val LOW_MEMORY_BYTES = 6_000_000_000L
-    }
 }

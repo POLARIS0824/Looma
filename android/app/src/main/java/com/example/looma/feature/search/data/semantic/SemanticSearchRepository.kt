@@ -5,6 +5,7 @@ import com.example.looma.core.index.IndexChange
 import com.example.looma.core.index.NoteEntry
 import com.example.looma.core.index.NoteIndex
 import com.example.looma.core.localmodel.EmbeddingGemma
+import com.example.looma.core.localmodel.EmbeddingRuntime
 import com.example.looma.core.localmodel.LocalModelSession
 import com.example.looma.core.localmodel.ModelFileDownloader
 import com.example.looma.core.model.NoteId
@@ -38,10 +39,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-internal interface SemanticEmbedder : Closeable {
-    suspend fun document(text: String, title: String = "none"): FloatArray
-    suspend fun query(text: String): FloatArray
-}
+internal typealias SemanticEmbedder = EmbeddingRuntime
 
 class SemanticSearchRepository(
     private val context: Context,
@@ -250,7 +248,7 @@ class SemanticSearchRepository(
                         fingerprint = note.fingerprint,
                         chunks = chunks,
                         key = { chunk ->
-                            val input = EmbeddingGemma.documentInput(prompt(chunk), title)
+                            val input = EmbeddingRuntime.documentInput(prompt(chunk), title)
                             hasher.digest(input.toByteArray(Charsets.UTF_8)).toHex()
                         },
                         vector = { chunk, _ ->
@@ -288,7 +286,7 @@ class SemanticSearchRepository(
             val queryVector = withModel(releaseWhenIdle = true) { embedder ->
                 embedder.query(query.cappedForModel(1024))
             }
-            check(queryVector.size == EmbeddingGemma.DIMENSIONS && queryVector.all { it.isFinite() })
+            check(queryVector.size == EmbeddingRuntime.DIMENSIONS && queryVector.all { it.isFinite() })
 
             val checkActive = coroutineContext::ensureActive
             val stale = mutableListOf<NoteId>()
@@ -378,15 +376,9 @@ class SemanticSearchRepository(
         }
     }
 
-    private suspend fun openEmbeddingModel(): SemanticEmbedder {
+    private suspend fun openEmbeddingModel(): EmbeddingRuntime {
         val modelFile = modelFiles.open(EmbeddingModelCatalog.MODEL) ?: throw SemanticModelMissingException()
-        return EmbeddingGemmaAdapter(EmbeddingGemma(context, modelFile))
-    }
-
-    private class EmbeddingGemmaAdapter(private val delegate: EmbeddingGemma) : SemanticEmbedder {
-        override suspend fun document(text: String, title: String): FloatArray = delegate.document(text, title)
-        override suspend fun query(text: String): FloatArray = delegate.query(text)
-        override fun close() = delegate.close()
+        return EmbeddingGemma(context, modelFile)
     }
 
     private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it.toInt() and 0xff) }
