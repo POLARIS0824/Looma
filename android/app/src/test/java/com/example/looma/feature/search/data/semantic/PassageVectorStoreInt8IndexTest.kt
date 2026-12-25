@@ -112,37 +112,47 @@ class PassageVectorStoreInt8IndexTest {
         val totalPassages = noteCount * passagesPerNote
         seedBulkCorpus(store, vaultA, noteCount = noteCount, passagesPerNote = passagesPerNote, random = random)
 
-        val queries = List(5) { randomUnitVector(random) }
+        val queries = List(7) { randomUnitVector(random) }
 
-        store.rankExactScan(vaultId = vaultA, query = queries[0], limit = 20)
-        val baselineStart = System.nanoTime()
+        repeat(2) {
+            store.rankExactScan(vaultId = vaultA, query = queries[it], limit = 20)
+        }
         var baselineBlobReads = 0
-        for (q in queries) {
-            val hits = store.rankExactScan(vaultId = vaultA, query = q, limit = 20)
+        val baselineSamplesMs = DoubleArray(queries.size)
+        for (i in queries.indices) {
+            val start = System.nanoTime()
+            val hits = store.rankExactScan(vaultId = vaultA, query = queries[i], limit = 20)
+            baselineSamplesMs[i] = (System.nanoTime() - start) / 1_000_000.0
             assertEquals(20, hits.size)
             baselineBlobReads = store.lastRankBlobReads
         }
-        val baselineAvgMs = (System.nanoTime() - baselineStart) / 1_000_000.0 / queries.size
+        val baselineMedianMs = median(baselineSamplesMs)
 
+        // Load int8 index cache (cold), then warm up the warm-cache JIT path before measuring.
         store.rank(vaultId = vaultA, query = queries[0], limit = 20)
         assertTrue(store.isCacheWarm(vaultA))
+        repeat(3) {
+            store.rank(vaultId = vaultA, query = queries[it % queries.size], limit = 20)
+        }
 
-        val warmStart = System.nanoTime()
         var warmBlobReads = 0
-        for (q in queries) {
-            val hits = store.rank(vaultId = vaultA, query = q, limit = 20)
+        val warmSamplesMs = DoubleArray(queries.size)
+        for (i in queries.indices) {
+            val start = System.nanoTime()
+            val hits = store.rank(vaultId = vaultA, query = queries[i], limit = 20)
+            warmSamplesMs[i] = (System.nanoTime() - start) / 1_000_000.0
             assertEquals(20, hits.size)
             warmBlobReads = store.lastRankBlobReads
         }
-        val warmAvgMs = (System.nanoTime() - warmStart) / 1_000_000.0 / queries.size
+        val warmMedianMs = median(warmSamplesMs)
 
-        val latencyDropPct = (1.0 - warmAvgMs / baselineAvgMs) * 100.0
+        val latencyDropPct = (1.0 - warmMedianMs / baselineMedianMs) * 100.0
         val blobDropPct = (1.0 - warmBlobReads.toDouble() / baselineBlobReads.toDouble()) * 100.0
 
         println(
             "BENCHMARK 2000 notes / $totalPassages passages (limit=20): " +
-                "baseline=${"%.2f".format(baselineAvgMs)}ms ($baselineBlobReads blobs), " +
-                "warm=${"%.2f".format(warmAvgMs)}ms ($warmBlobReads blobs), " +
+                "baseline=${"%.2f".format(baselineMedianMs)}ms ($baselineBlobReads blobs), " +
+                "warm=${"%.2f".format(warmMedianMs)}ms ($warmBlobReads blobs), " +
                 "latencyDrop=${"%.1f".format(latencyDropPct)}%, " +
                 "blobDrop=${"%.1f".format(blobDropPct)}%",
         )
@@ -153,9 +163,15 @@ class PassageVectorStoreInt8IndexTest {
             blobDropPct >= 95.0,
         )
         assertTrue(
-            "Expected >= 80% warm query latency reduction, got ${"%.2f".format(latencyDropPct)}% (warm=${"%.2f".format(warmAvgMs)}ms, baseline=${"%.2f".format(baselineAvgMs)}ms)",
+            "Expected >= 80% warm query latency reduction, got ${"%.2f".format(latencyDropPct)}% (warm=${"%.2f".format(warmMedianMs)}ms, baseline=${"%.2f".format(baselineMedianMs)}ms)",
             latencyDropPct >= 80.0,
         )
+    }
+
+    private fun median(samples: DoubleArray): Double {
+        val sorted = samples.sortedArray()
+        val mid = sorted.size / 2
+        return if (sorted.size % 2 == 1) sorted[mid] else (sorted[mid - 1] + sorted[mid]) / 2.0
     }
 
     @Test

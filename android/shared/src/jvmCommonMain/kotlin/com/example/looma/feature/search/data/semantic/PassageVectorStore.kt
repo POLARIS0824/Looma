@@ -747,29 +747,28 @@ class PassageVectorStore(
     ): List<RankedPassage> {
         val bestByNote = LinkedHashMap<NoteId, RankedPassage>(candidatePaths.size)
         var blobReads = initialBlobReads
-        for (group in candidatePaths.chunked(400)) {
-            checkActive()
-            val slots = group.joinToString(",") { "?" }
-            val sql = """SELECT p.path,d.revision,p.start,p.end,p.section,v.bytes FROM passages p
-                JOIN documents d USING(vault,path) JOIN vectors v USING(vault,path,input)
-                WHERE p.vault=? AND p.path IN ($slots)"""
+        if (candidatePaths.isNotEmpty()) {
             withConnection { conn ->
-                conn.prepare(sql).use { stmt ->
-                    stmt.bindText(1, vaultId.value)
-                    group.forEachIndexed { index, path -> stmt.bindText(index + 2, path) }
-                    while (stmt.step()) {
-                        checkActive()
-                        val blob = stmt.getBlob(5)
-                        blobReads++
-                        val values = ByteBuffer.wrap(blob).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
-                        if (values.remaining() != query.size) continue
-                        var score = 0.0
-                        for (value in query) score += value.toDouble() * values.get()
-                        if (!score.isFinite()) continue
-                        val id = NoteId(vaultId, NotePath(stmt.getText(0)))
-                        if (score > (bestByNote[id]?.score ?: Double.NEGATIVE_INFINITY)) {
-                            val anchor = PassageAnchor(stmt.getText(1), stmt.getInt(2), stmt.getInt(3))
-                            bestByNote[id] = RankedPassage(id, anchor, stmt.getText(4), score)
+                for (group in candidatePaths.chunked(400)) {
+                    checkActive()
+                    val slots = group.joinToString(",") { "?" }
+                    val sql = """SELECT p.path,d.revision,p.start,p.end,p.section,v.bytes FROM passages p
+                        JOIN documents d USING(vault,path) JOIN vectors v USING(vault,path,input)
+                        WHERE p.vault=? AND p.path IN ($slots)"""
+                    conn.prepare(sql).use { stmt ->
+                        stmt.bindText(1, vaultId.value)
+                        group.forEachIndexed { index, path -> stmt.bindText(index + 2, path) }
+                        while (stmt.step()) {
+                            checkActive()
+                            val blob = stmt.getBlob(5)
+                            blobReads++
+                            val score = dotProductLittleEndian(query, blob)
+                            if (!score.isFinite()) continue
+                            val id = NoteId(vaultId, NotePath(stmt.getText(0)))
+                            if (score > (bestByNote[id]?.score ?: Double.NEGATIVE_INFINITY)) {
+                                val anchor = PassageAnchor(stmt.getText(1), stmt.getInt(2), stmt.getInt(3))
+                                bestByNote[id] = RankedPassage(id, anchor, stmt.getText(4), score)
+                            }
                         }
                     }
                 }
@@ -794,24 +793,19 @@ class PassageVectorStore(
         val bestByNote = LinkedHashMap<NoteId, RankedPassage>()
         var blobReads = 0
 
-        fun scan(sql: String, args: List<String>) {
-            withConnection { conn ->
-                conn.prepare(sql).use { stmt ->
-                    args.forEachIndexed { index, arg -> stmt.bindText(index + 1, arg) }
-                    while (stmt.step()) {
-                        checkActive()
-                        val blob = stmt.getBlob(5)
-                        blobReads++
-                        val values = ByteBuffer.wrap(blob).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
-                        if (values.remaining() != query.size) continue
-                        var score = 0.0
-                        for (value in query) score += value.toDouble() * values.get()
-                        if (!score.isFinite()) continue
-                        val id = NoteId(vaultId, NotePath(stmt.getText(0)))
-                        if (score > (bestByNote[id]?.score ?: Double.NEGATIVE_INFINITY)) {
-                            val anchor = PassageAnchor(stmt.getText(1), stmt.getInt(2), stmt.getInt(3))
-                            bestByNote[id] = RankedPassage(id, anchor, stmt.getText(4), score)
-                        }
+        fun scan(conn: SQLiteConnection, sql: String, args: List<String>) {
+            conn.prepare(sql).use { stmt ->
+                args.forEachIndexed { index, arg -> stmt.bindText(index + 1, arg) }
+                while (stmt.step()) {
+                    checkActive()
+                    val blob = stmt.getBlob(5)
+                    blobReads++
+                    val score = dotProductLittleEndian(query, blob)
+                    if (!score.isFinite()) continue
+                    val id = NoteId(vaultId, NotePath(stmt.getText(0)))
+                    if (score > (bestByNote[id]?.score ?: Double.NEGATIVE_INFINITY)) {
+                        val anchor = PassageAnchor(stmt.getText(1), stmt.getInt(2), stmt.getInt(3))
+                        bestByNote[id] = RankedPassage(id, anchor, stmt.getText(4), score)
                     }
                 }
             }
@@ -821,18 +815,22 @@ class PassageVectorStore(
             val sql = """SELECT p.path,d.revision,p.start,p.end,p.section,v.bytes FROM passages p
                 JOIN documents d USING(vault,path) JOIN vectors v USING(vault,path,input)
                 WHERE p.vault=?"""
-            scan(sql, listOf(vaultId.value))
+            withConnection { conn ->
+                scan(conn, sql, listOf(vaultId.value))
+            }
         } else {
             val scoped = ids.filter { it.vaultId == vaultId }
             if (scoped.isEmpty()) return emptyList()
-            for (group in scoped.chunked(400)) {
-                checkActive()
-                val slots = group.joinToString(",") { "?" }
-                val args = listOf(vaultId.value) + group.map { it.path.relativePath }
-                val sql = """SELECT p.path,d.revision,p.start,p.end,p.section,v.bytes FROM passages p
-                    JOIN documents d USING(vault,path) JOIN vectors v USING(vault,path,input)
-                    WHERE p.vault=? AND p.path IN ($slots)"""
-                scan(sql, args)
+            withConnection { conn ->
+                for (group in scoped.chunked(400)) {
+                    checkActive()
+                    val slots = group.joinToString(",") { "?" }
+                    val args = listOf(vaultId.value) + group.map { it.path.relativePath }
+                    val sql = """SELECT p.path,d.revision,p.start,p.end,p.section,v.bytes FROM passages p
+                        JOIN documents d USING(vault,path) JOIN vectors v USING(vault,path,input)
+                        WHERE p.vault=? AND p.path IN ($slots)"""
+                    scan(conn, sql, args)
+                }
             }
         }
 
@@ -940,7 +938,7 @@ class PassageVectorStore(
                 mask
             }
 
-            val bestNoteScore = FloatArray(noteCount) { Float.NEGATIVE_INFINITY }
+            val bestNoteScore = FloatArray(noteCount).apply { fill(Float.NEGATIVE_INFINITY) }
             val vecs = vectors
             val scales = passageScales
             val noteIndices = passageNoteIndex
@@ -1122,6 +1120,22 @@ class PassageVectorStore(
         private const val MIN_STAGE1_CANDIDATES = 64
         private const val COMPACT_MIN_TOMBSTONES = 256
         private const val BYTES_PER_CACHED_PASSAGE = (VECTOR_DIMENSIONS + 12).toLong()
+
+        private fun dotProductLittleEndian(query: FloatArray, blob: ByteArray): Double {
+            val dims = query.size
+            if (blob.size != dims * Float.SIZE_BYTES) return Double.NaN
+            var sum = 0.0
+            var offset = 0
+            for (i in 0 until dims) {
+                val bits = (blob[offset].toInt() and 0xFF) or
+                    ((blob[offset + 1].toInt() and 0xFF) shl 8) or
+                    ((blob[offset + 2].toInt() and 0xFF) shl 16) or
+                    ((blob[offset + 3].toInt() and 0xFF) shl 24)
+                sum += query[i].toDouble() * Float.fromBits(bits).toDouble()
+                offset += 4
+            }
+            return sum
+        }
 
         private fun quantizeInto(source: FloatArray, dest: ByteArray, destOffset: Int): Float {
             var maxAbs = 0f
