@@ -27,7 +27,7 @@ data class ImageSize(val width: Int?, val height: Int?) {
     }
 }
 
-internal fun splitImageSize(reference: String): Pair<String, ImageSize?> {
+fun splitImageSize(reference: String): Pair<String, ImageSize?> {
     val separator = reference.lastIndexOf('|')
     if (separator <= 0) return reference to null
     val size = ImageSize.parse(reference.substring(separator + 1)) ?: return reference to null

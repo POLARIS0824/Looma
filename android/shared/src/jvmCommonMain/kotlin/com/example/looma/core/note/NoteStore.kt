@@ -9,7 +9,7 @@ import com.example.looma.core.model.Vault
 import com.example.looma.core.model.VaultFolder
 import com.example.looma.core.model.VaultId
 import com.example.looma.core.model.removeMarkdownSuffix
-import com.example.looma.core.vault.VaultRepository
+import com.example.looma.core.vault.VaultProvider
 import com.example.looma.core.vault.VaultWriteCoordinator
 import com.example.looma.core.markdown.MarkdownIndex
 import java.io.File
@@ -24,7 +24,7 @@ import kotlinx.coroutines.flow.asStateFlow
  * 整个 core/note 对外的唯一写入口，负责加锁（VaultWriteCoordinator.write）、跑崩溃恢复、执行迁移、同步索引
  */
 class NoteStore(
-    private val vaults: VaultRepository,
+    private val vaults: VaultProvider,
     private val index: NoteIndexPort,
 ) {
     private val stalledByVault = ConcurrentHashMap<VaultId, StalledRelocation>()

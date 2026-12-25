@@ -14,7 +14,7 @@ import com.example.looma.core.markdown.forEachLineRange
 import java.io.File
 import java.time.Instant
 
-internal data class IndexedNote(
+data class IndexedNote(
     val id: NoteId,
     val title: String,
     val snippet: String,
@@ -25,7 +25,7 @@ internal data class IndexedNote(
     val links: List<String>,
 )
 
-internal fun buildIndexedNote(
+fun buildIndexedNote(
     vault: Vault,
     path: NotePath,
     text: String,

@@ -11,7 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
-internal data class IndexScan(
+data class IndexScan(
     val notes: List<NoteEntry>,
     val folders: List<VaultFolder>,
     val unreadableCount: Int,
@@ -19,8 +19,8 @@ internal data class IndexScan(
     val version: Long?,
 )
 
-internal class VaultScanner(
-    private val store: IndexStore,
+class VaultScanner(
+    private val store: IndexStorePort,
     private val files: NoteFiles,
 ) {
     suspend fun scan(vault: Vault, force: Boolean = false): IndexScan = withContext(Dispatchers.IO) {

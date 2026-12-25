@@ -34,7 +34,7 @@ class VaultRepository(
     context: Context,
     private val storage: VaultStorageAccess,
     scope: CoroutineScope,
-) {
+) : VaultProvider {
     private val dataStore = context.applicationContext.vaultDataStore
     private val refreshes = MutableStateFlow(0)
 
@@ -62,7 +62,7 @@ class VaultRepository(
         null
     }
 
-    suspend fun requireCurrentVault(): Vault = withContext(Dispatchers.IO) {
+    override suspend fun requireCurrentVault(): Vault = withContext(Dispatchers.IO) {
         val status = statusOf(currentVault.first())
         (status as? VaultStatus.Ready)?.vault ?: error("vault is not ready: $status")
     }

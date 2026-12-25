@@ -1,0 +1,134 @@
+package com.example.looma.desktop
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.application
+import com.example.looma.LoomaGraph
+import com.example.looma.core.vault.VaultStatus
+import java.io.File
+import kotlinx.coroutines.launch
+
+fun main() = application {
+    val defaultVaultDir = remember { File(System.getProperty("user.home"), "Looma") }
+    val (graph, vaultProvider) = remember { createDesktopGraph(defaultVaultDir) }
+
+    Window(
+        onCloseRequest = ::exitApplication,
+        title = "Looma",
+    ) {
+        MaterialTheme {
+            DesktopShell(graph = graph, vaultProvider = vaultProvider)
+        }
+    }
+}
+
+@Composable
+fun DesktopShell(
+    graph: LoomaGraph,
+    vaultProvider: DesktopVaultProvider,
+) {
+    val scope = rememberCoroutineScope()
+    val vaultStatus by vaultProvider.status.collectAsState()
+    val listing by graph.noteIndex.listing.collectAsState()
+    var pathInput by remember {
+        mutableStateOf((vaultStatus as? VaultStatus.Ready)?.vault?.rootPath.orEmpty())
+    }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    Surface(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text(
+                text = "Looma Desktop",
+                style = MaterialTheme.typography.headlineMedium,
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                OutlinedTextField(
+                    value = pathInput,
+                    onValueChange = { pathInput = it },
+                    label = { Text("Vault directory") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                Button(
+                    onClick = {
+                        scope.launch {
+                            errorMessage = null
+                            runCatching {
+                                vaultProvider.connect(File(pathInput))
+                                graph.noteIndex.refresh(force = true)
+                            }.onFailure { errorMessage = it.message }
+                        }
+                    },
+                ) {
+                    Text("Open & Scan")
+                }
+            }
+
+            errorMessage?.let { message ->
+                Text(
+                    text = message,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+
+            val notes = listing?.items.orEmpty()
+            Text(
+                text = "Indexed notes: ${notes.size}",
+                style = MaterialTheme.typography.titleMedium,
+            )
+
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(notes, key = { it.id.path.relativePath }) { note ->
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = note.title,
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            Text(
+                                text = note.id.path.relativePath,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

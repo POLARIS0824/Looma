@@ -72,7 +72,7 @@ internal fun invalidateAttachmentIndex(vaultRoot: File) {
     }
 }
 
-internal fun encodeWikiImagePath(path: String): String = path.replace("%", "%25")
+fun encodeWikiImagePath(path: String): String = path.replace("%", "%25")
     .replace("#", "%23").replace("|", "%7C").replace("[", "%5B").replace("]", "%5D")
     .replace("\r", "%0D").replace("\n", "%0A")
 
