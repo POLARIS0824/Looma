@@ -10,6 +10,8 @@ import com.example.looma.core.model.NotePath
 import com.example.looma.core.model.Vault
 import com.example.looma.core.model.VaultId
 import com.example.looma.core.model.wiki.WikiContext
+import com.example.looma.core.model.wiki.WikiGraph
+import com.example.looma.core.model.wiki.WikiNote
 import com.example.looma.core.note.FileFingerprint
 import com.example.looma.core.note.LinkHint
 import com.example.looma.core.note.NoteChange
@@ -19,12 +21,19 @@ import com.example.looma.core.note.StableRead
 import com.example.looma.core.note.fingerprint
 import java.io.File
 import java.time.Instant
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 internal data class IndexDelta(
     val vaultId: VaultId,
@@ -40,11 +49,28 @@ internal data class IndexedListingNote(
 internal class IndexStore(
     private val database: IndexDatabase,
     private val files: NoteFiles,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val wikiGraphFactory: (List<WikiNote>, Map<NoteId, List<String>>) -> WikiGraph = ::WikiGraph,
+    private val wikiSnapshotLoader: (suspend (VaultId) -> WikiSnapshot)? = null,
 ) : NoteIndexPort {
+    private data class VersionedWikiSnapshot(
+        val vaultId: VaultId,
+        val version: Long,
+        val snapshot: WikiSnapshot,
+    )
+
+    private data class WikiLoadKey(
+        val vaultId: VaultId,
+        val version: Long,
+    )
+
     private val dao = database.dao()
     private val writeMutex = Mutex()
+    private val stateLock = Any()
     private val versions = mutableMapOf<VaultId, Long>()
-    private var wikiSnapshot: WikiSnapshot? = null
+    private var wikiSnapshot: VersionedWikiSnapshot? = null
+    private val inFlightWikiLoads = mutableMapOf<WikiLoadKey, CompletableDeferred<WikiSnapshot>>()
     private val _changes = MutableSharedFlow<IndexChange>(
         extraBufferCapacity = 64,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
@@ -101,12 +127,82 @@ internal class IndexStore(
     }
 
     suspend fun wikiContext(id: NoteId): WikiContext {
-        val snapshot = writeMutex.withLock {
-            val cached = wikiSnapshot
-            if (cached?.vaultId == id.vaultId) return@withLock cached
-            loadWikiSnapshot(id.vaultId).also { wikiSnapshot = it }
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            var capturedVersion = 0L
+            var existingLoad: CompletableDeferred<WikiSnapshot>? = null
+            var ownedLoad: CompletableDeferred<WikiSnapshot>? = null
+
+            val hit = synchronized(stateLock) {
+                capturedVersion = versions[id.vaultId] ?: 0L
+                val cached = wikiSnapshot
+                if (cached != null && cached.vaultId == id.vaultId && cached.version == capturedVersion) {
+                    cached.snapshot
+                } else {
+                    val key = WikiLoadKey(id.vaultId, capturedVersion)
+                    val inFlight = inFlightWikiLoads[key]
+                    if (inFlight != null) {
+                        existingLoad = inFlight
+                    } else {
+                        val created = CompletableDeferred<WikiSnapshot>()
+                        inFlightWikiLoads[key] = created
+                        ownedLoad = created
+                    }
+                    null
+                }
+            }
+            if (hit != null) {
+                return withContext(defaultDispatcher) { hit.context(id) }
+            }
+
+            val follower = existingLoad
+            if (follower != null) {
+                val snapshot = try {
+                    follower.await()
+                } catch (e: CancellationException) {
+                    currentCoroutineContext().ensureActive()
+                    continue
+                }
+                return withContext(defaultDispatcher) { snapshot.context(id) }
+            }
+
+            val leader = ownedLoad!!
+            val key = WikiLoadKey(id.vaultId, capturedVersion)
+            try {
+                val loaded = withContext(ioDispatcher) {
+                    wikiSnapshotLoader?.invoke(id.vaultId) ?: loadWikiSnapshot(id.vaultId)
+                }
+                val context = withContext(defaultDispatcher) {
+                    loaded.context(id)
+                }
+                synchronized(stateLock) {
+                    if (inFlightWikiLoads[key] === leader) {
+                        inFlightWikiLoads.remove(key)
+                    }
+                    if ((versions[id.vaultId] ?: 0L) == capturedVersion) {
+                        wikiSnapshot = VersionedWikiSnapshot(id.vaultId, capturedVersion, loaded)
+                    }
+                }
+                leader.complete(loaded)
+                return context
+            } catch (e: CancellationException) {
+                synchronized(stateLock) {
+                    if (inFlightWikiLoads[key] === leader) {
+                        inFlightWikiLoads.remove(key)
+                    }
+                }
+                leader.cancel(e)
+                throw e
+            } catch (t: Throwable) {
+                synchronized(stateLock) {
+                    if (inFlightWikiLoads[key] === leader) {
+                        inFlightWikiLoads.remove(key)
+                    }
+                }
+                leader.completeExceptionally(t)
+                throw t
+            }
         }
-        return snapshot.context(id)
     }
 
     suspend fun loadListing(vaultId: VaultId): List<IndexedListingNote> {
@@ -129,18 +225,18 @@ internal class IndexStore(
         }
     }
 
-    private suspend fun loadWikiSnapshot(vaultId: VaultId): WikiSnapshot {
+    internal suspend fun loadWikiSnapshot(vaultId: VaultId): WikiSnapshot {
         val key = vaultId.value
-        val entries = database.withTransaction {
-            val linksByPath = dao.linkTargets(key).groupBy({ it.notePath }, { it.target })
-            dao.wikiNotes(key).associate { note ->
-                NoteId(vaultId, NotePath(note.path)) to WikiSnapshot.Entry(
-                    title = note.title,
-                    targets = linksByPath[note.path].orEmpty(),
-                )
-            }
+        val rawLinks = dao.linkTargets(key)
+        val rawNotes = dao.wikiNotes(key)
+        val linksByPath = rawLinks.groupBy({ it.notePath }, { it.target })
+        val entries = rawNotes.associate { note ->
+            NoteId(vaultId, NotePath(note.path)) to WikiSnapshot.Entry(
+                title = note.title,
+                targets = linksByPath[note.path].orEmpty(),
+            )
         }
-        return WikiSnapshot.fromProjection(vaultId, entries)
+        return WikiSnapshot.fromProjection(vaultId, entries, wikiGraphFactory)
     }
 
     suspend fun load(vaultId: VaultId): List<IndexedNote> {
@@ -163,7 +259,8 @@ internal class IndexStore(
         }
     }
 
-    suspend fun version(vaultId: VaultId): Long = writeMutex.withLock { versions[vaultId] ?: 0L }
+    suspend fun version(vaultId: VaultId): Long =
+        writeMutex.withLock { synchronized(stateLock) { versions[vaultId] ?: 0L } }
 
     suspend fun applyIfVersion(vault: Vault, delta: IndexDelta, expectedVersion: Long): Boolean {
         val newVersion = commit(delta, expectedVersion) ?: return false
@@ -182,15 +279,21 @@ internal class IndexStore(
 
     private suspend fun commit(delta: IndexDelta, expectedVersion: Long?): Long? =
         writeMutex.withLock {
-            val current = versions[delta.vaultId] ?: 0L
+            val current = synchronized(stateLock) { versions[delta.vaultId] ?: 0L }
             if (expectedVersion != null && current != expectedVersion) return@withLock null
             if (delta.upserts.isNotEmpty() || delta.removed.isNotEmpty()) {
                 write(delta)
                 val next = current + 1
-                versions[delta.vaultId] = next
-                val wiki = wikiSnapshot
-                if (wiki?.vaultId == delta.vaultId && wiki.changesWith(delta)) {
-                    wikiSnapshot = wiki.apply(delta)
+                synchronized(stateLock) {
+                    versions[delta.vaultId] = next
+                    val cached = wikiSnapshot
+                    if (cached != null && cached.vaultId == delta.vaultId) {
+                        wikiSnapshot = if (cached.snapshot.changesWith(delta)) {
+                            VersionedWikiSnapshot(delta.vaultId, next, cached.snapshot.apply(delta))
+                        } else {
+                            cached.copy(version = next)
+                        }
+                    }
                 }
                 return@withLock next
             }
