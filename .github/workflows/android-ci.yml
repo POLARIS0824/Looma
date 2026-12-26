@@ -110,6 +110,49 @@ jobs:
         shell: pwsh
         run: .\gradlew.bat :shared:desktopTest --tests "com.example.looma.core.ui.markdown.MathRendererDesktopTest" --rerun-tasks --stacktrace
 
+      - name: Build Windows distributable app image
+        shell: pwsh
+        run: .\gradlew.bat :desktopApp:createDistributable --stacktrace
+
+      - name: Verify embedded longPathAware PE manifest in Looma.exe
+        shell: pwsh
+        run: |
+          $exePath = Resolve-Path "desktopApp\build\compose\binaries\main\app\Looma\Looma.exe"
+          $mt = Get-Command mt.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
+          if (-not $mt) {
+            $mt = Get-ChildItem -Path "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\mt.exe" -ErrorAction SilentlyContinue |
+              Sort-Object FullName -Descending |
+              Select-Object -First 1 -ExpandProperty FullName
+          }
+          if (-not $mt) {
+            throw "Could not locate Windows SDK mt.exe to verify embedded manifest"
+          }
+          $extracted = Join-Path $env:RUNNER_TEMP "Looma.extracted.manifest"
+          if (Test-Path $extracted) { Remove-Item $extracted -Force }
+          & $mt -nologo "-inputresource:$exePath;#1" "-out:$extracted"
+          if ($LASTEXITCODE -ne 0) {
+            throw "mt.exe failed to extract manifest from $exePath (exit code $LASTEXITCODE)"
+          }
+          $manifestContent = Get-Content -Path $extracted -Raw
+          Write-Host $manifestContent
+          if ($manifestContent -notmatch '<ws2:longPathAware>true</ws2:longPathAware>') {
+            throw "Embedded manifest in $exePath does not contain <ws2:longPathAware>true</ws2:longPathAware>"
+          }
+
+      - name: Smoke-test packaged Looma.exe (TLS, memory monitor, SQLite, DPAPI)
+        shell: pwsh
+        run: |
+          $exePath = Resolve-Path "desktopApp\build\compose\binaries\main\app\Looma\Looma.exe"
+          $logPath = Join-Path $env:RUNNER_TEMP "looma-smoke-test.log"
+          if (Test-Path $logPath) { Remove-Item $logPath -Force }
+          $proc = Start-Process -FilePath $exePath -ArgumentList @("--smoke-test", "--smoke-test-log=$logPath") -NoNewWindow -Wait -PassThru
+          if (Test-Path $logPath) {
+            Get-Content -Path $logPath | ForEach-Object { Write-Host $_ }
+          }
+          if ($proc.ExitCode -ne 0) {
+            throw "Packaged Looma.exe --smoke-test failed with exit code $($proc.ExitCode)"
+          }
+
       - name: Verify Windows MSI and EXE packaging
         shell: pwsh
         run: .\gradlew.bat :desktopApp:packageMsi :desktopApp:packageExe --stacktrace
