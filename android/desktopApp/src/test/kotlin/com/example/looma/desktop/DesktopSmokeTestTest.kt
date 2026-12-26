@@ -1,5 +1,6 @@
 package com.example.looma.desktop
 
+import java.io.File
 import java.nio.file.Files
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -16,11 +17,11 @@ class DesktopSmokeTestTest {
 
         val enabledInline = parseSmokeTestOptions(arrayOf("--smoke-test", "--smoke-test-log=/tmp/smoke.log"))
         assertTrue(enabledInline.enabled)
-        assertEquals("/tmp/smoke.log", enabledInline.logFile?.path)
+        assertEquals(File("/tmp/smoke.log"), enabledInline.logFile)
 
         val enabledSplit = parseSmokeTestOptions(arrayOf("--smoke-test-log", "/tmp/smoke2.log", "--smoke-test"))
         assertTrue(enabledSplit.enabled)
-        assertEquals("/tmp/smoke2.log", enabledSplit.logFile?.path)
+        assertEquals(File("/tmp/smoke2.log"), enabledSplit.logFile)
     }
 
     @Test
