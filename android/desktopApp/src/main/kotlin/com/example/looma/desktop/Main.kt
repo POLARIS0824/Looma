@@ -41,6 +41,7 @@ import com.example.looma.core.ui.theme.LoomaTheme
 import java.awt.Dimension
 import java.io.File
 import kotlin.math.roundToInt
+import kotlin.system.exitProcess
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -72,7 +73,16 @@ private class LoomaTrayIconPainter : Painter() {
     }
 }
 
-fun main() = application {
+fun main(args: Array<String>) {
+    val smokeTestOptions = parseSmokeTestOptions(args)
+    if (smokeTestOptions.enabled) {
+        val exitCode = runDesktopSmokeTest(logFile = smokeTestOptions.logFile)
+        if (exitCode != 0) {
+            exitProcess(exitCode)
+        }
+        return
+    }
+    application {
     val appPaths = remember { AppPaths() }
     val defaultVaultDir = remember { File(System.getProperty("user.home"), "Looma") }
     val desktopApp = remember { createDesktopGraph(defaultVaultDir, appPaths = appPaths) }
@@ -133,10 +143,11 @@ fun main() = application {
         }
     }
 
+    val appIcon = remember { LoomaTrayIconPainter() }
+
     if (isTraySupported) {
-        val trayIcon = remember { LoomaTrayIconPainter() }
         Tray(
-            icon = trayIcon,
+            icon = appIcon,
             tooltip = "Looma",
             onAction = { windowVisible = true },
         ) {
@@ -164,6 +175,7 @@ fun main() = application {
         visible = windowVisible,
         state = windowState,
         title = "Looma",
+        icon = appIcon,
     ) {
         LaunchedEffect(window) {
             window.minimumSize = Dimension(MinWindowWidthDp.roundToInt(), MinWindowHeightDp.roundToInt())
@@ -292,5 +304,6 @@ fun main() = application {
                 }
             }
         }
+    }
     }
 }
