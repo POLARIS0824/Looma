@@ -1,0 +1,1226 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Looma · 开源软件赛道答辩 · 康耀燃</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="deck.css">
+<link rel="stylesheet" href="slides.css">
+<link rel="stylesheet" href="flows.css">
+</head>
+<body>
+<main class="deck">
+
+<!-- ============ 01 封面 ============ -->
+<section class="slide s-cover" data-title="封面" style="--bg: var(--paper)">
+  <svg class="shape spin-slow" data-shape="cookie12" data-morph="cookie12>clover4>sunny>flower" data-fill="#e6dcff" style="left:1000px;top:60px;width:960px;height:960px"></svg>
+  <svg class="shape pop bob" data-shape="sunny" data-fill="var(--yellow)" style="left:930px;top:120px;width:150px;height:150px"></svg>
+  <svg class="shape pop" data-shape="clover4" data-rot="20" data-fill="var(--green)" style="left:1780px;top:820px;width:110px;height:110px"></svg>
+  <div class="abs pop tilt" style="left:1010px;top:860px;width:170px;height:72px;border-radius:999px;background:var(--red);--rot:-18deg"></div>
+  <div class="abs pop" style="left:1820px;top:110px;width:56px;height:56px;border-radius:50%;background:var(--blue)"></div>
+
+  <div class="phone rise" style="left:1130px;top:200px;width:360px;height:723px;--rot:-6deg"><picture><source srcset="img/note-read.webp" type="image/webp"><img src="img/note-read.png" decoding="async" alt=""></picture></div>
+  <div class="phone rise" style="left:1440px;top:150px;width:380px;height:763px;--rot:5deg"><picture><source srcset="img/home.webp" type="image/webp"><img src="img/home.png" decoding="async" alt=""></picture></div>
+
+  <div class="abs" style="left:112px;top:120px;width:860px">
+    <div class="row rise" style="align-items:center;gap:24px">
+      <img src="img/logo.svg" style="width:112px;height:112px" alt="">
+      <span class="eyebrow" style="--dot:var(--red)"><i></i><span class="zh">项目答辩</span></span>
+    </div>
+    <h1 class="title rise" style="font-size:220px;line-height:1;margin-top:40px;letter-spacing:-0.04em;font-weight:650">Looma</h1>
+    <p class="title md rise" style="margin-top:16px;font-size:72px;font-weight:500;font-variation-settings:'ROND' 70,'opsz' 144"><span class="hl" style="font-weight:600">Weave</span> your thoughts.</p>
+    <p class="lead rise" style="margin-top:40px;font-size:36px;color:var(--ink)">一个本地优先的 Android Markdown 笔记应用<br>支持语义检索、Weave 关联、Agent 与 R2/S3 同步</p>
+    <div class="row rise" style="margin-top:44px;gap:16px;flex-wrap:wrap">
+      <span class="chip" style="--dot:var(--green)"><i></i>原生 Android</span>
+      <span class="chip" style="--dot:var(--blue)"><i></i>本地优先</span>
+      <span class="chip" style="--dot:var(--yellow)"><i></i>端侧 AI</span>
+      <span class="chip" style="--dot:var(--red)"><i></i>开源 GPL-3.0</span>
+    </div>
+  </div>
+  <div class="abs small rise" style="left:112px;bottom:64px;font-size:24px;color:var(--ink-2)">答辩人 康耀燃 &nbsp;·&nbsp; 开源软件赛道 &nbsp;·&nbsp; Looma v0.5.0 &nbsp;·&nbsp; github.com/POLARIS0824/Looma</div>
+  <aside class="notes">各位老师好，我是康耀燃，今天讲的项目叫 Looma。名字来自织布机的 loom，想法是把散在各处的笔记连起来。它是个 Android 上的 Markdown 笔记应用，笔记就是你自己文件夹里的 .md 文件；语义检索和问答 Agent 都跑在手机本地，断网也能用。下面我按产品、技术、现场演示、开源四部分讲。</aside>
+</section>
+
+<!-- ============ 02 目录 ============ -->
+<section class="slide" data-title="目录" style="--bg: var(--lav)">
+  <svg class="shape" data-shape="cookie9" data-fill="rgba(255,255,255,0.45)" style="left:1500px;top:-220px;width:620px;height:620px"></svg>
+  <div class="pad">
+    <span class="eyebrow rise" style="--dot:var(--indigo)"><i></i><span class="zh">目录</span></span>
+    <h2 class="title rise" style="margin-top:28px">今天讲四部分</h2>
+    <div class="agenda">
+      <div class="card rise">
+        <div class="badge"><svg class="shape" data-shape="cookie9" data-fill="var(--blue)"></svg><span>01</span></div>
+        <h3>产品价值</h3>
+        <p>为什么做它<br>本地优先是怎么回事</p>
+      </div>
+      <div class="card rise">
+        <div class="badge"><svg class="shape" data-shape="clover4" data-rot="45" data-fill="var(--green)"></svg><span>02</span></div>
+        <h3>技术价值</h3>
+        <p>架构、Weave、Agent<br>端侧模型和同步</p>
+      </div>
+      <div class="card rise">
+        <div class="badge"><svg class="shape" data-shape="sunny" data-fill="var(--red)"></svg><span>03</span></div>
+        <h3>现场演示</h3>
+        <p>真机打开一篇大笔记<br>看预览和编辑</p>
+      </div>
+      <div class="card rise">
+        <div class="badge"><svg class="shape" data-shape="flower" data-fill="var(--yellow)"></svg><span style="color:var(--ink)">04</span></div>
+        <h3>开源社区贡献</h3>
+        <p>仓库怎么协作<br>哪些实现可以借鉴</p>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><div class="brand"><img src="img/logo.svg" alt="">Looma · 项目答辩</div><div class="pg"></div></div>
+  <aside class="notes">四部分：先说为什么做，再讲技术上怎么做的，中间有一段真机演示，最后说开源这块。</aside>
+</section>
+
+<!-- ============ 03 痛点 ============ -->
+<section class="slide" data-title="痛点" style="--bg: var(--paper)">
+  <div class="pad">
+    <span class="eyebrow rise" style="--dot:var(--red)"><i></i><span class="zh">01 · 产品价值 · 痛点</span></span>
+    <h2 class="title rise" style="margin-top:28px">手机上记笔记，<br>有三件事一直<span class="hl" style="--hl:var(--rose-2)">别扭</span></h2>
+    <div class="row" style="margin-top:56px;gap:32px">
+      <div class="card grow rise pain" style="--tint:var(--sky)">
+        <div class="icon-badge" style="--tint:var(--sky)"><span class="ms" style="color:var(--blue)">folder_off</span></div>
+        <h3>数据归属</h3>
+        <p>笔记存在应用自己的数据库或云端，想换应用，先导出、先迁移。</p>
+      </div>
+      <div class="card grow rise pain">
+        <div class="icon-badge" style="--tint:var(--butter)"><span class="ms" style="color:#b07d00">cloud_upload</span></div>
+        <h3>AI 隐私</h3>
+        <p>问答、总结默认把笔记发给云端模型。没网的时候，这些功能直接停摆。</p>
+      </div>
+      <div class="card grow rise pain">
+        <div class="icon-badge" style="--tint:var(--mint)"><span class="ms" style="color:var(--green)">sync_lock</span></div>
+        <h3>同步门槛</h3>
+        <p>想多设备同步，先注册账号、开订阅，还只能用它指定的服务器。</p>
+      </div>
+    </div>
+    <div class="answer rise">
+      <span class="tag" style="background:var(--yellow);color:var(--ink)">Looma 的做法</span>
+      <span>文件归你</span><i></i><span>AI 放端侧</span><i></i><span>同步用自己的云存储</span>
+    </div>
+  </div>
+  <div class="foot"><div class="brand"><img src="img/logo.svg" alt="">Looma · 产品价值</div><div class="pg"></div></div>
+  <aside class="notes">我做 Looma，是因为手机记笔记有三件事一直别扭。一是数据归属，笔记存在应用的私有格式里，换应用就得迁移。二是 AI，问答默认把笔记上传到云端，没网就用不了。三是同步，要账号要订阅，还只能用指定的服务器。所以我的做法很直接：文件归你，AI 放端侧，同步直接连你自己的云存储（比如 Cloudflare R2 或 AWS S3）。</aside>
+</section>
+
+<!-- ============ 04 同类对比 ============ -->
+<section class="slide" data-title="同类对比" style="--bg: var(--paper)">
+  <div class="pad">
+    <span class="eyebrow rise" style="--dot:var(--red)"><i></i><span class="zh">01 · 产品价值 · 定位</span></span>
+    <h2 class="title md rise" style="margin-top:24px">三件事，Looma 想<span class="hl">同时做到</span></h2>
+    <div class="card vs rise">
+      <table class="cmp">
+        <thead><tr><th style="width:24%">维度</th><th>云端笔记应用</th><th>本地 Markdown 应用</th><th class="me-h">Looma</th></tr></thead>
+        <tbody>
+          <tr><td>笔记存放</td><td class="no">云端数据库</td><td>本地 .md 文件</td><td class="me">本地 .md 文件</td></tr>
+          <tr><td>不注册应用账号即可用</td><td class="no">通常不行</td><td>可以</td><td class="me">可以</td></tr>
+          <tr><td>内置 AI 问答</td><td>有，走云端</td><td class="no">通常靠插件</td><td class="me">有，回答会注明依据的笔记</td></tr>
+          <tr><td>AI 断网可用</td><td class="no">不行</td><td class="no">通常不行</td><td class="me">端侧大模型</td></tr>
+          <tr><td>多设备同步</td><td>官方云</td><td>官方订阅或第三方插件</td><td class="me">直连自己的 R2 / S3</td></tr>
+          <tr><td>源代码</td><td class="no">闭源</td><td class="no">多为闭源</td><td class="me">GPL-3.0 开源</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="small rise" style="margin-top:20px">按两类产品常见的默认功能归纳，不代表某一具体产品。</p>
+  </div>
+  <div class="foot"><div class="brand"><img src="img/logo.svg" alt="">Looma · 产品价值</div><div class="pg"></div></div>
+  <aside class="notes">这张表把两类常见产品放在一起比。云端笔记协作方便，但数据在云端，要账号，AI 也只能联网。本地 Markdown 应用文件是自己的，可 AI 基本靠插件，同步也多半要订阅或第三方插件。Looma 不打算跟它们拼功能全，我只想在手机上把这三件事同时做到，代码也开源。</aside>
+</section>
+
+<!-- ============ 05 宣传片 ============ -->
+<section class="slide on-dark" data-title="宣传片" style="--bg: var(--night)">
+  <div class="abs" style="left:112px;top:110px;width:500px;color:#f1f3f7">
+    <span class="eyebrow rise" style="--dot:var(--yellow);background:rgba(255,255,255,0.1);color:#fff"><i></i><span class="zh">01 · 产品价值 · 宣传片</span></span>
+    <h2 class="title rise" style="margin-top:28px;color:#fff;font-size:84px">先看一分钟<br><span class="hl" style="--hl:#3b60d9">宣传片</span></h2>
+    <div class="col rise" style="margin-top:44px;gap:16px">
+      <span class="chip dark-chip" style="--dot:var(--red)"><i></i>纯 .md 文件 · 兼容 Obsidian</span>
+      <span class="chip dark-chip" style="--dot:var(--blue)"><i></i>端侧语义检索</span>
+      <span class="chip dark-chip" style="--dot:var(--green)"><i></i>Weave 关联笔记</span>
+      <span class="chip dark-chip" style="--dot:var(--yellow)"><i></i>ADK 笔记库 Agent</span>
+      <span class="chip dark-chip" style="--dot:var(--lav-2)"><i></i>R2 / S3 双向同步</span>
+    </div>
+    <p class="small rise" style="margin-top:34px;color:rgba(255,255,255,0.52);font-size:20px">按下一页 / 空格或点击画面开始播放</p>
+  </div>
+  <div class="video-frame rise" style="left:668px;top:194px;width:1120px;height:638px">
+    <picture class="poster"><source srcset="img/promo-poster.webp" type="image/webp"><img src="img/promo-poster.png" alt=""></picture>
+    <video data-click-play data-ppt="media/demo.mp4" src="media/demo.mp4" playsinline preload="none" controls></video>
+    <button class="video-play-btn" type="button" aria-label="播放宣传片"><span class="ms">play_arrow</span></button>
+    <button class="video-fs-btn" type="button" aria-label="全屏观看"><span class="ms">open_in_full</span>全屏观看</button>
+  </div>
+  <div class="foot"><div class="brand"><img src="img/logo.svg" alt="">Looma · 产品价值</div><div class="pg"></div></div>
+  <aside class="notes">先放一分钟宣传片，大概能看到它长什么样、能做什么。（按一下下一页或点击视频开始播放，右上角可独立全屏观看）</aside>
+</section>
+
+<!-- ============ 06 产品价值 ============ -->
+<section class="slide" data-title="产品价值" style="--bg: var(--lav)">
+  <div class="pad">
+    <span class="eyebrow rise" style="--dot:var(--indigo)"><i></i><span class="zh">01 · 产品价值</span></span>
+    <h2 class="title md rise" style="margin-top:24px">六个关键词，核心是<span class="hl">本地优先</span></h2>
+    <div class="six">
+      <div class="card rise"><div class="icon-badge" style="--tint:var(--mint)"><span class="ms" style="color:var(--green)">android</span></div>
+        <div><h3>原生 Android</h3><p>Kotlin + Jetpack Compose 写的原生应用，不套 WebView。</p></div>
+        <span class="kpi">Kotlin · Compose</span></div>
+      <div class="card rise"><div class="icon-badge" style="--tint:var(--sky)"><span class="ms" style="color:var(--blue)">cloud_sync</span></div>
+        <div><h3>原生同步</h3><p>直连你自己的 R2 或 S3，不用注册 Looma 账号、无应用订阅费。</p></div>
+        <span class="kpi">免应用账号</span></div>
+      <div class="card rise"><div class="icon-badge" style="--tint:var(--butter)"><span class="ms" style="color:#b07d00">smart_toy</span></div>
+        <div><h3>原生 Agent</h3><p>Google ADK 跑在手机上，端侧大模型断网也能答，回答会注明依据。</p></div>
+        <span class="kpi">离线可用</span></div>
+      <div class="card rise"><div class="icon-badge" style="--tint:var(--rose)"><span class="ms" style="color:var(--red)">description</span></div>
+        <div><h3>本地优先</h3><p>每篇笔记就是一个 .md 文件，索引删了也能从文件重建。</p></div>
+        <span class="kpi">.md 即数据</span></div>
+      <div class="card rise"><div class="icon-badge" style="--tint:var(--lav)"><span class="ms" style="color:var(--indigo)">deployed_code</span></div>
+        <div><h3>包体积小</h3><p>模型按需下载、不进安装包，安装包本身压得很小。</p></div>
+        <span class="kpi">约 30 MB</span></div>
+      <div class="card rise"><div class="icon-badge" style="--tint:var(--mint)"><span class="ms" style="color:var(--teal)">speed</span></div>
+        <div><h3>性能优秀</h3><p>大笔记先出首屏，解析放后台；启动和滑动路径做了预编译。</p></div>
+        <span class="kpi">首屏优先</span></div>
+    </div>
+  </div>
+  <div class="foot"><div class="brand"><img src="img/logo.svg" alt="">Looma · 产品价值</div><div class="pg"></div></div>
+  <aside class="notes">产品上就六个关键词，核心是本地优先。原生 Android、原生同步、原生 Agent，说白了就是这三样都自己在手机上实现，不套壳、不靠插件。同步这里说清楚：不用注册 Looma 的账号、也没有订阅费；如果你要跨设备同步，用的是你自己已有的 Cloudflare R2 或 AWS S3 服务账号。安装包约 30 MB，模型按需下载。</aside>
+</section>
+
+<!-- ============ 07 本地优先 ============ -->
+<section class="slide" data-title="本地优先" style="--bg: var(--paper)">
+  <div class="pad">
+    <span class="eyebrow rise" style="--dot:var(--green)"><i></i><span class="zh">01 · 产品价值 · 本地优先</span></span>
+    <h2 class="title md rise" style="margin-top:24px">笔记就是文件，<span class="hl" style="--hl:var(--mint-2)">索引删了能重建</span></h2>
+    <div class="lf">
+      <div class="col lf-side rise">
+        <p class="small lf-cap">同一个文件夹，谁都能打开</p>
+        <div class="card lf-pill"><span class="ms" style="color:var(--indigo)">desktop_windows</span>Obsidian（电脑）</div>
+        <div class="card lf-pill"><span class="ms" style="color:var(--teal)">account_tree</span>Syncthing / Git</div>
+        <div class="card lf-pill"><span class="ms" style="color:var(--green)">smartphone</span>Looma（手机）</div>
+      </div>
+      <svg class="lf-arrow rise" viewBox="0 0 120 40"><path d="M4 20 H108" stroke="#15171c" stroke-width="5" stroke-linecap="round" fill="none"/><path d="M94 6 L112 20 L94 34" stroke="#15171c" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+      <div class="card lf-vault rise">
+        <div style="position:relative">
+          <span class="ms" style="font-size:64px;color:var(--green)">folder_open</span>
+          <h3 style="font-size:40px;margin-top:8px">笔记库文件夹</h3>
+          <pre class="tree">MyVault/
+├─ Study/Lecture notes.md
+├─ Ideas/Cold brew coffee.md
+├─ attachments/1c1ea84c….jpg
+└─ .looma/
+   ├─ trash/       回收站
+   ├─ skills/      自定义技能
+   └─ operations/  操作日志</pre>
+        </div>
+      </div>
+      <svg class="lf-arrow rise" viewBox="0 0 120 40"><path d="M4 20 H108" stroke="#15171c" stroke-width="5" stroke-linecap="round" stroke-dasharray="2 12" fill="none"/><path d="M94 6 L112 20 L94 34" stroke="#15171c" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+      <div class="col lf-side rise">
+        <p class="small lf-cap">派生索引：删掉可从文件重建</p>
+        <div class="card lf-db"><b>looma_index.db</b><span>标题 · 标签 · 双链</span></div>
+        <div class="card lf-db"><b>向量库 + FTS4</b><span>语义向量 · 三元组索引（trigram）</span></div>
+        <p class="small lf-cap" style="margin-top:10px">本地状态：只存偏好与基线</p>
+        <div class="card lf-db ghost"><b>looma_search.db</b><span>搜索历史 · Weave 反馈</span></div>
+        <div class="card lf-db ghost"><b>looma_sync.db</b><span>同步基线</span></div>
+      </div>
+    </div>
+    <div class="row safe rise">
+      <div class="safe-item"><span class="ms">lock</span><div><b>每个路径一把 Mutex</b><span>写入不中途取消，退出页面也不会写一半</span></div></div>
+      <div class="safe-item"><span class="ms">difference</span><div><b>SHA-256 乐观校验</b><span>文件在外面被改过，就另存一份冲突副本</span></div></div>
+      <div class="safe-item"><span class="ms">restore_from_trash</span><div><b>可恢复的操作</b><span>删除进回收站；重命名先写日志</span></div></div>
+    </div>
+  </div>
+  <div class="foot"><div class="brand"><img src="img/logo.svg" alt="">Looma · 产品价值</div><div class="pg"></div></div>
+  <aside class="notes">本地优先具体长这样：笔记库就是一个普通文件夹，Obsidian、Syncthing、Git 都能直接打开。数据库和向量索引都是派生的，删掉能从文件重建，所以它们坏了不丢笔记。这里的 trigram 叫字符三元组索引，就是把文字按每 3 个字切分建索引，中英文模糊查找都快很多。写文件我加了三层保护：每个路径一把锁、保存前校验文件有没有被外部改过、删除和重命名都能恢复。</aside>
+</section>
+
+<!-- ============ 08 技术地图 ============ -->
+<section class="slide" data-title="技术地图" style="--bg: var(--sky)">
+  <div class="pad">
+    <span class="eyebrow rise" style="--dot:var(--blue)"><i></i><span class="zh">02 · 技术价值</span></span>
+    <h2 class="title md rise" style="margin-top:24px">先看全景：分层清楚，<span class="hl" style="--hl:var(--sky-2)">边界靠构建检查</span></h2>
+    <div class="stack">
+      <div class="layer rise" style="--c:#ffffff"><span class="lname">界面</span><div class="lchips"><span>Jetpack Compose</span><span>Material 3 Expressive</span><span>Navigation 3</span><span>sora-editor</span><span>Markdown 渲染 + RaTeX</span></div></div>
+      <div class="layer rise" style="--c:#eef3ff"><span class="lname">状态</span><div class="lchips"><span>14 个 ViewModel</span><span>单一 StateFlow&lt;UiState&gt;</span><span>单向数据流</span><span>手动 DI（LoomaApp）</span></div></div>
+      <div class="layer rise" style="--c:#e3ecff"><span class="lname">feature/</span><div class="lchips"><span>home</span><span>note</span><span>search（含 Weave）</span><span>agent</span><span>sync</span><span>imagebed</span><span>settings</span><span>vault</span></div></div>
+      <div class="layer rise" style="--c:#bcd2fb"><span class="lname">core/</span><div class="lchips"><span>note</span><span>index</span><span>vault</span><span>markdown</span><span>model</span><span>localmodel</span><span>http</span><span>s3</span><span>security</span><span>ui</span></div></div>
+      <div class="layer dark rise"><span class="lname">运行时</span><div class="lchips"><span>.md 文件</span><span>Room × 3</span><span>SQLite 向量 / FTS4</span><span>DataStore</span><span>Keystore</span><span>LiteRT-LM</span><span>Google ADK</span><span>WorkManager</span><span>Ktor</span></div></div>
+    </div>
+    <div class="col stats-col">
+      <div class="card stat rise"><div class="num txt">单模块</div><p>一个 :app 模块<br>靠包分层，不拆多模块</p></div>
+      <div class="card stat rise"><div class="num">470</div><p>个单元测试<br>每次提交自动跑</p></div>
+      <div class="card stat rise"><div class="num">8 <small>+ 10</small></div><p>feature 包 + core 包<br>边界由 CI 检查</p></div>
+    </div>
+  </div>
+  <div class="foot"><div class="brand"><img src="img/logo.svg" alt="">Looma · 技术价值</div><div class="pg"></div></div>
+  <aside class="notes">技术部分先看全景，从上到下是界面、状态、功能包、核心包和运行时。有一点先说清：它是一个单模块工程，靠包来分层，我没有为了好看拆成一堆 Gradle 模块。右边三个数：单模块、470 个单元测试，以及 8 个 feature 和 10 个 core 的分层边界。</aside>
+</section>
+
+<!-- ============ 09 MVVM ============ -->
+<section class="slide" data-title="MVVM" style="--bg: var(--paper)">
+  <div class="pad">
+    <span class="eyebrow rise" style="--dot:var(--blue)"><i></i><span class="zh">02 · 技术价值 · MVVM</span></span>
+    <h2 class="title md rise" style="margin-top:24px">MVVM 单向数据流，<span class="hl" style="--hl:var(--sky-2)">规矩写进构建里</span></h2>
+    <div class="mvvm">
+      <div class="loop rise">
+        <svg class="shape" data-shape="cookie12" data-fill="var(--sky)" style="left:40px;top:40px;right:40px;bottom:40px;width:auto;height:auto"></svg>
+        <svg class="loop-ring" viewBox="0 0 640 640">
+          <defs><marker id="ah" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#15171c"/></marker></defs>
+          <path d="M 468 144 A 230 230 0 0 1 549.8 328" stroke="#15171c" stroke-width="6" fill="none" marker-end="url(#ah)"/>
+          <path d="M 380 542 A 230 230 0 0 1 272 545" stroke="#15171c" stroke-width="6" fill="none" marker-end="url(#ah)"/>
+          <path d="M 98 380 A 230 230 0 0 1 139 178" stroke="#15171c" stroke-width="6" fill="none" marker-end="url(#ah)"/>
+        </svg>
+        <div class="lnode" style="left:190px;top:20px;--t:var(--white)"><b>Screen</b><span>Composable</span></div>
+        <div class="lnode dk" style="left:400px;top:400px;--t:var(--night)"><b>ViewModel</b><span style="color:rgba(255,255,255,.7)">处理事件</span></div>
+        <div class="lnode" style="left:-10px;top:400px;--t:var(--yellow)"><b>StateFlow</b><span>UiState</span></div>
+        <span class="lab" style="left:510px;top:200px">onEvent()</span>
+        <span class="lab" style="left:240px;top:590px">emit 新状态</span>
+        <span class="lab" style="left:-30px;top:200px">collect</span>
+      </div>
+      <div class="col grow" style="gap:24px">
+        <div class="card rise"><h3><span class="ms ico" style="color:var(--blue)">rule</span>verifyFeatureBoundaries</h3>
+          <ul class="ticks"><li><code>core/</code> 不得导入 <code>feature/</code></li><li>跨 feature 只能导入对方的 <code>api/</code> 包</li><li><code>core/markdown</code> 不得导入 <code>android.*</code>，可在纯 JVM 中测试</li><li><code>core/note</code>、<code>core/model</code> 不得依赖 <code>core/index</code></li></ul></div>
+        <div class="card rise"><h3><span class="ms ico" style="color:var(--red)">text_fields</span>verifyTypography</h3>
+          <p>主题目录外不许硬编码字号，字体只走 Token</p></div>
+        <div class="row" style="gap:24px">
+          <div class="card tint grow rise" style="--tint:var(--sky)"><div class="num" style="font-size:66px">单一</div><p>有状态的页面统一只暴露一个 <code>uiState</code>，状态流向清晰</p></div>
+          <div class="card tint grow rise" style="--tint:var(--butter)"><div class="num" style="font-size:66px">0</div><p>个 DI 框架，依赖在 <code>LoomaApp</code> 里手动装配，一眼能看完</p></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><div class="brand"><img src="img/logo.svg" alt="">Looma · 技术价值</div><div class="pg"></div></div>
+  <aside class="notes">架构是 MVVM 加单向数据流，左边这个圈就是全部：界面发事件，ViewModel 改状态，界面跟着刷新。有常驻状态的页面统一只暴露一个 uiState（只有语义设置页是纯粹的一次性动作流，没有常驻页面状态）。规矩写在文档里迟早被破坏，所以我把两条最重要的写成了 Gradle 任务，每次构建自动查：一个查包边界，一个查字体有没有硬编码。依赖注入没用框架，手动装配，这个规模够用了，也省了编译期代码生成。</aside>
+</section>
+
+<!-- ============ 10 Weave · 效果与 GIF ============ -->
+<section class="slide" data-title="Weave" style="--bg: var(--rose)">
+  <div class="phone-gif rise" style="left:1438px;top:118px;width:368px;height:758px;--rot:2.5deg"><picture class="demo-poster"><source srcset="img/weave-demo-poster.webp" type="image/webp"><img src="img/weave-demo-poster.png" decoding="async" alt="Weave 推荐与插入双链演示"></picture><video class="demo-loop" data-gif="img/weave-demo.gif" loop muted playsinline preload="none" aria-label="Weave 推荐与插入双链演示"><source src="media/weave-demo.mp4" type="video/mp4"></video></div>
+  <div class="abs" style="left:112px;top:88px;width:1240px">
+    <span class="eyebrow rise" style="--dot:var(--red)"><i></i><span class="zh">02 · 技术价值 · Weave</span></span>
+    <h2 class="title md rise" style="margin-top:24px">Weave：把相关的笔记<span class="hl">连起来</span></h2>
+    <p class="lead rise" style="margin-top:12px;font-size:29px">笔记写多了，相关的两篇往往没链接——Weave 主动找出来，精确到段落。</p>
+
+    <div class="concept-grid">
+      <div class="card rise"><h3><span class="ms ico" style="color:var(--blue)">hub</span>语义 + 字面双路召回</h3><p>端侧语义检索找“意思相近”，同时结合标签、标题和关键词，没下载模型时也能用。</p></div>
+      <div class="card rise"><h3><span class="ms ico" style="color:var(--green)">compress</span>先粗筛、再精排</h3><p>用量化索引（int8）压低内存占用，再仅对候选做精确计算，兼顾速度与准确。</p></div>
+      <div class="card rise"><h3><span class="ms ico" style="color:#b07d00">translate</span>中文 2-gram 与防过期</h3><p>支持中文双字切分；返回前校验段落指纹，原文改过自动重新排队建索引。</p></div>
+      <div class="card rise"><h3><span class="ms ico" style="color:var(--red)">preview</span>先预览、确认再插入</h3><p>展示命中段落摘要，支持置顶或隐藏推荐，只有用户点击才写入 <code>[[link]]</code>。</p></div>
+    </div>
+
+    <div class="flow-bar rise" style="margin-top:26px">
+      <span class="fb-k">打分方式</span>
+      <span class="fb-eq" style="font-size:23px">以 <b class="c1">语义相似度</b> 为主，叠加 <b class="c2">共同标签</b>、<b class="c3">标题命中</b> 与 <b class="c4">关键词</b></span>
+      <span class="fb-tail"><span class="pill dark">Top 12</span></span>
+    </div>
+  </div>
+  <div class="foot"><div class="brand"><img src="img/logo.svg" alt="">Looma · 技术价值</div><div class="pg"></div></div>
+  <aside class="notes">Weave 是我最想讲的功能。它解决的问题很具体：笔记写多了，相关的两篇之间往往没链接，你也不记得。右边是实际操作录屏：打开面板、预览命中段落、确认后一键插入双链。下一页是它在代码里的完整流程。</aside>
+</section>
+
+<!-- ============ 11 Weave · 动态流程图 ============ -->
+<section class="slide" data-title="Weave 流程图" style="--bg: var(--rose)">
+  <div class="pad" style="top:74px;right:112px;bottom:92px;left:112px">
+    <span class="eyebrow rise" style="--dot:var(--red)"><i></i><span class="zh">02 · 技术价值 · Weave 流程</span></span>
+    <h2 class="title sm rise" style="margin-top:16px">Weave 是怎么把相关段落找出来的<span class="skip-pill">动态流程</span></h2>
+
+    <div class="flow-canvas rise" style="margin-top:18px;padding:18px 26px;max-width:1520px;margin-left:auto;margin-right:auto">
+      <div class="flow-legend">
+        <span><i style="--c:#258bfd"></i>语义检索</span>
+        <span><i class="dash" style="--c:#fa4438"></i>过期重建</span>
+      </div>
+      <svg class="flow-svg" viewBox="0 0 1244 520" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Weave 两阶段语义检索与融合流程图">
+        <defs>
+          <marker id="w-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M1 1.5 L8.5 5 L1 8.5 z" fill="rgba(21,23,28,0.72)"/></marker>
+          <marker id="w-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M1 1.5 L8.5 5 L1 8.5 z" fill="#258bfd"/></marker>
+          <marker id="w-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M1 1.5 L8.5 5 L1 8.5 z" fill="#19b94e"/></marker>
+          <marker id="w-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M1 1.5 L8.5 5 L1 8.5 z" fill="#fa4438"/></marker>
+        </defs>
+        <rect class="zone blue" x="218" y="64" width="728" height="176" rx="22"/>
+        <text class="lane-lbl" x="236" y="90" style="fill:#1967d2">按意思找（端侧 CPU，两阶段检索）</text>
+        <rect class="zone" x="218" y="346" width="728" height="148" rx="22"/>
+        <text class="lane-lbl" x="236" y="372">按字面找（标签 · 标题 · 关键词）</text>
+
+        <path class="fw blue" d="M168 258 L194 258 Q204 258 204 248 L204 168 Q204 158 214 158 L234 158" marker-end="url(#w-blue)"/>
+        <path class="fw" d="M168 258 L194 258 Q204 258 204 268 L204 420 Q204 430 214 430 L234 430" marker-end="url(#w-arr)"/>
+        <path class="fw blue" d="M376 158 L398 158" marker-end="url(#w-blue)"/>
+        <path class="fw blue" d="M584 158 L604 158" marker-end="url(#w-blue)"/>
+        <path class="fw blue" d="M768 158 L788 158" marker-end="url(#w-blue)"/>
+        <path class="fw blue" d="M930 158 L982 158" marker-end="url(#w-blue)"/>
+        <path class="fw" d="M590 430 L622 430" marker-end="url(#w-arr)"/>
+        <path class="fw" d="M930 430 L952 430 Q962 430 962 420 L962 192 Q962 182 972 182 L982 182" marker-end="url(#w-arr)"/>
+        <path class="fw" d="M1102 214 L1102 248" marker-end="url(#w-arr)"/>
+        <path class="fw green" d="M1102 344 L1102 384" marker-end="url(#w-green)"/>
+        <path class="fw red dash" d="M982 296 L315 296 Q305 296 305 286 L305 214" marker-end="url(#w-red)"/>
+
+        <path class="fd blue" style="--d:0" d="M168 258 L194 258 Q204 258 204 248 L204 168 Q204 158 214 158 L234 158"/>
+        <path class="fd blue" style="--d:1" d="M376 158 L398 158 M584 158 L604 158 M768 158 L788 158 M930 158 L982 158"/>
+        <path class="fd ink" style="--d:2" d="M168 258 L194 258 Q204 258 204 268 L204 420 Q204 430 214 430 L234 430"/>
+        <path class="fd red" style="--d:4" d="M982 296 L315 296 Q305 296 305 286 L305 214"/>
+        <circle class="fp" r="4.5" fill="#258bfd" style="--dur:3.2s;--d:0;offset-path:path('M168 258 L204 258 L204 158 L982 158')"/>
+        <circle class="fp" r="4" fill="#15171c" style="--dur:3.2s;--d:1;offset-path:path('M168 258 L204 258 L204 430 L962 430 L962 182 L982 182')"/>
+        <circle class="fp" r="4.5" fill="#fa4438" style="--dur:3.6s;--d:2;offset-path:path('M982 296 L305 296 L305 214')"/>
+
+        <g class="step-node" style="--s:0">
+          <rect class="fn soft" x="18" y="204" width="150" height="108" rx="20"/>
+          <text class="ft sm" x="93" y="248" text-anchor="middle">当前笔记</text>
+          <text class="fs sm" x="93" y="274" text-anchor="middle">取正文开头</text>
+          <text class="fs sm" x="93" y="295" text-anchor="middle">≤ 1,024 字符</text>
+        </g>
+        <g class="step-node" style="--s:1">
+          <rect class="fn blue" x="234" y="106" width="142" height="106" rx="18"/>
+          <text class="ft sm" x="305" y="142" text-anchor="middle">按标题切段</text>
+          <text class="fs sm" x="305" y="168" text-anchor="middle">每段 512 字符</text>
+          <text class="fs sm" x="305" y="189" text-anchor="middle">保留所属标题</text>
+        </g>
+        <g class="step-node" style="--s:2">
+          <rect class="fn blue" x="398" y="106" width="186" height="106" rx="18"/>
+          <text class="ft sm" x="491" y="142" text-anchor="middle" style="font-size:16.5px">EmbeddingGemma 2</text>
+          <text class="fs sm" x="491" y="168" text-anchor="middle">编码为语义向量</text>
+          <text class="fs sm" x="491" y="189" text-anchor="middle">模型 157 MiB</text>
+        </g>
+        <g class="step-node" style="--s:3">
+          <rect class="fn blue" x="604" y="106" width="164" height="106" rx="18"/>
+          <text class="ft sm" x="686" y="142" text-anchor="middle">int8 快速粗排</text>
+          <text class="fs sm" x="686" y="168" text-anchor="middle">体积压至 1/4</text>
+          <text class="fs sm" x="686" y="189" text-anchor="middle">内存 ≤ 32 MiB</text>
+        </g>
+        <g class="step-node" style="--s:4">
+          <rect class="fn blue" x="788" y="106" width="142" height="106" rx="18"/>
+          <text class="ft sm" x="859" y="142" text-anchor="middle">float32 精排</text>
+          <text class="fs sm" x="859" y="168" text-anchor="middle">仅读候选向量</text>
+          <text class="fs sm" x="859" y="189" text-anchor="middle">Top-20 零误差</text>
+        </g>
+        <g class="step-node" style="--s:2">
+          <rect class="fn" x="234" y="384" width="356" height="92" rx="18"/>
+          <text class="ft sm" x="412" y="418" text-anchor="middle">提取词与标签</text>
+          <text class="fs sm" x="412" y="444" text-anchor="middle">支持中文 2-gram 分词</text>
+          <text class="fs sm" x="412" y="465" text-anchor="middle">比对共同标签 · 标题 · 关键词</text>
+        </g>
+        <g class="step-node" style="--s:3">
+          <rect class="fn" x="622" y="384" width="308" height="92" rx="18"/>
+          <text class="ft sm" x="776" y="418" text-anchor="middle">去重与偏好过滤</text>
+          <text class="fs sm" x="776" y="444" text-anchor="middle">识别已有双向链接</text>
+          <text class="fs sm" x="776" y="465" text-anchor="middle">支持置顶或隐藏推荐</text>
+        </g>
+        <g class="step-node" style="--s:5">
+          <rect class="fn" x="982" y="106" width="240" height="108" rx="18"/>
+          <text class="ft sm" x="1102" y="142" text-anchor="middle">综合打分</text>
+          <text class="fs sm" x="1102" y="168" text-anchor="middle">按相关性取 Top 12</text>
+          <text class="fs sm" x="1102" y="189" text-anchor="middle">标记语义 / 字面 / 混合</text>
+        </g>
+        <g class="step-node" style="--s:6">
+          <rect class="fn amber" x="982" y="248" width="240" height="96" rx="18"/>
+          <text class="ft sm" x="1102" y="284" text-anchor="middle">校验段落未改动</text>
+          <text class="fs sm" x="1102" y="310" text-anchor="middle">SHA-256 指纹比对</text>
+          <text class="fs sm" x="1102" y="331" text-anchor="middle">防止摘录过期</text>
+        </g>
+        <g class="step-node" style="--s:7">
+          <rect class="fn dark" x="982" y="384" width="240" height="92" rx="18"/>
+          <text class="ft sm w" x="1102" y="423" text-anchor="middle">预览并插入双链</text>
+          <text class="fs sm w" x="1102" y="450" text-anchor="middle">确认后写入 [[链接]]</text>
+        </g>
+
+        <text class="flab red" x="646" y="299" text-anchor="middle">原文已改 → 重新排队建索引</text>
+        <text class="flab green" x="1102" y="368" text-anchor="middle">一致</text>
+        <text class="fs sm" x="582" y="512" text-anchor="middle">无模型或正在建索引时，自动改用字面匹配，不影响正常使用</text>
+      </svg>
+    </div>
+  </div>
+  <div class="foot"><div class="brand"><img src="img/logo.svg" alt="">Looma · 技术价值</div><div class="pg"></div></div>
+  <aside class="notes">这张图是 Weave 的内部流程。上方按意思找：切段后用 EmbeddingGemma 2 编码，先在内存里用 int8 量化索引快速粗筛，再按需读候选的 float32 向量精排。下方并行按字面找。汇合打分后用 SHA-256 核对段落没被改过，改过就沿着红色虚线重新排队建索引。</aside>
+</section>
+
+<!-- ============ 12 Embedding 动画 ============ -->
+<section class="slide on-dark gemma-slide" data-title="Embedding" style="--bg: #06070a">
+  <canvas id="embCanvas" class="gemma-canvas" aria-hidden="true"></canvas>
+  <span class="eyebrow gemma-eyebrow" style="--dot:#8ab4f8;background:rgba(255,255,255,0.08);color:#fff"><i></i><span class="zh">02 · 技术价值 · Embedding</span></span>
+  <div class="gemma__copy">
+    <span class="gemma__logo"><i></i><span>LiteRT-LM · EmbeddingGemma 2</span></span>
+    <h2 class="gemma__title">
+      <span class="gt gt--a">关键词搜不到的时候，</span>
+      <span class="gt gt--b">按意思找，还能找到。</span>
+    </h2>
+    <p class="gemma__desc"><strong>EmbeddingGemma 2</strong> 在手机 CPU 上跑，把每段笔记编码成向量。讲同一件事的中英文笔记，向量会靠得很近，所以断网也能按意思找。</p>
+    <div class="gemma-legend">
+      <span><i class="lg lg--en"></i>英文笔记</span>
+      <span><i class="lg lg--zh"></i>中文笔记</span>
+      <span><i class="lg lg--code"></i>数学公式</span>
+      <span><i class="lg lg--links"></i>双向链接</span>
+    </div>
+  </div>
+  <div class="foot"><div class="brand"><img src="img/logo.svg" alt="">Looma · 技术价值</div><div class="pg"></div></div>
+  <aside class="notes">这页动画就是 Embedding 的直觉。一开始四类内容按来源分开，编码成向量之后，它们按主题聚到一起，讲同一件事的中英文笔记也会靠拢。语义搜索和 Weave 用的都是这个：找离你最近的邻居。</aside>
+</section>
+
+<!-- ============ 13 Agent · 决策与 GIF ============ -->
+<section class="slide" data-title="Agent" style="--bg: var(--butter)">
+  <div class="phone-gif rise" style="left:1438px;top:118px;width:368px;height:758px;--rot:-2.5deg"><picture class="demo-poster"><source srcset="img/agent-demo-poster.webp" type="image/webp"><img src="img/agent-demo-poster.png" decoding="async" alt="Agent 端侧思考与流式回答演示"></picture><video class="demo-loop" data-gif="img/agent-demo.gif" loop muted playsinline preload="none" aria-label="Agent 端侧思考与流式回答演示"><source src="media/agent-demo.mp4" type="video/mp4"></video></div>
+  <div class="abs" style="left:112px;top:88px;width:1240px">
+    <span class="eyebrow rise" style="--dot:#b07d00"><i></i><span class="zh">02 · 技术价值 · Agent</span></span>
+    <h2 class="title md rise" style="margin-top:22px">为什么从自研循环<span class="hl" style="--hl:var(--mint-2)">切到 Google ADK</span></h2>
+    <p class="lead rise" style="margin-top:10px;font-size:27px">v0.3.0 自研循环膨胀到 49 个文件后，v0.5.0 决定交给标准框架。</p>
+
+    <div class="concept-grid">
+      <div class="card rise"><h3><span class="ms ico" style="color:var(--indigo)">swap_horiz</span>不再手造编排轮子</h3><p>循环调度、会话持久化、长对话压缩、技能解析全部改由 <strong>ADK 2.2.0</strong> 托管，同时移除 Firebase 依赖。</p></div>
+      <div class="card rise"><h3><span class="ms ico" style="color:var(--red)">shield</span>只读工具 + 隔离数据</h3><p>收紧掉旧版的写笔记工具，所有返回内容视作不可信数据防提示注入；<strong>手动点击</strong>才保存为笔记。</p></div>
+      <div class="card rise"><h3><span class="ms ico" style="color:#b07d00">timer</span>循环步数上限（防死循环）</h3><p>单轮“思考→查工具”最多走：<strong>云端 8 步</strong>（快、上下文大）· <strong>端侧 5 步</strong>（4K 上下文，控耗时）。</p></div>
+      <div class="card rise"><h3><span class="ms ico" style="color:var(--green)">extension</span>技能与跨会话记忆</h3><p>本机索引历史对话；把 <code>SKILL.md</code> 放进 <code>.looma/skills/</code> 就能教离线助手新工作流。</p></div>
+    </div>
+
+    <div class="flow-bar rise" style="margin-top:24px">
+      <span class="fb-k">模型选择</span>
+      <span class="fb-eq" style="font-size:21px">端侧 <b>Gemma 4</b>（离线）｜ 云端可选 <b>OpenAI · Anthropic · Gemini</b> 三种协议</span>
+    </div>
+  </div>
+  <div class="foot"><div class="brand"><img src="img/logo.svg" alt="">Looma · 技术价值</div><div class="pg"></div></div>
+  <aside class="notes">v0.3.0 我自己写过一套轻量 Agent 循环，后来光是工具调度、上下文压缩、技能解析和 Firebase 路由就堆到了 49 个文件，容易藏 bug，还留着一个可写文件的工具。所以 v0.5.0 切到了 Google ADK 2.2.0，把编排交给标准框架，移除 Firebase，并改成全只读工具。至于 8 步和 5 步，是单轮问答最多允许调用工具循环的次数，防止死循环拖死响应：云端上下文大允许 8 步，端侧受限于 4K 上下文和耗时收紧到 5 步。右边是实际回答与思考动画，下一页看完整数据流。</aside>
+</section>
+
+<!-- ============ 14 Agent · 动态流程图 ============ -->
+<section class="slide" data-title="Agent 流程图" style="--bg: var(--butter)">
+  <div class="pad" style="top:74px;right:112px;bottom:92px;left:112px">
+    <span class="eyebrow rise" style="--dot:#b07d00"><i></i><span class="zh">02 · 技术价值 · Agent 流程</span></span>
+    <h2 class="title sm rise" style="margin-top:16px">ADK 运行时与安全边界<span class="skip-pill">动态流程</span></h2>
+
+    <div class="flow-canvas rise" style="margin-top:18px;padding:18px 26px;max-width:1460px;margin-left:auto;margin-right:auto">
+      <div class="flow-legend">
+        <span><i style="--c:#3b60d9"></i>推理循环</span>
+        <span><i class="dash" style="--c:#fa4438"></i>安全边界</span>
+      </div>
+      <svg class="flow-svg" viewBox="0 0 1244 554" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Google ADK 2.2.0 笔记库 Agent 运行时流程图">
+        <defs>
+          <marker id="a-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M1 1.5 L8.5 5 L1 8.5 z" fill="rgba(21,23,28,0.72)"/></marker>
+          <marker id="a-ind" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M1 1.5 L8.5 5 L1 8.5 z" fill="#3b60d9"/></marker>
+          <marker id="a-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M1 1.5 L8.5 5 L1 8.5 z" fill="#19b94e"/></marker>
+          <marker id="a-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M1 1.5 L8.5 5 L1 8.5 z" fill="#fa4438"/></marker>
+        </defs>
+        <rect class="zone indigo" x="458" y="142" width="322" height="196" rx="24"/>
+        <text class="lane-lbl" x="476" y="325" style="fill:#2c4cb8">推理循环</text>
+        <rect class="zone red" x="466" y="380" width="756" height="154" rx="22"/>
+        <text class="lane-lbl" x="486" y="406" style="fill:#c5221f">只读工具 · 笔记内容按不可信数据隔离（防提示注入）</text>
+
+        <path class="fw" d="M178 242 L214 242" marker-end="url(#a-arr)"/>
+        <path class="fw indigo" d="M408 242 L482 242" marker-end="url(#a-ind)"/>
+        <path class="fw thin dash" d="M276 286 L276 318 Q276 328 266 328 L122 328 Q112 328 112 338 L112 380" marker-start="url(#a-arr)" marker-end="url(#a-arr)"/>
+        <path class="fw thin dash" d="M332 286 L332 380" marker-start="url(#a-arr)" marker-end="url(#a-arr)"/>
+        <path class="fw indigo" d="M560 184 L506 108" marker-start="url(#a-ind)" marker-end="url(#a-ind)"/>
+        <path class="fw indigo" d="M678 184 L732 108" marker-start="url(#a-ind)" marker-end="url(#a-ind)"/>
+        <path class="fw red" d="M619 306 L619 380" marker-start="url(#a-red)" marker-end="url(#a-red)"/>
+        <path class="fw" d="M756 242 L826 242" marker-end="url(#a-arr)"/>
+        <path class="fw" d="M1018 222 L1038 222 Q1048 222 1048 212 L1048 188 Q1048 178 1058 178 L1068 178" marker-end="url(#a-arr)"/>
+        <path class="fw green" d="M1145 222 L1145 256" marker-end="url(#a-green)"/>
+
+        <path class="fd indigo" style="--d:0" d="M178 242 L482 242"/>
+        <path class="fd indigo" style="--d:1" d="M560 184 L506 108 M678 184 L732 108"/>
+        <path class="fd red" style="--d:2" d="M619 306 L619 380"/>
+        <path class="fd ink" style="--d:3" d="M756 242 L826 242"/>
+        <circle class="fp" r="4.5" fill="#3b60d9" style="--dur:3.0s;--d:0;offset-path:path('M178 242 L482 242')"/>
+        <circle class="fp" r="4" fill="#fa4438" style="--dur:2.4s;--d:1;offset-path:path('M619 306 L619 380')"/>
+        <circle class="fp" r="4" fill="#3b60d9" style="--dur:2.4s;--d:2;offset-path:path('M619 380 L619 306')"/>
+        <circle class="fp" r="4.5" fill="#19b94e" style="--dur:2.6s;--d:3;offset-path:path('M756 242 L826 242 L1048 242 L1048 178 L1068 178')"/>
+
+        <g class="step-node" style="--s:0">
+          <rect class="fn soft" x="18" y="198" width="160" height="88" rx="18"/>
+          <text class="ft sm" x="98" y="236" text-anchor="middle">用户提问</text>
+          <text class="fs sm" x="98" y="263" text-anchor="middle">可选是否开启思考</text>
+        </g>
+        <g class="step-node" style="--s:1">
+          <rect class="fn indigo" x="214" y="198" width="194" height="88" rx="18"/>
+          <text class="ft sm" x="311" y="236" text-anchor="middle">对话调度（ADK）</text>
+          <text class="fs sm" x="311" y="263" text-anchor="middle">流式推进每一步</text>
+        </g>
+        <g class="step-node" style="--s:2">
+          <rect class="fn" x="18" y="380" width="192" height="106" rx="18"/>
+          <text class="ft sm" x="114" y="416" text-anchor="middle">本地历史记录</text>
+          <text class="fs sm" x="114" y="443" text-anchor="middle">Room 按库隔离存储</text>
+          <text class="fs sm" x="114" y="465" text-anchor="middle">换模型自动开新会话</text>
+        </g>
+        <g class="step-node" style="--s:2">
+          <rect class="fn" x="228" y="380" width="212" height="106" rx="18"/>
+          <text class="ft sm" x="334" y="416" text-anchor="middle">长对话自动压缩</text>
+          <text class="fs sm" x="334" y="443" text-anchor="middle">摘要旧消息防超窗</text>
+          <text class="fs sm" x="334" y="465" text-anchor="middle">云端每 6 轮 · 端侧 4 轮</text>
+        </g>
+        <g class="step-node" style="--s:3">
+          <rect class="fn green" x="392" y="24" width="224" height="84" rx="18"/>
+          <text class="ft sm" x="504" y="59" text-anchor="middle">端侧模型（离线）</text>
+          <text class="fs sm" x="504" y="85" text-anchor="middle">LiteRT-LM · Gemma 4</text>
+        </g>
+        <g class="step-node" style="--s:3">
+          <rect class="fn blue" x="634" y="24" width="228" height="84" rx="18"/>
+          <text class="ft sm" x="748" y="59" text-anchor="middle">云端模型（可选）</text>
+          <text class="fs sm" x="748" y="85" text-anchor="middle">OpenAI · Anthropic · Gemini</text>
+        </g>
+        <g class="step-node" style="--s:4">
+          <rect class="fn dark" x="482" y="184" width="274" height="122" rx="22"/>
+          <text class="ft lg w" x="619" y="224" text-anchor="middle">Agent 决策核心</text>
+          <text class="fs sm w" x="619" y="252" text-anchor="middle">上限：云端 8 步 · 端侧 5 步</text>
+          <text class="fs sm w" x="619" y="274" text-anchor="middle">仅查笔记 · 不改原文</text>
+          <text class="fs sm" x="619" y="295" text-anchor="middle" style="fill:#fec911">严禁泄露 API Key</text>
+        </g>
+        <g class="step-node" style="--s:5">
+          <rect class="fn" x="486" y="422" width="228" height="46" rx="12"/>
+          <text class="fs sm" x="600" y="450" text-anchor="middle" style="fill:#15171c;font-weight:700">关键词搜 · <tspan class="fm" style="font-size:12.5px">search_notes</tspan></text>
+          <rect class="fn" x="730" y="422" width="228" height="46" rx="12"/>
+          <text class="fs sm" x="844" y="450" text-anchor="middle" style="fill:#15171c;font-weight:700">读全文 · <tspan class="fm" style="font-size:12.5px">read_note</tspan></text>
+          <rect class="fn" x="974" y="422" width="228" height="46" rx="12"/>
+          <text class="fs sm" x="1088" y="450" text-anchor="middle" style="fill:#15171c;font-weight:700">语义搜 · <tspan class="fm" style="font-size:12px">semantic_search</tspan></text>
+          <rect class="fn" x="486" y="478" width="346" height="42" rx="12"/>
+          <text class="fs sm" x="659" y="504" text-anchor="middle"><tspan style="font-weight:750;fill:#15171c">跨会话记忆</tspan> · 本机 AppSearch 查旧对话</text>
+          <rect class="fn" x="848" y="478" width="354" height="42" rx="12"/>
+          <text class="fs sm" x="1025" y="504" text-anchor="middle"><tspan style="font-weight:750;fill:#15171c">自定义技能</tspan> · 3 个内置 + .looma/skills/</text>
+        </g>
+        <g class="step-node" style="--s:6">
+          <rect class="fn soft" x="826" y="184" width="192" height="116" rx="18"/>
+          <text class="ft sm" x="922" y="220" text-anchor="middle">流式渲染缓冲</text>
+          <text class="fs sm" x="922" y="247" text-anchor="middle">每 50 ms 刷新界面</text>
+          <text class="fs sm" x="922" y="269" text-anchor="middle">增量解析防卡顿</text>
+        </g>
+        <g class="step-node" style="--s:7">
+          <rect class="fn" x="1068" y="138" width="154" height="84" rx="18"/>
+          <text class="ft sm" x="1145" y="175" text-anchor="middle">带依据回答</text>
+          <text class="fs sm" x="1145" y="201" text-anchor="middle">注明依据的笔记</text>
+        </g>
+        <g class="step-node" style="--s:7">
+          <rect class="fn green" x="1068" y="256" width="154" height="82" rx="18"/>
+          <text class="ft sm" x="1145" y="292" text-anchor="middle">保存为笔记</text>
+          <text class="fs sm" x="1145" y="317" text-anchor="middle" style="fill:#0d7a35;font-weight:700">仅手动点击写入</text>
+        </g>
+
+        <text class="flab indigo" x="619" y="130" text-anchor="middle">SSE 流式推理</text>
+        <text class="flab red" x="619" y="362" text-anchor="middle">只读查询 / 隔离返回</text>
+        <text class="flab green" x="1145" y="244" text-anchor="middle">用户点击</text>
+      </svg>
+    </div>
+  </div>
+  <div class="foot"><div class="brand"><img src="img/logo.svg" alt="">Looma · 技术价值</div><div class="pg"></div></div>
+  <aside class="notes">这张图是 ADK 运行时的完整链路：左侧管会话和自动压缩，中间决策核心通过统一接口在端侧与云端模型之间切换，下方红框把所有笔记返回值当作不可信数据隔离，唯一写入发生在右侧用户手动点击“保存为笔记”的时候。</aside>
+</section>
+
+<!-- ============ 15 LiteRT-LM · 工程决策与内存租约 ============ -->
+<section class="slide" data-title="LiteRT-LM" style="--bg: var(--mint)">
+  <div class="pad">
+    <span class="eyebrow rise" style="--dot:var(--green)"><i></i><span class="zh">02 · 技术价值 · LiteRT-LM</span></span>
+    <h2 class="title md rise" style="margin-top:22px">几个 GB 的模型，<span class="hl">怎么塞进手机</span></h2>
+    <div class="lrt">
+      <div class="col" style="gap:20px">
+        <div class="card model rise"><div><b>Gemma 4 E2B</b><span class="tag" style="background:var(--yellow);color:var(--ink)">推荐</span></div><div class="mrow"><span><em>2.6</em> GB 文件</span><span>≥ 6 GB 内存</span><span>可调思考预算</span></div></div>
+        <div class="card model rise"><div><b>Gemma 4 E4B</b></div><div class="mrow"><span><em>3.7</em> GB 文件</span><span>≥ 8 GB 内存</span><span>支持思考</span></div></div>
+        <div class="card model rise"><div><b>EmbeddingGemma 2</b><span class="tag">语义检索</span></div><div class="mrow"><span><em>157</em> MiB</span><span>纯 CPU</span><span>按需加载</span></div></div>
+        <div class="card model ghost rise"><div><b>导入本地 .litertlm</b></div><div class="mrow"><span>SAF 选择文件；目录模型支持断点续传与 SHA-256 校验</span></div></div>
+      </div>
+      <div class="mech">
+        <div class="card rise"><div class="icon-badge" style="--tint:var(--sky)"><span class="ms" style="color:var(--blue)">rocket_launch</span></div><h3>为什么选 LiteRT-LM</h3><p>Google 官方 Android 原生推理运行时：自带 <code>.litertlm</code> 打包格式与思考通道，免去交叉编译 llama.cpp 的维护成本。</p></div>
+        <div class="card rise"><div class="icon-badge" style="--tint:var(--rose)"><span class="ms" style="color:var(--red)">key</span></div><h3>自研“内存租约”防 OOM</h3><p>借鉴并发编程的 <strong>Lease（租约）模式</strong>：用 Kotlin <code>Mutex</code> + 引用计数 + 系统内存回调实现。对话期间借走锁，归还后才允许卸载。</p></div>
+        <div class="card rise"><div class="icon-badge" style="--tint:var(--butter)"><span class="ms" style="color:#b07d00">memory</span></div><h3>GPU 优先，失败自动记住</h3><p>驱动不兼容导致报错时立刻切 CPU 并记录文件指纹，下次直接跳过 GPU 不再重复试错。</p></div>
+        <div class="card rise"><div class="icon-badge" style="--tint:var(--lav)"><span class="ms" style="color:var(--indigo)">cable</span></div><h3>ADK 适配器 + 增量复用</h3><p>自己封装 <code>LiteRtLmAdkModel</code> 让 ADK 直接跑端侧；同轮会话复用 KV 缓存，空闲后自动归还内存。</p></div>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><div class="brand"><img src="img/logo.svg" alt="">Looma · 技术价值</div><div class="pg"></div></div>
+  <aside class="notes">端侧推理是核心难点之一。选 LiteRT-LM 是因为它是 Google 官方的 Android 原生方案，自带思考通道和打包格式，不用自己交叉编译维护 llama.cpp。另外，“内存租约”不是第三方库，是我借鉴并发编程里的 Lease 模式自己写的：用 Mutex 加引用计数加系统 onTrimMemory 回调实现。对话整轮期间先“借走”生成模型的锁定权，防止空闲回收或后台建索引把它强行卸载，内存小于 6 GB 时两个模型互斥，避免把手机打爆 OOM。下一页流程图可以快速过一眼。</aside>
+</section>
+
+<!-- ============ 16 LiteRT-LM · 动态流程图（略讲） ============ -->
+<section class="slide" data-title="LiteRT-LM 流程图" style="--bg: var(--mint)">
+  <div class="pad" style="top:74px;right:112px;bottom:92px;left:112px">
+    <span class="eyebrow rise" style="--dot:var(--green)"><i></i><span class="zh">02 · 技术价值 · LiteRT-LM 流程</span></span>
+    <h2 class="title sm rise" style="margin-top:16px">GPU 自动回退与双模型内存互斥<span class="skip-pill">可略讲</span></h2>
+
+    <div class="flow-canvas rise" style="margin-top:26px;padding:20px 24px">
+      <div class="flow-legend">
+        <span><i style="--c:#19b94e"></i>正常执行</span>
+        <span><i class="dash" style="--c:#fa4438"></i>回退 / 互斥卸载</span>
+      </div>
+      <svg class="flow-svg" viewBox="0 0 1648 532" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="LiteRT-LM GPU 回退与双模型内存互斥流程图">
+        <defs>
+          <marker id="l-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M1 1.5 L8.5 5 L1 8.5 z" fill="rgba(21,23,28,0.72)"/></marker>
+          <marker id="l-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M1 1.5 L8.5 5 L1 8.5 z" fill="#19b94e"/></marker>
+          <marker id="l-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M1 1.5 L8.5 5 L1 8.5 z" fill="#fa4438"/></marker>
+          <marker id="l-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M1 1.5 L8.5 5 L1 8.5 z" fill="#258bfd"/></marker>
+        </defs>
+        <line x1="824" y1="18" x2="824" y2="512" stroke="rgba(21,23,28,0.12)" stroke-width="2" stroke-dasharray="6 6"/>
+        <text class="lane-lbl" x="20" y="42" style="fill:#0d7a35">GPU 加速与 CPU 自动回退</text>
+        <text class="lane-lbl" x="854" y="42" style="fill:#0d7a35">双模型内存互斥与自动释放</text>
+
+        <path class="fw" d="M188 122 L226 122" marker-end="url(#l-arr)"/>
+        <path class="fw green" d="M386 122 L448 122" marker-end="url(#l-green)"/>
+        <path class="fw" d="M306 172 L306 254" marker-end="url(#l-arr)"/>
+        <path class="fw green" d="M606 122 L642 122" marker-end="url(#l-green)"/>
+        <path class="fw red dash" d="M527 166 L527 254" marker-end="url(#l-red)"/>
+        <path class="fw" d="M720 166 L720 248" marker-end="url(#l-arr)"/>
+        <path class="fw red dash" d="M640 298 L606 298" marker-end="url(#l-red)"/>
+        <path class="fw red dash" d="M448 298 L386 298" marker-end="url(#l-red)"/>
+        <path class="fw green" d="M306 340 L306 420" marker-end="url(#l-green)"/>
+        <path class="fw green" d="M720 348 L720 420" marker-end="url(#l-green)"/>
+
+        <path class="fw red dash" d="M1146 218 L1346 218" marker-start="url(#l-red)" marker-end="url(#l-red)"/>
+        <path class="fw green" d="M1006 264 L1006 300" marker-end="url(#l-green)"/>
+        <path class="fw blue" d="M1486 264 L1486 300" marker-end="url(#l-blue)"/>
+        <path class="fw thin dash" d="M1046 392 L1046 420" marker-end="url(#l-arr)"/>
+        <path class="fw thin dash" d="M1446 392 L1446 420" marker-end="url(#l-arr)"/>
+
+        <path class="fd green" style="--d:0" d="M188 122 L226 122 M386 122 L448 122 M606 122 L642 122"/>
+        <path class="fd red" style="--d:2" d="M527 166 L527 254 M640 298 L386 298"/>
+        <path class="fd red" style="--d:1" d="M1146 218 L1346 218"/>
+        <circle class="fp" r="4.5" fill="#19b94e" style="--dur:3.4s;--d:0;offset-path:path('M188 122 L720 122 L720 420')"/>
+        <circle class="fp" r="4.5" fill="#fa4438" style="--dur:3.0s;--d:1;offset-path:path('M720 166 L720 298 L306 298 L306 420')"/>
+        <circle class="fp" r="4.5" fill="#19b94e" style="--dur:2.4s;--d:2;offset-path:path('M1006 264 L1006 300')"/>
+
+        <g class="step-node" style="--s:0">
+          <rect class="fn soft" x="18" y="78" width="170" height="88" rx="18"/>
+          <text class="ft sm" x="103" y="113" text-anchor="middle">启动模型</text>
+          <text class="fs sm" x="103" y="139" text-anchor="middle">上下文 4,096 token</text>
+          <text class="fs sm" x="103" y="158" text-anchor="middle">单次回复 ≤ 1,024</text>
+        </g>
+        <g class="step-node" style="--s:1">
+          <polygon class="fn amber" points="306,72 386,122 306,172 226,122"/>
+          <text class="fs" x="306" y="117" text-anchor="middle" style="fill:#15171c;font-weight:800">该模型曾</text>
+          <text class="fs sm" x="306" y="138" text-anchor="middle" style="fill:#3f4450">GPU 失败?</text>
+          <text class="flab" x="306" y="191" text-anchor="middle" style="fill:#6b717e;font-size:12px">记住文件指纹</text>
+        </g>
+        <g class="step-node" style="--s:2">
+          <rect class="fn green" x="448" y="78" width="158" height="88" rx="18"/>
+          <text class="ft sm" x="527" y="116" text-anchor="middle">尝试 GPU 加速</text>
+          <text class="fs sm" x="527" y="143" text-anchor="middle">优先使用硬件</text>
+        </g>
+        <g class="step-node" style="--s:3">
+          <rect class="fn green" x="642" y="78" width="156" height="88" rx="18"/>
+          <text class="ft sm" x="720" y="116" text-anchor="middle">GPU 流式生成</text>
+          <text class="fs sm" x="720" y="143" text-anchor="middle">支持思考模式</text>
+        </g>
+        <g class="step-node" style="--s:4">
+          <polygon class="fn amber" points="720,248 800,298 720,348 640,298"/>
+          <text class="fs" x="720" y="294" text-anchor="middle" style="fill:#15171c;font-weight:800">出字前</text>
+          <text class="fs sm" x="720" y="315" text-anchor="middle" style="fill:#3f4450">报错?</text>
+        </g>
+        <g class="step-node" style="--s:4">
+          <rect class="fn red" x="448" y="254" width="158" height="86" rx="18"/>
+          <text class="ft sm" x="527" y="290" text-anchor="middle" style="font-size:17px">记录 GPU 不可用</text>
+          <text class="fs sm" x="527" y="317" text-anchor="middle">下次直接跳过</text>
+        </g>
+        <g class="step-node" style="--s:5">
+          <rect class="fn" x="226" y="254" width="160" height="86" rx="18"/>
+          <text class="ft sm" x="306" y="290" text-anchor="middle">切换 CPU 兜底</text>
+          <text class="fs sm" x="306" y="317" text-anchor="middle">自动重试 1 次</text>
+        </g>
+        <g class="step-node" style="--s:6">
+          <rect class="fn red" x="18" y="420" width="188" height="74" rx="18"/>
+          <text class="ft sm" x="112" y="452" text-anchor="middle">内存不足保护</text>
+          <text class="fs sm" x="112" y="476" text-anchor="middle">关闭引擎防闪退</text>
+        </g>
+        <g class="step-node" style="--s:6">
+          <rect class="fn dark" x="226" y="420" width="572" height="74" rx="18"/>
+          <text class="ft sm w" x="512" y="453" text-anchor="middle">接入 ADK 统一流式输出</text>
+          <text class="fs sm w" x="512" y="477" text-anchor="middle">自动拆分思考过程与正文（单次上限 12,000 字符）</text>
+        </g>
+
+        <text class="flab green" x="417" y="114" text-anchor="middle">否</text>
+        <text class="flab" x="290" y="224" text-anchor="end">是</text>
+        <text class="flab red" x="527" y="216" text-anchor="middle">失败</text>
+        <text class="flab red" x="623" y="289" text-anchor="middle">是</text>
+        <text class="flab green" x="720" y="388" text-anchor="middle">正常</text>
+
+        <rect class="zone red" x="854" y="68" width="772" height="62" rx="16"/>
+        <text class="fs" x="1240" y="105" text-anchor="middle" style="fill:#c5221f;font-weight:750">手机内存 &lt; 6 GB 时，禁止两个大模型同时驻留内存</text>
+        <g class="step-node" style="--s:1">
+          <rect class="fn green" x="866" y="168" width="280" height="96" rx="20"/>
+          <text class="ft sm" x="1006" y="205" text-anchor="middle">对话模型</text>
+          <text class="fs sm" x="1006" y="232" text-anchor="middle">整轮对话期间锁定</text>
+          <text class="fs sm" x="1006" y="253" text-anchor="middle">防止中途被卸载</text>
+        </g>
+        <g class="step-node" style="--s:1">
+          <rect class="fn blue" x="1346" y="168" width="280" height="96" rx="20"/>
+          <text class="ft sm" x="1486" y="205" text-anchor="middle">语义向量模型</text>
+          <text class="fs sm" x="1486" y="232" text-anchor="middle">纯 CPU 独立运行</text>
+          <text class="fs sm" x="1486" y="253" text-anchor="middle">按需加载与关闭</text>
+        </g>
+        <text class="flab red" x="1246" y="213" text-anchor="middle">低内存时互斥</text>
+        <g class="step-node" style="--s:3">
+          <rect class="fn" x="866" y="300" width="362" height="92" rx="18"/>
+          <text class="ft sm" x="1047" y="335" text-anchor="middle">开始对话时</text>
+          <text class="fs sm" x="1047" y="361" text-anchor="middle">内存不足先卸载向量模型</text>
+          <text class="fs sm" x="1047" y="382" text-anchor="middle">优先保证对话不中断</text>
+        </g>
+        <g class="step-node" style="--s:4">
+          <rect class="fn" x="1264" y="300" width="362" height="92" rx="18"/>
+          <text class="ft sm" x="1445" y="335" text-anchor="middle">对话期间需要搜索</text>
+          <text class="fs sm" x="1445" y="361" text-anchor="middle">即时查询：暂用关键词搜索</text>
+          <text class="fs sm" x="1445" y="382" text-anchor="middle">后台建索引：等对话结束再切换</text>
+        </g>
+        <g class="step-node" style="--s:6">
+          <rect class="fn dark" x="866" y="420" width="760" height="74" rx="18"/>
+          <text class="ft sm w" x="1246" y="453" text-anchor="middle">用完自动释放内存</text>
+          <text class="fs sm w" x="1246" y="477" text-anchor="middle">对话空闲 30 秒 · 向量空闲 15 秒 · 系统内存吃紧时自动卸载（使用中跳过）</text>
+        </g>
+      </svg>
+    </div>
+  </div>
+  <div class="foot"><div class="brand"><img src="img/logo.svg" alt="">Looma · 技术价值</div><div class="pg"></div></div>
+  <aside class="notes">这页是端侧模型的完整调度逻辑，可以快速看两条线：左边是 GPU 报错就自动记下指纹切 CPU，右边是低内存手机里对话模型和向量模型怎么互斥以及用完怎么自动释放。</aside>
+</section>
+
+<!-- ============ 17 M3E ============ -->
+<section class="slide" data-title="M3E" style="--bg: var(--lav)">
+  <svg class="shape" data-shape="clover4" data-morph="clover4>cookie12>flower>sunny" data-rot="45" data-fill="#cfbdfb" style="left:1080px;top:120px;width:820px;height:820px"></svg>
+  <div class="phone rise" style="left:1080px;top:270px;width:270px;height:564px;--rot:-6deg"><picture><source srcset="img/m3e-vault.webp" type="image/webp"><img src="img/m3e-vault.png" decoding="async" alt="Cookie9Sided 曲奇徽章与暖色主题"></picture></div>
+  <div class="phone rise" style="left:1318px;top:196px;width:278px;height:582px;--rot:-1deg"><picture><source srcset="img/m3e-home.webp" type="image/webp"><img src="img/m3e-home.png" decoding="async" alt="暖黄动态取色首页"></picture></div>
+  <div class="phone-gif rise" style="left:1560px;top:128px;width:296px;height:622px;--rot:4deg"><picture class="demo-poster"><source srcset="img/m3e-search-poster.webp" type="image/webp"><img src="img/m3e-search-poster.png" alt="搜索栏 60fps 弹簧展开动效"></picture><video class="demo-loop" data-gif="img/m3e-search.gif" loop muted playsinline preload="none" aria-label="搜索栏 60fps 弹簧展开动效"><source src="media/m3e-search.mp4" type="video/mp4"></video></div>
+  <div class="abs" style="left:112px;top:84px;width:930px">
+    <span class="eyebrow rise" style="--dot:var(--indigo)"><i></i><span class="zh">02 · 技术价值 · M3E</span></span>
+    <h2 class="title md rise" style="margin-top:20px;font-size:62px;line-height:1.12">Google Material 3 Expressive<br>不只是<span class="hl">好看</span></h2>
+    <div class="m3e" style="margin-top:28px;gap:18px">
+      <div class="card rise" style="padding:24px 26px"><div class="m3i" style="background:var(--sky);width:74px;height:74px;border-radius:24px"><svg class="shape" data-shape="cookie9" data-fill="var(--blue)" style="left:12px;top:12px;right:12px;bottom:12px;width:auto;height:auto"></svg></div><div><h3 style="font-size:27px">曲奇形状徽章</h3><p style="font-size:20.5px">右侧引导页顶部的 <code>Cookie9Sided</code>，用几何形状突出焦点。</p></div></div>
+      <div class="card rise" style="padding:24px 26px"><div class="m3i" style="background:var(--rose);width:74px;height:74px;border-radius:24px"><span class="ms" style="color:var(--red);font-size:38px">palette</span></div><div><h3 style="font-size:27px">动态取色与深色</h3><p style="font-size:20.5px">Android 12+ 壁纸动态取色（如图中暖黄主题），浅深色统一。</p></div></div>
+      <div class="card rise" style="padding:24px 26px"><div class="m3i" style="background:var(--mint);width:74px;height:74px;border-radius:24px"><span class="ms" style="color:var(--green);font-size:38px">animation</span></div><div><h3 style="font-size:27px">丝滑弹簧动效</h3><p style="font-size:20.5px"><code>MotionScheme.expressive()</code> 驱动搜索栏连贯形变与自然回弹，右侧为 60fps 实录；含 11 处波浪加载器。</p></div></div>
+      <div class="card rise" style="padding:24px 26px"><div class="m3i" style="background:var(--butter);width:74px;height:74px;border-radius:24px"><span class="ms" style="color:#b07d00;font-size:38px">smart_button</span></div><div><h3 style="font-size:27px">Expressive 新控件</h3><p style="font-size:20.5px">对话栏用分体胶囊按钮（<code>SplitButton</code>），格式栏用连接按钮组。</p></div></div>
+    </div>
+    <div class="m3e-note rise">
+      <span>预测性返回</span>
+      <span>共享元素过渡</span>
+      <span>排版 Token 由 CI 自动检查</span>
+    </div>
+  </div>
+  <div class="foot"><div class="brand"><img src="img/logo.svg" alt="">Looma · 技术价值</div><div class="pg"></div></div>
+  <aside class="notes">界面采用 Google 最新的 Material 3 Expressive 设计语言，不只是为了好看，也是为了让人更快找到关键元素。右侧展示了实际的暖色动态取色效果：最左边引导页顶部是九边曲奇形状 Cookie9Sided，中间是暖黄配色的首页，最右边是真机 60fps 录制的搜索栏动效——借助 MotionScheme.expressive() 弹簧曲线，搜索框展开和收起的形变连贯、回弹跟手，不生硬。另外全应用还有 11 处波浪变形加载指示器、分体胶囊按钮和连接式按钮组。</aside>
+</section>
+
+<!-- ============ 18 Sync & 图床（简化动态架构图） ============ -->
+<section class="slide" data-title="同步与图床" style="--bg: var(--mint)">
+  <div class="phone rise" style="left:1180px;top:200px;width:320px;height:643px;--rot:-5deg"><picture><source srcset="img/sync-preview.webp" type="image/webp"><img src="img/sync-preview.png" decoding="async" alt=""></picture></div>
+  <div class="phone rise" style="left:1500px;top:150px;width:330px;height:663px;--rot:4deg"><picture><source srcset="img/sync.webp" type="image/webp"><img src="img/sync.png" decoding="async" alt=""></picture></div>
+  <div class="abs" style="left:112px;top:84px;width:1032px">
+    <span class="eyebrow rise" style="--dot:var(--green)"><i></i><span class="zh">02 · 技术价值 · 同步与图床</span></span>
+    <h2 class="title md rise" style="margin-top:20px">同步，<span class="hl">不需要应用账号</span></h2>
+
+    <div class="flow-canvas rise" style="margin-top:22px;padding:16px 18px">
+      <div class="flow-legend">
+        <span><i style="--c:#19b94e"></i>正常同步</span>
+        <span><i class="dash" style="--c:#fa4438"></i>冲突保护</span>
+      </div>
+      <svg class="flow-svg" viewBox="0 0 996 520" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="三方同步决策与并发传输流程图">
+        <defs>
+          <marker id="s-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.2" markerHeight="6.2" orient="auto-start-reverse"><path d="M1 1.5 L8.5 5 L1 8.5 z" fill="rgba(21,23,28,0.72)"/></marker>
+          <marker id="s-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.2" markerHeight="6.2" orient="auto-start-reverse"><path d="M1 1.5 L8.5 5 L1 8.5 z" fill="#258bfd"/></marker>
+          <marker id="s-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.2" markerHeight="6.2" orient="auto-start-reverse"><path d="M1 1.5 L8.5 5 L1 8.5 z" fill="#19b94e"/></marker>
+          <marker id="s-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.2" markerHeight="6.2" orient="auto-start-reverse"><path d="M1 1.5 L8.5 5 L1 8.5 z" fill="#c77d00"/></marker>
+          <marker id="s-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.2" markerHeight="6.2" orient="auto-start-reverse"><path d="M1 1.5 L8.5 5 L1 8.5 z" fill="#fa4438"/></marker>
+        </defs>
+
+        <path class="fw" d="M188 106 L210 106 Q218 106 218 114 L218 182 Q218 190 226 190 L234 190" marker-end="url(#s-arr)"/>
+        <path class="fw" d="M188 214 L234 214" marker-end="url(#s-arr)"/>
+        <path class="fw" d="M188 322 L210 322 Q218 322 218 314 L218 246 Q218 238 226 238 L234 238" marker-end="url(#s-arr)"/>
+        <path class="fw thin dash" d="M188 416 L325 416 Q333 416 333 408 L333 288" marker-end="url(#s-arr)"/>
+
+        <path class="fw blue" d="M414 176 L432 176 Q440 176 440 168 L440 106 Q440 98 448 98 L456 98" marker-end="url(#s-blue)"/>
+        <path class="fw green" d="M414 202 L456 202" marker-end="url(#s-green)"/>
+        <path class="fw amber" d="M414 228 L432 228 Q440 228 440 236 L440 296 Q440 304 448 304 L456 304" marker-end="url(#s-amber)"/>
+        <path class="fw red" d="M414 254 L428 254 Q436 254 436 262 L436 396 Q436 404 444 404 L456 404" marker-end="url(#s-red)"/>
+
+        <path class="fw blue" d="M724 98 L774 98" marker-end="url(#s-blue)"/>
+        <path class="fw green" d="M876 164 L876 206" marker-end="url(#s-green)"/>
+        <path class="fw green" d="M876 320 L876 362" marker-end="url(#s-green)"/>
+        <path class="fw red dash" d="M774 144 L756 144 Q748 144 748 152 L748 296 Q748 304 740 304 L724 304" marker-end="url(#s-red)"/>
+        <path class="fw green thin" d="M724 202 L732 202 Q740 202 740 210 L740 400 Q740 408 748 408 L774 408" marker-end="url(#s-green)"/>
+
+        <path class="fd blue" style="--d:0" d="M414 176 L440 176 L440 98 L774 98"/>
+        <path class="fd green" style="--d:1" d="M876 164 L876 362"/>
+        <path class="fd red" style="--d:3" d="M774 144 L748 144 L748 304 L724 304"/>
+        <circle class="fp" r="4.2" fill="#258bfd" style="--dur:2.8s;--d:0;offset-path:path('M188 214 L440 214 L440 98 L774 98')"/>
+        <circle class="fp" r="4.2" fill="#19b94e" style="--dur:2.2s;--d:1;offset-path:path('M876 164 L876 362')"/>
+        <circle class="fp" r="4" fill="#fa4438" style="--dur:2.6s;--d:2;offset-path:path('M774 144 L748 144 L748 304 L724 304')"/>
+
+        <g class="step-node" style="--s:0">
+          <rect class="fn soft" x="16" y="68" width="172" height="76" rx="16"/>
+          <text class="ft sm" x="102" y="102" text-anchor="middle">本地文件</text>
+          <text class="fs sm" x="102" y="127" text-anchor="middle">大小 · 时间 · 哈希</text>
+          <rect class="fn soft" x="16" y="176" width="172" height="76" rx="16"/>
+          <text class="ft sm" x="102" y="210" text-anchor="middle">云端存储</text>
+          <text class="fs sm" x="102" y="235" text-anchor="middle">R2 / S3 · 版本号</text>
+          <rect class="fn soft" x="16" y="284" width="172" height="76" rx="16"/>
+          <text class="ft sm" x="102" y="318" text-anchor="middle">上次记录</text>
+          <text class="fs sm" x="102" y="343" text-anchor="middle">本地同步快照</text>
+          <rect class="fn" x="16" y="382" width="172" height="68" rx="14" stroke-dasharray="5 4"/>
+          <text class="fs" x="102" y="411" text-anchor="middle" style="fill:#15171c;font-weight:750">对比前检查</text>
+          <text class="fs sm" x="102" y="434" text-anchor="middle" style="font-size:12.5px">避重名 · 刚改重算</text>
+        </g>
+
+        <g class="step-node" style="--s:1">
+          <rect class="fn dark" x="234" y="140" width="180" height="148" rx="22"/>
+          <text class="ft sm w" x="324" y="186" text-anchor="middle">三方对比</text>
+          <text class="fs sm w" x="324" y="214" text-anchor="middle">决定每个文件怎么处理</text>
+          <text class="ft lg" x="324" y="246" text-anchor="middle" style="fill:#fec911">10 种动作</text>
+          <text class="fs sm w" x="324" y="270" text-anchor="middle" style="font-size:12.5px">首次只预览不删除</text>
+        </g>
+
+        <g class="step-node" style="--s:2">
+          <rect class="fn blue" x="456" y="60" width="268" height="78" rx="16"/>
+          <text class="ft sm" x="590" y="93" text-anchor="middle">只有一边改了</text>
+          <text class="fs sm" x="590" y="119" text-anchor="middle">直接上传或下载</text>
+          <rect class="fn green" x="456" y="162" width="268" height="80" rx="16"/>
+          <text class="ft sm" x="590" y="196" text-anchor="middle">两边内容一致</text>
+          <text class="fs sm" x="590" y="222" text-anchor="middle">只更新记录，不传文件</text>
+          <rect class="fn amber" x="456" y="266" width="268" height="78" rx="16"/>
+          <text class="ft sm" x="590" y="299" text-anchor="middle">两边都改了</text>
+          <text class="fs sm" x="590" y="325" text-anchor="middle">另存冲突副本，两份都留</text>
+          <rect class="fn red" x="456" y="366" width="268" height="78" rx="16"/>
+          <text class="ft sm" x="590" y="399" text-anchor="middle">云端已删除</text>
+          <text class="fs sm" x="590" y="425" text-anchor="middle">本地移入回收站，可还原</text>
+        </g>
+
+        <g class="step-node" style="--s:3">
+          <rect class="fn indigo" x="774" y="60" width="204" height="104" rx="18"/>
+          <text class="ft sm" x="876" y="94" text-anchor="middle">防覆盖校验</text>
+          <text class="fs sm" x="876" y="121" text-anchor="middle">写入前核对云端版本</text>
+          <text class="fs sm" x="876" y="142" text-anchor="middle">兼容 R2 弱 ETag</text>
+        </g>
+        <g class="step-node" style="--s:4">
+          <rect class="fn green" x="774" y="206" width="204" height="114" rx="18"/>
+          <text class="ft sm" x="876" y="242" text-anchor="middle">4 路并行传输</text>
+          <text class="fs sm" x="876" y="269" text-anchor="middle">后台持续运行</text>
+          <text class="fs sm" x="876" y="292" text-anchor="middle">连错 3 次安全中止</text>
+        </g>
+        <g class="step-node" style="--s:5">
+          <rect class="fn dark" x="774" y="362" width="204" height="84" rx="18"/>
+          <text class="ft sm w" x="876" y="399" text-anchor="middle">更新本地记录</text>
+          <text class="fs sm w" x="876" y="425" text-anchor="middle">每 100 条批量写入</text>
+        </g>
+
+        <text class="flab red" x="748" y="226" text-anchor="middle" transform="rotate(-90 748 226)">云端已被改</text>
+        <text class="fs sm" x="498" y="492" text-anchor="middle">兼容 Obsidian Remotely Save 未加密目录 · 进度由系统前台通知展示</text>
+      </svg>
+    </div>
+
+    <div class="card bed rise" style="margin-top:16px;padding:20px 28px;border-radius:28px">
+      <div class="icon-badge" style="--tint:var(--sky);width:64px;height:64px;border-radius:20px"><span class="ms" style="color:var(--blue);font-size:34px">image</span></div>
+      <div><h3 style="font-size:26px;margin-bottom:2px">S3 图床</h3><p style="font-size:19px">图片按内容哈希命名、签名上传，太大的图先降采样</p></div>
+      <div class="key" style="padding:12px 18px;font-size:17px"><span class="ms" style="font-size:30px">key</span><span>密钥存 Android Keystore<br>加密保存</span></div>
+    </div>
+  </div>
+  <div class="foot"><div class="brand"><img src="img/logo.svg" alt="">Looma · 技术价值</div><div class="pg"></div></div>
+  <aside class="notes">同步直接连你自己的 Cloudflare R2 或 S3 兼容存储，不用注册 Looma 账号。核心是三方对比：本地文件、云端存储、上次同步记录。单边改动直接传，内容一致不重传，两边都改另存冲突副本，云端删掉的本地文件先放回收站。首次同步只预览不删文件；上传前会核对云端版本号，已兼容 R2 的弱 ETag，发现远端刚被改过立刻转成冲突副本不覆盖。图床走独立上传，所有密钥都存在 Keystore 里加密。</aside>
+</section>
+
+<!-- ============ 19 工程质量 ============ -->
+<section class="slide" data-title="工程质量" style="--bg: var(--paper)">
+  <div class="pad">
+    <span class="eyebrow rise" style="--dot:var(--teal)"><i></i><span class="zh">02 · 技术价值 · 工程质量</span></span>
+    <h2 class="title md rise" style="margin-top:22px">性能好不好，<span class="hl" style="--hl:var(--sky-2)">让测试说了算</span></h2>
+    <div class="qa-wide">
+      <div class="card rise">
+        <table class="cmp">
+          <thead><tr><th>优化项</th><th>优化前基准</th><th>数据规模</th><th>测试通过条件</th></tr></thead>
+          <tbody>
+            <tr><td>FTS4 关键词搜索</td><td class="no">逐篇读全库 .md 扫描</td><td>2,000 篇笔记</td><td class="yes">延迟降低 ≥ 80%</td></tr>
+            <tr><td>int8 向量粗排</td><td class="no">每次全扫 float32 向量</td><td>10,000 段落</td><td class="yes">读取减少 ≥ 95%</td></tr>
+            <tr><td>两阶段精排准确度</td><td class="no">float32 精确全扫</td><td>10,000 段落</td><td class="yes">Top-20 完全一致</td></tr>
+            <tr><td>流式回答增量解析</td><td class="no">每次新字全量重解析</td><td>Agent 长回答</td><td class="yes">处理量 &lt; 全量 1%</td></tr>
+            <tr><td>Wiki 链接图构建</td><td class="no">主线程同步建图</td><td>5,000 条链接</td><td class="yes">全部移出主线程</td></tr>
+            <tr><td>Agent 一轮多工具</td><td class="no">每调用一次重扫索引</td><td>500 篇笔记</td><td class="yes">每轮仅扫描 1 次</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="col" style="gap:20px">
+        <div class="card tint rise" style="--tint:var(--sky)"><h3><span class="ms ico" style="color:var(--blue)">conveyor_belt</span>CI 流水线</h3><p>每次 PR 自动跑构建、单测、Lint、两项检查与 release 包。</p></div>
+        <div class="card tint rise" style="--tint:var(--mint)"><h3><span class="ms ico" style="color:var(--green)">bolt</span>Baseline Profile</h3><p>提前编译启动、滑动等常用代码（AOT），让 App 安装后第一次打开就跟手，不用等系统慢慢预热。</p></div>
+        <div class="card tint rise" style="--tint:var(--rose)"><h3><span class="ms ico" style="color:var(--red)">shield</span>安全加固</h3><p>防软链接逃逸、链接白名单、回收站路径校验。</p></div>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><div class="brand"><img src="img/logo.svg" alt="">Looma · 技术价值</div><div class="pg"></div></div>
+  <aside class="notes">性能这块我不想靠感觉，每个关键优化都对着“优化前的基准”写进了 JVM 测试。比如搜索是对比逐篇扫描全部两千个文件，向量粗排是对比全量读一万个 float32 向量；达不到阈值测试就直接变红。耗时操作如链接图构建也断言全部移出主线程。右边的 Baseline Profile 就是提前把启动和滑动等常用路径预编译好，不用等手机用久了才流畅。</aside>
+</section>
+
+<!-- ============ 20 大文件优化 · 现场演示 ============ -->
+<section class="slide" data-title="大文件优化" style="--bg: var(--paper)">
+  <div class="pad">
+    <span class="eyebrow rise" style="--dot:var(--red)"><i></i><span class="zh">03 · 现场演示 · 大笔记</span></span>
+    <h2 class="title md rise" style="margin-top:24px">大笔记打开慢？<span class="hl" style="--hl:var(--rose-2)">先出首屏</span></h2>
+    <div class="big">
+      <div class="card rise">
+        <div class="bh"><span class="ms" style="color:var(--blue)">chrome_reader_mode</span><h3>阅读预览</h3><span class="tag">按需渲染</span></div>
+        <ul class="opt">
+          <li><b>超长笔记</b><span>先渲染开头，全文在后台补</span></li>
+          <li><b>后台解析，可取消</b><span>切换笔记时，旧的解析立即中止</span></li>
+          <li><b>按块懒加载</b><span>只组合屏幕可见的 Markdown 段落</span></li>
+          <li><b>公式异步</b><span>公式后台渲染并缓存，不堵滚动</span></li>
+        </ul>
+      </div>
+      <div class="card rise">
+        <div class="bh"><span class="ms" style="color:var(--green)">edit_note</span><h3>源码编辑</h3><span class="tag">sora-editor</span></div>
+        <ul class="opt">
+          <li><b>单一缓冲区</b><span>直接持有 sora Content，不复制全文</span></li>
+          <li><b>去掉 IDE 功能</b><span>关闭行号、行高亮、括号匹配、补全</span></li>
+          <li><b>保存防抖</b><span>停手一会儿才保存和刷新预览</span></li>
+          <li><b>增量扫描</b><span>只重扫改动之后的部分</span></li>
+        </ul>
+      </div>
+      <div class="live rise">
+        <svg class="shape" data-shape="sunny" data-morph="sunny>cookie6>verysunny" data-fill="#fa4438" style="right:36px;top:36px;width:120px;height:120px"></svg>
+        <span class="live-badge"><i></i>LIVE</span>
+        <h3>现场演示</h3>
+        <ol>
+          <li>打开超长笔记，看首屏出现</li>
+          <li>在阅读模式快速滑动到底</li>
+          <li>切到源码编辑，连续输入</li>
+          <li>切回阅读，预览已更新</li>
+        </ol>
+        <div class="watch"><b>请留意</b><span>首屏先出现，全文随后补上</span><span>滑动与输入都跟手</span><span>2 MiB 是主动保护的工程选择，不是性能上限，超限会明确提示</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><div class="brand"><img src="img/logo.svg" alt="">Looma · 现场演示</div><div class="pg"></div></div>
+  <aside class="notes">接下来真机演示。手机上的 Markdown 编辑器打开超大笔记很容易卡顿。Looma 的做法是先出首屏、全文后台补，编辑器只留一份缓冲并关掉用不上的 IDE 功能。单篇上限设在 2 MiB，需要说明这不是性能上限，而是主动做的工程选择——纯文本 2 MiB 约几十万字，设个明确阈值防止异常大文件拖垮内存或写坏内容，超限会清楚提示。（切手机投屏演示，下一页是完整流程图）</aside>
+</section>
+
+<!-- ============ 21 大笔记 · 动态流程图（略讲） ============ -->
+<section class="slide" data-title="大笔记流程图" style="--bg: var(--paper)">
+  <div class="pad" style="top:74px;right:112px;bottom:92px;left:112px">
+    <span class="eyebrow rise" style="--dot:var(--red)"><i></i><span class="zh">03 · 现场演示 · 架构流程</span></span>
+    <h2 class="title sm rise" style="margin-top:16px">阅读预览与源码编辑双管道<span class="skip-pill">可略讲</span></h2>
+
+    <div class="flow-canvas on-paper rise" style="margin-top:18px;padding:18px 26px;max-width:1260px;margin-left:auto;margin-right:auto">
+      <div class="flow-legend">
+        <span><i style="--c:#258bfd"></i>阅读预览</span>
+        <span><i style="--c:#19b94e"></i>编辑与落盘</span>
+      </div>
+      <svg class="flow-svg" viewBox="0 0 1152 652" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="大笔记阅读预览与源码编辑双管道流程图">
+        <defs>
+          <marker id="b-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.4" markerHeight="6.4" orient="auto-start-reverse"><path d="M1 1.5 L8.5 5 L1 8.5 z" fill="rgba(21,23,28,0.72)"/></marker>
+          <marker id="b-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.4" markerHeight="6.4" orient="auto-start-reverse"><path d="M1 1.5 L8.5 5 L1 8.5 z" fill="#258bfd"/></marker>
+          <marker id="b-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.4" markerHeight="6.4" orient="auto-start-reverse"><path d="M1 1.5 L8.5 5 L1 8.5 z" fill="#19b94e"/></marker>
+        </defs>
+        <rect class="zone blue" x="14" y="38" width="1124" height="276" rx="24"/>
+        <text class="lane-lbl" x="34" y="66" style="fill:#1967d2">阅读预览（按需渲染）</text>
+        <rect class="zone green" x="14" y="356" width="1124" height="278" rx="24"/>
+        <text class="lane-lbl" x="34" y="384" style="fill:#0d7a35">源码编辑（sora-editor，不复制全文）</text>
+
+        <path class="fw blue" d="M162 180 L202 180" marker-end="url(#b-blue)"/>
+        <path class="fw blue" d="M286 126 L368 126" marker-end="url(#b-blue)"/>
+        <path class="fw blue" d="M286 234 L368 234" marker-end="url(#b-blue)"/>
+        <path class="fw thin dash" style="stroke:#258bfd" d="M582 126 L636 126 Q646 126 646 136 L646 160 Q646 170 656 170 L670 170" marker-end="url(#b-blue)"/>
+        <path class="fw blue" d="M582 234 L636 234 Q646 234 646 224 L646 200 Q646 190 656 190 L670 190" marker-end="url(#b-blue)"/>
+        <path class="fw blue" d="M888 180 L928 180" marker-end="url(#b-blue)"/>
+        <path class="fw blue thin dash" d="M475 170 L475 196" marker-end="url(#b-blue)"/>
+
+        <path class="fw green" d="M258 484 L284 484 Q294 484 294 474 L294 450 Q294 440 304 440 L322 440" marker-end="url(#b-green)"/>
+        <path class="fw green" d="M258 510 L284 510 Q294 510 294 520 L294 548 Q294 558 304 558 L322 558" marker-end="url(#b-green)"/>
+        <path class="fw green" d="M588 440 L636 440" marker-end="url(#b-green)"/>
+        <path class="fw green" d="M588 558 L628 558" marker-end="url(#b-green)"/>
+        <path class="fw green" d="M858 558 L900 558" marker-end="url(#b-green)"/>
+        <path class="fw green dash" d="M779 400 L779 234" marker-end="url(#b-blue)"/>
+
+        <path class="fd blue" style="--d:0" d="M162 180 L202 180 M286 126 L368 126 M582 126 L646 126 L646 170 L670 170"/>
+        <path class="fd blue" style="--d:2" d="M286 234 L368 234 M582 234 L646 234 L646 190 L670 190 M888 180 L928 180"/>
+        <path class="fd green" style="--d:1" d="M258 510 L294 510 L294 558 L900 558"/>
+        <path class="fd green" style="--d:3" d="M779 400 L779 234"/>
+        <circle class="fp" r="4.5" fill="#258bfd" style="--dur:2.8s;--d:0;offset-path:path('M162 180 L286 180 L286 126 L646 126 L646 170 L670 170 L928 170')"/>
+        <circle class="fp" r="4.5" fill="#19b94e" style="--dur:3.0s;--d:1;offset-path:path('M258 510 L294 510 L294 558 L900 558')"/>
+        <circle class="fp" r="4" fill="#19b94e" style="--dur:2.4s;--d:2;offset-path:path('M779 400 L779 234')"/>
+
+        <g class="step-node" style="--s:0">
+          <rect class="fn soft" x="30" y="132" width="132" height="96" rx="18"/>
+          <text class="ft sm" x="96" y="174" text-anchor="middle">打开笔记</text>
+          <text class="fs sm" x="96" y="200" text-anchor="middle">保护阈值 2 MiB</text>
+        </g>
+        <g class="step-node" style="--s:1">
+          <polygon class="fn amber" points="286,126 358,180 286,234 214,180"/>
+          <text class="fs" x="286" y="175" text-anchor="middle" style="fill:#15171c;font-weight:800">超 256K</text>
+          <text class="fs sm" x="286" y="196" text-anchor="middle" style="fill:#3f4450">字符?</text>
+        </g>
+        <g class="step-node" style="--s:2">
+          <rect class="fn blue" x="368" y="82" width="214" height="88" rx="18"/>
+          <text class="ft sm" x="475" y="116" text-anchor="middle">先开首屏</text>
+          <text class="fs sm" x="475" y="142" text-anchor="middle">只渲染前 4,096 字符</text>
+          <text class="fs sm" x="475" y="161" text-anchor="middle">避开未闭合 $$ 公式</text>
+        </g>
+        <g class="step-node" style="--s:3">
+          <rect class="fn" x="368" y="196" width="214" height="88" rx="18"/>
+          <text class="ft sm" x="475" y="230" text-anchor="middle">后台解析全文</text>
+          <text class="fs sm" x="475" y="256" text-anchor="middle">不卡主线程</text>
+          <text class="fs sm" x="475" y="275" text-anchor="middle">切笔记立刻取消</text>
+        </g>
+        <g class="step-node" style="--s:4">
+          <rect class="fn blue" x="670" y="128" width="218" height="104" rx="20"/>
+          <text class="ft sm" x="779" y="166" text-anchor="middle">按块懒加载</text>
+          <text class="fs sm" x="779" y="193" text-anchor="middle">LazyColumn 仅渲染</text>
+          <text class="fs sm" x="779" y="214" text-anchor="middle">屏幕可见段落</text>
+        </g>
+        <g class="step-node" style="--s:5">
+          <rect class="fn soft" x="928" y="128" width="190" height="104" rx="20"/>
+          <text class="ft sm" x="1023" y="166" text-anchor="middle">公式异步渲染</text>
+          <text class="fs sm" x="1023" y="193" text-anchor="middle">RaTeX 缓存 64 条</text>
+          <text class="fs sm" x="1023" y="214" text-anchor="middle">分批刷新防卡顿</text>
+        </g>
+        <g class="step-node" style="--s:1">
+          <rect class="fn green" x="30" y="444" width="228" height="108" rx="20"/>
+          <text class="ft sm" x="144" y="481" text-anchor="middle">单一文本缓冲</text>
+          <text class="fs sm" x="144" y="508" text-anchor="middle">全应用共用一份草稿</text>
+          <text class="fs sm" x="144" y="530" text-anchor="middle">关掉行号高亮补全</text>
+        </g>
+        <g class="step-node" style="--s:2">
+          <rect class="fn" x="322" y="400" width="266" height="80" rx="16"/>
+          <text class="ft sm" x="455" y="434" text-anchor="middle">格式栏增量扫描</text>
+          <text class="fs sm" x="455" y="460" text-anchor="middle">停顿 48 ms · 只扫改动后</text>
+        </g>
+        <g class="step-node" style="--s:3">
+          <rect class="fn" x="636" y="400" width="286" height="80" rx="16"/>
+          <text class="ft sm" x="779" y="434" text-anchor="middle">停顿 1.5 s 刷新预览</text>
+          <text class="fs sm" x="779" y="460" text-anchor="middle">超大笔记编辑期暂停重建</text>
+        </g>
+        <g class="step-node" style="--s:4">
+          <rect class="fn green" x="322" y="512" width="266" height="88" rx="18"/>
+          <text class="ft sm" x="455" y="548" text-anchor="middle">自动保存</text>
+          <text class="fs sm" x="455" y="575" text-anchor="middle">停输 2 秒存 · 15 秒强存</text>
+        </g>
+        <g class="step-node" style="--s:5">
+          <rect class="fn green" x="628" y="512" width="230" height="88" rx="18"/>
+          <text class="ft sm" x="743" y="548" text-anchor="middle">排队防并发</text>
+          <text class="fs sm" x="743" y="575" text-anchor="middle">保存与重命名按序执行</text>
+        </g>
+        <g class="step-node" style="--s:6">
+          <rect class="fn dark" x="900" y="512" width="218" height="88" rx="18"/>
+          <text class="ft sm w" x="1009" y="548" text-anchor="middle">安全写入磁盘</text>
+          <text class="fs sm w" x="1009" y="575" text-anchor="middle">SHA-256 防外部覆盖</text>
+        </g>
+
+        <text class="flab blue" x="326" y="118" text-anchor="middle">是</text>
+        <text class="flab" x="326" y="254" text-anchor="middle">否</text>
+        <text class="flab blue" x="628" y="118" text-anchor="middle">首屏先出</text>
+        <text class="flab green" x="779" y="338" text-anchor="middle">停顿后更新预览</text>
+      </svg>
+    </div>
+  </div>
+  <div class="foot"><div class="brand"><img src="img/logo.svg" alt="">Looma · 现场演示</div><div class="pg"></div></div>
+  <aside class="notes">这页是大笔记阅读预览和源码编辑两条管道的配合方式，时间紧可以略讲，有兴趣的老师提问时可以随时切回来看。</aside>
+</section>
+
+<!-- ============ 22 开源社区 ============ -->
+<section class="slide" data-title="开源社区" style="--bg: var(--sky)">
+  <svg class="shape" data-shape="flower" data-fill="rgba(255,255,255,.5)" style="left:1560px;top:-180px;width:560px;height:560px"></svg>
+  <div class="pad">
+    <span class="eyebrow rise" style="--dot:var(--blue)"><i></i><span class="zh">04 · 开源社区贡献</span></span>
+    <h2 class="title md rise" style="margin-top:24px">开源这件事，我做了<span class="hl">三层</span></h2>
+    <div class="oss">
+      <div class="card rise">
+        <div class="icon-badge" style="--tint:var(--mint)"><span class="ms" style="color:var(--green)">person</span></div>
+        <h3>对用户</h3>
+        <ul class="ticks"><li>GPL-3.0，自由软件</li><li>数据是开放的 Markdown，不锁定</li><li>兼容 Obsidian 与 Remotely Save 生态</li><li>中英双语界面与文档</li></ul>
+      </div>
+      <div class="card rise">
+        <div class="icon-badge" style="--tint:var(--butter)"><span class="ms" style="color:#b07d00">groups</span></div>
+        <h3>对贡献者</h3>
+        <ul class="ticks"><li>CONTRIBUTING · 行为准则 2.1 · SECURITY</li><li>Issue / PR 模板，Dependabot</li><li>每个 PR 走完整 CI</li><li>文档中英双语，还带示例笔记库</li></ul>
+      </div>
+      <div class="card rise">
+        <div class="icon-badge" style="--tint:var(--lav)"><span class="ms" style="color:var(--indigo)">extension</span></div>
+        <h3>对开发者</h3>
+        <ul class="ticks"><li><code>LiteRtLmAdkModel</code>：ADK × LiteRT-LM 适配</li><li>int8 向量索引 + 精确重排</li><li>Ktor + SigV4 的 S3 同步引擎</li><li>流式增量 Markdown 渲染</li></ul>
+      </div>
+    </div>
+    <div class="ossbar rise">
+      <div><b>GPL-3.0</b><span>自由软件</span></div>
+      <div><b>双语</b><span>界面与文档</span></div>
+      <div><b>CI</b><span>每个 PR 全量检查</span></div>
+      <div><b>兼容</b><span>Obsidian 生态</span></div>
+      <div><b>5</b><span>个正式版本</span></div>
+    </div>
+  </div>
+  <div class="foot"><div class="brand"><img src="img/logo.svg" alt="">Looma · 开源社区贡献</div><div class="pg"></div></div>
+  <aside class="notes">开源我分三层想。对用户，它是 GPL-3.0，数据是开放格式，不锁定。对想参与的人，贡献指南、行为准则、模板、CI 都齐了，文档双语。对开发者，几个组件能直接参考：端侧模型适配器、量化向量索引、S3 同步引擎、流式渲染。</aside>
+</section>
+
+<!-- ============ 23 迭代历程 ============ -->
+<section class="slide" data-title="迭代历程" style="--bg: var(--butter)">
+  <div class="pad">
+    <span class="eyebrow rise" style="--dot:#b07d00"><i></i><span class="zh">04 · 开源社区贡献 · 迭代</span></span>
+    <h2 class="title md rise" style="margin-top:24px">从 10 月底到现在，<span class="hl" style="--hl:var(--butter-2)">发了 5 个版本</span></h2>
+    <div class="tl">
+      <div class="tl-line"></div>
+      <div class="tl-item rise" style="--c:var(--ink-3)"><i></i><b>10-28</b><h4>首次提交</h4><p>项目启动</p></div>
+      <div class="tl-item rise" style="--c:var(--blue)"><i></i><b>v0.1.0 · 11-14</b><h4>笔记库</h4><p>双链与反链<br>LaTeX · 回收站</p></div>
+      <div class="tl-item rise" style="--c:var(--green)"><i></i><b>v0.2.0 · 11-30</b><h4>AI 与同步</h4><p>语义检索 · Weave<br>Ask · 同步 · 图床</p></div>
+      <div class="tl-item rise" style="--c:var(--yellow)"><i></i><b>v0.3.0 · 11-30</b><h4>瘦身</h4><p>只打包 arm64<br>APK 72 → 30 MB</p></div>
+      <div class="tl-item rise" style="--c:var(--red)"><i></i><b>v0.4.0 · 12-09</b><h4>重构</h4><p>分层重构<br>Baseline Profile<br>移除 Firebase</p></div>
+      <div class="tl-item rise" style="--c:var(--indigo)"><i></i><b>v0.5.0 · 12-23</b><h4>ADK 重建</h4><p>ADK Agent<br>端侧 LiteRT-LM<br>同步重建</p></div>
+    </div>
+    <div class="tl-note rise"><span class="ms">history_edu</span>每个版本都有双语更新日志，版本号按语义化版本走</div>
+  </div>
+  <div class="foot"><div class="brand"><img src="img/logo.svg" alt="">Looma · 开源社区贡献</div><div class="pg"></div></div>
+  <aside class="notes">时间线简单过一下：10 月底起步，0.1 先把笔记库做出来，0.2 加语义检索、Weave、问答和同步，0.3 是同日补发的 arm64 瘦身版，0.4 重构并移除了 Firebase，0.5 用 ADK 重建了 Agent、把模型搬到端侧。每个版本都有双语更新日志。</aside>
+</section>
+
+<!-- ============ 24 总结 ============ -->
+<section class="slide" data-title="总结" style="--bg: var(--paper)">
+  <div class="pad">
+    <span class="eyebrow rise" style="--dot:var(--ink)"><i></i><span class="zh">总结</span></span>
+    <h2 class="title md rise" style="margin-top:24px">回到开头<span class="hl">那三个问题</span></h2>
+    <div class="sum-clean">
+      <div class="card tint rise" style="--tint:var(--lav)">
+        <span class="k">数据归属</span>
+        <h3>卸掉 Looma，<br>笔记还在原文件夹里</h3>
+        <ul class="ticks">
+          <li>每篇都是普通 UTF-8 <code>.md</code> 文件</li>
+          <li>Obsidian、Git 可直接打开同一个库</li>
+          <li>数据库与向量索引坏了也能重建</li>
+        </ul>
+        <div class="sk-end">纯文件，不锁定<span>同步直接连你自己的 R2 / S3</span></div>
+      </div>
+      <div class="card tint rise" style="--tint:var(--mint)">
+        <span class="k">离线 AI</span>
+        <h3>开飞行模式，<br>照样能搜能问</h3>
+        <ul class="ticks">
+          <li>语义搜索、Weave 与 ADK 全链路离线</li>
+          <li>只读工具 + 隔离返回，不改原文</li>
+          <li>GPU 失败回退 CPU、低内存互斥防崩溃</li>
+        </ul>
+        <div class="sk-end">0 云端依赖（端侧模式）<span>无第三方追踪 SDK · 笔记全程留在本机</span></div>
+      </div>
+      <div class="card tint rise" style="--tint:var(--butter)">
+        <span class="k">开源贡献</span>
+        <h3>代码开源，还有模块能直接拆走用</h3>
+        <ul class="ticks">
+          <li><code>LiteRtLmAdkModel</code> 端侧适配器</li>
+          <li>int8 粗排 + float32 精排向量索引</li>
+          <li>Ktor + SigV4 同步引擎与流式渲染</li>
+        </ul>
+        <div class="sk-end">4 个可独立借鉴的实现<span>GPL-3.0 · 完整 CI · 双语文档</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><div class="brand"><img src="img/logo.svg" alt="">Looma · 总结</div><div class="pg"></div></div>
+  <aside class="notes">最后回到开头那三个问题。第一，数据归属：卸掉 Looma，你的笔记还是那个文件夹里的 .md 文件。第二，离线 AI：开了飞行模式，语义搜索、Weave 和 ADK 助手都能照常工作，端侧模式下零云端依赖，没有第三方追踪。第三，开源贡献：不止把代码放出来，还留下了端侧适配器、两阶段向量索引、同步引擎和流式渲染这四个可以单独拿去参考的实现。</aside>
+</section>
+
+<!-- ============ 25 致谢 ============ -->
+<section class="slide s-end" data-title="致谢" style="--bg: var(--lav)">
+  <svg class="shape" data-shape="cookie12" data-morph="cookie12>flower>clover4>sunny" data-fill="#ffffff" style="left:1060px;top:90px;width:900px;height:900px"></svg>
+  <svg class="shape pop bob" data-shape="sunny" data-fill="var(--yellow)" style="left:980px;top:700px;width:160px;height:160px"></svg>
+  <svg class="shape pop" data-shape="clover4" data-rot="20" data-fill="var(--green)" style="left:1800px;top:120px;width:110px;height:110px"></svg>
+  <div class="abs pop tilt" style="left:1700px;top:900px;width:170px;height:72px;border-radius:999px;background:var(--red);--rot:-18deg"></div>
+  <div class="qr-card rise" role="button" tabindex="0" aria-label="翻转二维码切换 GitHub 与校内 Release" aria-pressed="false">
+    <div class="qr-inner">
+      <div class="qr-face qr-front">
+        <img src="img/qr.svg" alt="GitHub 仓库二维码">
+        <span class="qr-tag">GitHub 开源仓库</span>
+        <a href="https://github.com/POLARIS0824/Looma" target="_blank" rel="noopener">github.com/POLARIS0824/Looma</a>
+      </div>
+      <div class="qr-face qr-back">
+        <img src="img/qr-hust.svg" alt="HUST 校内 Release 二维码">
+        <span class="qr-tag">校内镜像 · Releases</span>
+        <a href="https://git.hust.edu.cn/U202414596/Looma-app/-/releases" target="_blank" rel="noopener">git.hust.edu.cn/U202414596/<br>Looma-app/-/releases</a>
+      </div>
+    </div>
+  </div>
+  <div class="qr-hint rise" data-front-text="按下一页或点击卡片 · 查看校内 Release" data-back-text="">按下一页或点击卡片 · 查看校内 Release</div>
+  <div class="abs" style="left:112px;top:200px;width:900px">
+    <img class="rise" src="img/logo.svg" style="width:120px;height:120px" alt="">
+    <h2 class="title xl rise" style="margin-top:40px;font-size:160px">谢谢</h2>
+    <p class="title md rise" style="margin-top:12px">欢迎各位老师<span class="hl">提问</span></p>
+    <p class="lead rise" style="margin-top:40px">Looma · Weave your thoughts.</p>
+  </div>
+  <aside class="notes">我讲完了，谢谢各位老师。右边正面是 GitHub 开源仓库二维码，再按一下下一页（或点击二维码卡片）可以翻到校内 Release 下载页（git.hust.edu.cn/U202414596/Looma-app/-/releases），欢迎提问。</aside>
+</section>
+
+</main>
+<script src="deck.js"></script>
+<script src="embedding.js"></script>
+</body>
+</html>
