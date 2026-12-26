@@ -245,6 +245,11 @@ class SemanticSearchRepository(
                         return if (chunk.section.isEmpty()) text else "${chunk.section}\n$text"
                     }
                     val hasher = MessageDigest.getInstance("SHA-256")
+                    val dimensions = if (chunks.isEmpty()) {
+                        EmbeddingRuntime.DIMENSIONS
+                    } else {
+                        withModel { it.dimensions }
+                    }
                     store.replace(
                         id = id,
                         revision = note.revision,
@@ -267,6 +272,7 @@ class SemanticSearchRepository(
                                 throw SemanticIndexIncompleteException()
                             }
                         },
+                        dimensions = dimensions,
                     )
                 }
                 store.markSkipped(id, false)
@@ -286,10 +292,10 @@ class SemanticSearchRepository(
             if (!store.hasDocuments(vault.id)) throw SemanticIndexMissingException()
             val ids = candidates.asSequence().map { it.id }.filter { it.vaultId == vault.id }.toSet()
             if (ids.isEmpty()) return@withContext emptyList()
-            val queryVector = withModel(releaseWhenIdle = true) { embedder ->
-                embedder.query(query.cappedForModel(1024))
+            val (queryVector, expectedDimensions) = withModel(releaseWhenIdle = true) { embedder ->
+                embedder.query(query.cappedForModel(1024)) to embedder.dimensions
             }
-            check(queryVector.size == EmbeddingRuntime.DIMENSIONS && queryVector.all { it.isFinite() })
+            check(expectedDimensions > 0 && queryVector.size == expectedDimensions && queryVector.all { it.isFinite() })
 
             val checkActive = coroutineContext::ensureActive
             val stale = mutableListOf<NoteId>()

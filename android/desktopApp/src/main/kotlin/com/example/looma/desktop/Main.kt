@@ -65,6 +65,7 @@ import com.example.looma.shared.resources.desktop_tray_show
 import com.example.looma.shared.resources.dialog_save
 import com.example.looma.shared.resources.nav_back
 import java.io.File
+import kotlin.system.exitProcess
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -96,7 +97,16 @@ private class LoomaTrayIconPainter : Painter() {
     }
 }
 
-fun main() = application {
+fun main(args: Array<String>) {
+    val smokeTestOptions = parseSmokeTestOptions(args)
+    if (smokeTestOptions.enabled) {
+        val exitCode = runDesktopSmokeTest(logFile = smokeTestOptions.logFile)
+        if (exitCode != 0) {
+            exitProcess(exitCode)
+        }
+        return
+    }
+    application {
     val appPaths = remember { AppPaths() }
     val defaultVaultDir = remember { File(System.getProperty("user.home"), "Looma") }
     val (graph, vaultProvider) = remember {
@@ -159,6 +169,8 @@ fun main() = application {
         }
     }
 
+    val appIcon = remember { LoomaTrayIconPainter() }
+
     ProvideAppLocale(language = language) {
         val appName = stringResource(Res.string.app_name)
         val trayHideLabel = stringResource(Res.string.desktop_tray_hide)
@@ -186,9 +198,8 @@ fun main() = application {
         val menuKeyboardShortcutsLabel = stringResource(Res.string.desktop_menu_keyboard_shortcuts)
 
         if (isTraySupported) {
-            val trayIcon = remember { LoomaTrayIconPainter() }
             Tray(
-                icon = trayIcon,
+                icon = appIcon,
                 tooltip = appName,
                 onAction = { windowVisible = true },
             ) {
@@ -216,6 +227,7 @@ fun main() = application {
             visible = windowVisible,
             state = windowState,
             title = appName,
+            icon = appIcon,
         ) {
             LaunchedEffect(window, zoomScale) {
                 window.minimumSize = computeMinimumWindowSize(
@@ -346,5 +358,6 @@ fun main() = application {
                 }
             }
         }
+    }
     }
 }

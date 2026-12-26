@@ -21,6 +21,7 @@ import com.example.looma.feature.agent.data.local.LocalInferenceMessage
 import com.example.looma.feature.agent.data.local.LocalInferenceRequest
 import com.example.looma.feature.agent.data.local.LocalInferenceRole
 import com.example.looma.feature.agent.data.local.LocalInferenceRuntime
+import com.example.looma.feature.agent.data.local.LocalInferenceToolCall
 import com.example.looma.feature.agent.data.memory.SqliteMemoryService
 import com.example.looma.feature.agent.data.provider.AgentModelFactory
 import com.example.looma.feature.agent.data.session.AgentSessionDatabase
@@ -41,7 +42,12 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.TextContent
 import io.ktor.http.headersOf
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlin.math.abs
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
@@ -251,6 +257,158 @@ class DesktopAiRuntimeTest {
             ),
         ).toList()
         assertEquals("from-native-delegate", delegateChunks.single().text)
+    }
+
+    @Test
+    fun desktopLocalInferenceRuntimeCorrelatesMultiTurnToolCallIdsAndFallback() = runTest {
+        val session = LocalModelSession(StaticMemoryMonitor())
+        var capturedBody: String? = null
+        val client = HttpClient(
+            MockEngine { request ->
+                capturedBody = (request.body as TextContent).text
+                respond(
+                    content = "data: {\"choices\":[{\"delta\":{\"content\":\"done\"}}]}\n\ndata: [DONE]\n\n",
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, ContentType.Text.EventStream.toString()),
+                )
+            },
+        )
+        val runtime = DesktopLocalInferenceRuntime(
+            session = session,
+            httpClient = client,
+            configProvider = {
+                DesktopLocalInferenceConfig(baseUrl = "http://127.0.0.1:11434/v1")
+            },
+        )
+        try {
+            runtime.stream(
+                LocalInferenceRequest(
+                    modelId = "gemma-local",
+                    systemInstruction = null,
+                    history = listOf(
+                        LocalInferenceMessage(LocalInferenceRole.USER, "Find notes"),
+                        LocalInferenceMessage(
+                            role = LocalInferenceRole.MODEL,
+                            text = "",
+                            toolCalls = listOf(
+                                LocalInferenceToolCall("search_notes", mapOf("query" to "alpha")),
+                                LocalInferenceToolCall("read_note", mapOf("path" to "a.md")),
+                            ),
+                        ),
+                        LocalInferenceMessage(
+                            role = LocalInferenceRole.TOOL,
+                            text = "",
+                            toolResponses = listOf(
+                                "search_notes" to "{\"hits\":1}",
+                                "read_note" to "{\"text\":\"alpha\"}",
+                            ),
+                        ),
+                        LocalInferenceMessage(
+                            role = LocalInferenceRole.MODEL,
+                            text = "",
+                            toolCalls = listOf(
+                                LocalInferenceToolCall("semantic_search", mapOf("query" to "beta")),
+                            ),
+                        ),
+                        LocalInferenceMessage(
+                            role = LocalInferenceRole.TOOL,
+                            text = "",
+                            toolResponses = listOf(
+                                "semantic_search" to "{\"hits\":2}",
+                                "extra_tool" to "{\"ok\":true}",
+                            ),
+                        ),
+                    ),
+                    lastMessage = LocalInferenceMessage(LocalInferenceRole.USER, "Summarize"),
+                    effort = ThinkingEffort.OFF,
+                    toolDescriptions = emptyList(),
+                ),
+            ).toList()
+
+            val payload = Json.parseToJsonElement(requireNotNull(capturedBody)).jsonObject
+            val messages = payload.getValue("messages").jsonArray
+            val assistantCallIds = messages
+                .filter { it.jsonObject["role"]?.jsonPrimitive?.content == "assistant" }
+                .flatMap { msg ->
+                    msg.jsonObject["tool_calls"]?.jsonArray.orEmpty().map {
+                        it.jsonObject.getValue("id").jsonPrimitive.content
+                    }
+                }
+            val toolResponseCallIds = messages
+                .filter { it.jsonObject["role"]?.jsonPrimitive?.content == "tool" }
+                .map { it.jsonObject.getValue("tool_call_id").jsonPrimitive.content }
+
+            assertEquals(listOf("local_call_0", "local_call_1", "local_call_2"), assistantCallIds)
+            assertEquals(listOf("local_call_0", "local_call_1", "local_call_2", "local_call_3"), toolResponseCallIds)
+        } finally {
+            client.close()
+        }
+    }
+
+    @Test
+    fun desktopLocalInferenceRuntimeAppliesThinkingCheckToModelIdOverride() = runTest {
+        val session = LocalModelSession(StaticMemoryMonitor())
+        val capturedBodies = mutableListOf<String>()
+        val client = HttpClient(
+            MockEngine { request ->
+                capturedBodies += (request.body as TextContent).text
+                respond(
+                    content = "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n",
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, ContentType.Text.EventStream.toString()),
+                )
+            },
+        )
+        var currentConfig = DesktopLocalInferenceConfig(
+            baseUrl = "http://127.0.0.1:11434/v1",
+            modelIdOverride = "deepseek-r1",
+            thinkingModels = setOf("deepseek-r1"),
+        )
+        val runtime = DesktopLocalInferenceRuntime(
+            session = session,
+            httpClient = client,
+            configProvider = { currentConfig },
+        )
+        try {
+            runtime.stream(
+                LocalInferenceRequest(
+                    modelId = "gemma-local",
+                    systemInstruction = null,
+                    history = emptyList(),
+                    lastMessage = LocalInferenceMessage(LocalInferenceRole.USER, "Reason carefully"),
+                    effort = ThinkingEffort.HIGH,
+                    toolDescriptions = emptyList(),
+                ),
+            ).toList()
+
+            currentConfig = DesktopLocalInferenceConfig(
+                baseUrl = "http://127.0.0.1:11434/v1",
+                modelIdOverride = "llama-plain",
+                thinkingModels = setOf("gemma-local"),
+            )
+            runtime.stream(
+                LocalInferenceRequest(
+                    modelId = "gemma-local",
+                    systemInstruction = null,
+                    history = emptyList(),
+                    lastMessage = LocalInferenceMessage(LocalInferenceRole.USER, "Plain answer"),
+                    effort = ThinkingEffort.HIGH,
+                    toolDescriptions = emptyList(),
+                ),
+            ).toList()
+
+            val firstPayload = Json.parseToJsonElement(capturedBodies[0]).jsonObject
+            assertEquals("deepseek-r1", firstPayload.getValue("model").jsonPrimitive.content)
+            assertEquals("high", firstPayload["reasoning_effort"]?.jsonPrimitive?.content)
+            assertNull(firstPayload["temperature"])
+
+            val secondPayload = Json.parseToJsonElement(capturedBodies[1]).jsonObject
+            assertEquals("llama-plain", secondPayload.getValue("model").jsonPrimitive.content)
+            assertNull(secondPayload["reasoning_effort"])
+            assertEquals("0.0", secondPayload["temperature"]?.jsonPrimitive?.content)
+        } finally {
+            client.close()
+        }
     }
 
     @Test
