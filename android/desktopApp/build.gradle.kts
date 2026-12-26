@@ -1,4 +1,5 @@
 import java.io.File
+import java.nio.file.Files
 import org.gradle.api.GradleException
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
@@ -92,22 +93,52 @@ class EmbedWindowsManifestAction(
                 "Could not locate Windows SDK mt.exe to embed ${manifestFile.name} into ${exeFile.name}. " +
                     "Install the Windows 10/11 SDK or add mt.exe to PATH.",
             )
-        val process = ProcessBuilder(
-            mtExe.absolutePath,
-            "-nologo",
-            "-manifest",
-            manifestFile.absolutePath,
-            "-outputresource:${exeFile.absolutePath};#1",
-        )
-            .redirectErrorStream(true)
-            .start()
-        val output = process.inputStream.bufferedReader().use { it.readText() }
-        val exitCode = process.waitFor()
-        if (exitCode != 0) {
+        val maxAttempts = 5
+        for (attempt in 1..maxAttempts) {
+            ensureWritable(exeFile)
+            val process = ProcessBuilder(
+                mtExe.absolutePath,
+                "-nologo",
+                "-manifest",
+                manifestFile.absolutePath,
+                "-outputresource:${exeFile.absolutePath};#1",
+            )
+                .redirectErrorStream(true)
+                .start()
+            val output = process.inputStream.bufferedReader().use { it.readText() }
+            val exitCode = process.waitFor()
+            if (exitCode == 0) return
+
+            if (attempt < maxAttempts && isRetryableMtFailure(output)) {
+                val backoffMs = minOf(500L * attempt, 1_000L)
+                task.logger.warn(
+                    "mt.exe attempt $attempt/$maxAttempts failed with transient lock/access error " +
+                        "(exit code $exitCode); retrying in ${backoffMs}ms...",
+                )
+                Thread.sleep(backoffMs)
+                continue
+            }
+
             throw GradleException(
-                "mt.exe failed (exit code $exitCode) while embedding ${manifestFile.absolutePath} into ${exeFile.absolutePath}:\n$output",
+                "mt.exe failed (exit code $exitCode, attempt $attempt/$maxAttempts) while embedding " +
+                    "${manifestFile.absolutePath} into ${exeFile.absolutePath}:\n$output",
             )
         }
+    }
+
+    private fun ensureWritable(file: File) {
+        file.setWritable(true, false)
+        runCatching {
+            Files.setAttribute(file.toPath(), "dos:readonly", false)
+        }
+    }
+
+    private fun isRetryableMtFailure(output: String): Boolean {
+        val normalized = output.lowercase()
+        return normalized.contains("c101008d") ||
+            normalized.contains("access is denied") ||
+            normalized.contains("sharing violation") ||
+            normalized.contains("being used by another process")
     }
 
     private fun locateWindowsSdkMtExe(): File? {
