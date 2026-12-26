@@ -184,7 +184,12 @@ class SqliteMemoryService(
                         while (stmt.step()) {
                             val id = stmt.getText(0)
                             val rawBm25 = stmt.getDouble(7)
-                            val bm25Norm = 1.0 / (1.0 + kotlin.math.abs(rawBm25))
+                            val bm25Norm = if (!rawBm25.isFinite() || rawBm25 == 0.0) {
+                                0.0
+                            } else {
+                                val mag = kotlin.math.abs(rawBm25)
+                                mag / (1.0 + mag)
+                            }
                             candidates[id] = ScoredMemory(
                                 entry = readEntry(stmt),
                                 createdAt = stmt.getLong(6),

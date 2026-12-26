@@ -39,6 +39,13 @@ data class VaultIndexStatus(
     val enabled: Boolean = false,
 )
 
+class VectorDimensionMismatchException(
+    val storedDimensions: Int,
+    val queryDimensions: Int,
+) : IllegalStateException(
+        "Vector dimension mismatch: stored $storedDimensions dimensions, query has $queryDimensions dimensions",
+    )
+
 class PassageVectorStore(
     private val file: File,
     private val maxCacheBytes: Long = DEFAULT_MAX_CACHE_BYTES,
@@ -58,10 +65,11 @@ class PassageVectorStore(
     var lastRankCandidateNotes: Int = 0
         private set
 
-    private val maxCachedPassages: Int = (maxCacheBytes / BYTES_PER_CACHED_PASSAGE)
-        .coerceAtLeast(0L)
-        .coerceAtMost(Int.MAX_VALUE.toLong())
-        .toInt()
+    private fun maxCachedPassagesFor(dimensions: Int): Int =
+        (maxCacheBytes / (dimensions.toLong() + 12L))
+            .coerceAtLeast(0L)
+            .coerceAtMost(Int.MAX_VALUE.toLong())
+            .toInt()
 
     override fun close() {
         evictCache()
@@ -444,13 +452,18 @@ class PassageVectorStore(
         vector: suspend (SemanticChunk, String) -> FloatArray,
         checkActive: () -> Unit = {},
         verify: suspend () -> Unit = {},
+        dimensions: Int = VECTOR_DIMENSIONS,
     ) {
+        require(dimensions > 0)
+        val expectedByteSize = dimensions.toLong() * Float.SIZE_BYTES.toLong()
         val vault = id.vaultId.value
         val path = id.path.relativePath
         val present = if (file.isFile) {
             withConnection { conn ->
-                conn.prepare("SELECT input FROM vectors WHERE vault=? AND path=?").use { stmt ->
-                    stmt.bindTexts(vault, path)
+                conn.prepare("SELECT input FROM vectors WHERE vault=? AND path=? AND LENGTH(bytes)=?").use { stmt ->
+                    stmt.bindText(1, vault)
+                    stmt.bindText(2, path)
+                    stmt.bindLong(3, expectedByteSize)
                     buildSet {
                         while (stmt.step()) add(stmt.getText(0))
                     }
@@ -464,7 +477,7 @@ class PassageVectorStore(
         fun flush() {
             if (batch.isEmpty()) return
             transaction { conn ->
-                conn.prepare("INSERT OR IGNORE INTO vectors VALUES(?,?,?,?)").use { stmt ->
+                conn.prepare("INSERT OR REPLACE INTO vectors VALUES(?,?,?,?)").use { stmt ->
                     for ((input, bytes) in batch) {
                         stmt.reset()
                         stmt.bindText(1, vault)
@@ -483,7 +496,7 @@ class PassageVectorStore(
             keys += input
             if (present.add(input)) {
                 val values = vector(chunk, input)
-                require(values.size == VECTOR_DIMENSIONS && values.all { it.isFinite() })
+                require(values.size == dimensions && values.all { it.isFinite() })
                 val bytes = ByteBuffer.allocate(values.size * Float.SIZE_BYTES).order(ByteOrder.LITTLE_ENDIAN)
                 bytes.asFloatBuffer().put(values)
                 batch += input to bytes.array()
@@ -523,28 +536,40 @@ class PassageVectorStore(
                 path,
             )
         }
-        syncReplacedNoteInCache(id)
+        syncReplacedNoteInCache(id, dimensions)
     }
 
-    private fun syncReplacedNoteInCache(id: NoteId) {
-        val shouldSync = cacheLock.read { cachedVault?.vaultId == id.vaultId }
-        if (!shouldSync) {
+    private fun syncReplacedNoteInCache(id: NoteId, dimensions: Int) {
+        val cachedDims = cacheLock.read {
+            cachedVault?.takeIf { it.vaultId == id.vaultId }?.dimensions
+        }
+        if (cachedDims == null) {
             cacheLock.write { cacheGeneration++ }
             return
         }
-        val quantizedPassages = loadQuantizedNotePassages(id.vaultId, id.path.relativePath)
+        if (cachedDims != dimensions) {
+            evictCache()
+            return
+        }
+        val quantizedPassages = loadQuantizedNotePassages(id.vaultId, id.path.relativePath, dimensions)
+        val maxPassages = maxCachedPassagesFor(dimensions)
         cacheLock.write {
             cacheGeneration++
             val cache = cachedVault
             if (cache != null && cache.vaultId == id.vaultId) {
-                val ok = cache.replaceNote(id.path.relativePath, quantizedPassages, maxCachedPassages)
-                if (!ok) cachedVault = null
+                if (cache.dimensions != dimensions) {
+                    cachedVault = null
+                } else {
+                    val ok = cache.replaceNote(id.path.relativePath, quantizedPassages, maxPassages)
+                    if (!ok) cachedVault = null
+                }
             }
         }
     }
 
-    private fun loadQuantizedNotePassages(vaultId: VaultId, path: String): List<QuantizedPassage> {
-        val scratch = FloatArray(VECTOR_DIMENSIONS)
+    private fun loadQuantizedNotePassages(vaultId: VaultId, path: String, dimensions: Int): List<QuantizedPassage> {
+        val scratch = FloatArray(dimensions)
+        val expectedByteSize = dimensions * Float.SIZE_BYTES
         val sql = """SELECT p.start, v.bytes FROM passages p
             JOIN documents d USING(vault,path) JOIN vectors v USING(vault,path,input)
             WHERE p.vault=? AND p.path=?"""
@@ -554,9 +579,9 @@ class PassageVectorStore(
                     stmt.bindTexts(vaultId.value, path)
                     while (stmt.step()) {
                         val blob = stmt.getBlob(1)
-                        if (blob.size != VECTOR_DIMENSIONS * Float.SIZE_BYTES) continue
+                        if (blob.size != expectedByteSize) continue
                         ByteBuffer.wrap(blob).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(scratch)
-                        val quantized = ByteArray(VECTOR_DIMENSIONS)
+                        val quantized = ByteArray(dimensions)
                         val scale = quantizeInto(scratch, quantized, 0)
                         if (!scale.isFinite()) continue
                         add(QuantizedPassage(start = stmt.getInt(0), vector = quantized, scale = scale))
@@ -576,10 +601,20 @@ class PassageVectorStore(
         lastRankBlobReads = 0
         lastRankCandidateNotes = 0
         if (!file.isFile || limit <= 0) return emptyList()
-        if (query.size != VECTOR_DIMENSIONS) {
-            return rankExactScan(vaultId, query, ids, limit, checkActive)
+        val dims = query.size
+        require(dims > 0)
+        val cachedMismatchDims = cacheLock.read {
+            val cache = cachedVault
+            if (cache != null && cache.vaultId == vaultId && cache.dimensions != dims) {
+                cache.dimensions
+            } else {
+                null
+            }
         }
-        val queryInt8 = ByteArray(VECTOR_DIMENSIONS)
+        if (cachedMismatchDims != null) {
+            throw VectorDimensionMismatchException(storedDimensions = cachedMismatchDims, queryDimensions = dims)
+        }
+        val queryInt8 = ByteArray(dims)
         val queryScale = quantizeInto(query, queryInt8, 0)
         if (!queryScale.isFinite()) return emptyList()
 
@@ -603,7 +638,7 @@ class PassageVectorStore(
         if (scopedPaths != null && scopedPaths.size <= candidateLimit) {
             val warmFiltered = cacheLock.read {
                 val cache = cachedVault
-                if (cache != null && cache.vaultId == vaultId) {
+                if (cache != null && cache.vaultId == vaultId && cache.dimensions == dims) {
                     scopedPaths.filter { it in cache.pathToNoteIndex }
                 } else {
                     null
@@ -618,6 +653,7 @@ class PassageVectorStore(
         var loadBlobReads = 0
         val stage1Candidates = runStage1(
             vaultId = vaultId,
+            dimensions = dims,
             queryInt8 = queryInt8,
             queryScale = queryScale,
             scopedPaths = scopedPaths,
@@ -644,6 +680,7 @@ class PassageVectorStore(
 
     private fun runStage1(
         vaultId: VaultId,
+        dimensions: Int,
         queryInt8: ByteArray,
         queryScale: Float,
         scopedPaths: Set<String>?,
@@ -653,7 +690,7 @@ class PassageVectorStore(
     ): List<String>? {
         val warmCandidates = cacheLock.read {
             val cache = cachedVault
-            if (cache != null && cache.vaultId == vaultId) {
+            if (cache != null && cache.vaultId == vaultId && cache.dimensions == dimensions) {
                 cache.selectCandidates(queryInt8, queryScale, scopedPaths, candidateLimit, checkActive)
             } else {
                 null
@@ -661,9 +698,9 @@ class PassageVectorStore(
         }
         if (warmCandidates != null) return warmCandidates
 
-        if (maxCachedPassages <= 0) return null
+        if (maxCachedPassagesFor(dimensions) <= 0) return null
         val genBefore = cacheLock.read { cacheGeneration }
-        val loaded = loadVaultIndex(vaultId, checkActive, onLoadBlobReads) ?: return null
+        val loaded = loadVaultIndex(vaultId, dimensions, checkActive, onLoadBlobReads) ?: return null
         val installed = cacheLock.write {
             if (cacheGeneration == genBefore) {
                 cachedVault = loaded
@@ -675,7 +712,7 @@ class PassageVectorStore(
         if (installed) {
             return cacheLock.read {
                 val cache = cachedVault
-                if (cache != null && cache.vaultId == vaultId) {
+                if (cache != null && cache.vaultId == vaultId && cache.dimensions == dimensions) {
                     cache.selectCandidates(queryInt8, queryScale, scopedPaths, candidateLimit, checkActive)
                 } else {
                     loaded.selectCandidates(queryInt8, queryScale, scopedPaths, candidateLimit, checkActive)
@@ -687,9 +724,12 @@ class PassageVectorStore(
 
     private fun loadVaultIndex(
         vaultId: VaultId,
+        dimensions: Int,
         checkActive: () -> Unit,
         onLoadBlobReads: (Int) -> Unit,
     ): VaultVectorIndex? {
+        val maxPassages = maxCachedPassagesFor(dimensions)
+        val expectedByteSize = dimensions * Float.SIZE_BYTES
         return withConnection { conn ->
             val indexedDocs = HashSet<String>()
             conn.prepare("SELECT path FROM documents WHERE vault=?").use { stmt ->
@@ -706,14 +746,15 @@ class PassageVectorStore(
                 stmt.bindText(1, vaultId.value)
                 if (stmt.step()) stmt.getInt(0) else 0
             }
-            if (totalPassages > maxCachedPassages) return@withConnection null
+            if (totalPassages > maxPassages) return@withConnection null
 
             val index = VaultVectorIndex(
                 vaultId = vaultId,
+                dimensions = dimensions,
                 initialCapacity = maxOf(totalPassages, 16),
                 indexedDocumentPaths = indexedDocs,
             )
-            val scratch = FloatArray(VECTOR_DIMENSIONS)
+            val scratch = FloatArray(dimensions)
             var blobReads = 0
             val sql = """SELECT p.path, p.start, v.bytes FROM passages p
                 JOIN documents d USING(vault,path) JOIN vectors v USING(vault,path,input)
@@ -724,9 +765,14 @@ class PassageVectorStore(
                     checkActive()
                     val blob = stmt.getBlob(2)
                     blobReads++
-                    if (blob.size != VECTOR_DIMENSIONS * Float.SIZE_BYTES) continue
+                    if (blob.size != expectedByteSize) {
+                        throw VectorDimensionMismatchException(
+                            storedDimensions = blob.size / Float.SIZE_BYTES,
+                            queryDimensions = dimensions,
+                        )
+                    }
                     ByteBuffer.wrap(blob).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(scratch)
-                    if (!index.appendFromFloat(stmt.getText(0), stmt.getInt(1), scratch, maxCachedPassages)) {
+                    if (!index.appendFromFloat(stmt.getText(0), stmt.getInt(1), scratch, maxPassages)) {
                         onLoadBlobReads(blobReads)
                         return@withConnection null
                     }
@@ -745,6 +791,7 @@ class PassageVectorStore(
         checkActive: () -> Unit,
         initialBlobReads: Int,
     ): List<RankedPassage> {
+        val expectedByteSize = query.size * Float.SIZE_BYTES
         val bestByNote = LinkedHashMap<NoteId, RankedPassage>(candidatePaths.size)
         var blobReads = initialBlobReads
         if (candidatePaths.isNotEmpty()) {
@@ -762,6 +809,12 @@ class PassageVectorStore(
                             checkActive()
                             val blob = stmt.getBlob(5)
                             blobReads++
+                            if (blob.size != expectedByteSize) {
+                                throw VectorDimensionMismatchException(
+                                    storedDimensions = blob.size / Float.SIZE_BYTES,
+                                    queryDimensions = query.size,
+                                )
+                            }
                             val score = dotProductLittleEndian(query, blob)
                             if (!score.isFinite()) continue
                             val id = NoteId(vaultId, NotePath(stmt.getText(0)))
@@ -790,6 +843,8 @@ class PassageVectorStore(
         lastRankBlobReads = 0
         lastRankCandidateNotes = 0
         if (!file.isFile || limit <= 0) return emptyList()
+        require(query.isNotEmpty())
+        val expectedByteSize = query.size * Float.SIZE_BYTES
         val bestByNote = LinkedHashMap<NoteId, RankedPassage>()
         var blobReads = 0
 
@@ -800,6 +855,12 @@ class PassageVectorStore(
                     checkActive()
                     val blob = stmt.getBlob(5)
                     blobReads++
+                    if (blob.size != expectedByteSize) {
+                        throw VectorDimensionMismatchException(
+                            storedDimensions = blob.size / Float.SIZE_BYTES,
+                            queryDimensions = query.size,
+                        )
+                    }
                     val score = dotProductLittleEndian(query, blob)
                     if (!score.isFinite()) continue
                     val id = NoteId(vaultId, NotePath(stmt.getText(0)))
@@ -849,12 +910,13 @@ class PassageVectorStore(
 
     private class VaultVectorIndex(
         val vaultId: VaultId,
+        val dimensions: Int,
         initialCapacity: Int,
         val indexedDocumentPaths: HashSet<String>,
     ) {
         val notePaths = ArrayList<String>()
         val pathToNoteIndex = HashMap<String, Int>()
-        private var vectors = ByteArray(initialCapacity * VECTOR_DIMENSIONS)
+        private var vectors = ByteArray(initialCapacity * dimensions)
         private var passageScales = FloatArray(initialCapacity)
         private var passageNoteIndex = IntArray(initialCapacity)
         private var passageStart = IntArray(initialCapacity)
@@ -865,7 +927,7 @@ class PassageVectorStore(
         fun appendFromFloat(path: String, start: Int, source: FloatArray, maxPassages: Int): Boolean {
             if (activePassageCount >= maxPassages) return false
             ensureCapacity(passageCount + 1)
-            val offset = passageCount * VECTOR_DIMENSIONS
+            val offset = passageCount * dimensions
             val scale = quantizeInto(source, vectors, offset)
             if (!scale.isFinite()) return true
             val noteIdx = getOrCreateNoteIndex(path)
@@ -898,8 +960,8 @@ class PassageVectorStore(
                 ensureCapacity(passageCount + passages.size)
                 val noteIdx = getOrCreateNoteIndex(path)
                 for (passage in passages) {
-                    val offset = passageCount * VECTOR_DIMENSIONS
-                    System.arraycopy(passage.vector, 0, vectors, offset, VECTOR_DIMENSIONS)
+                    val offset = passageCount * dimensions
+                    System.arraycopy(passage.vector, 0, vectors, offset, dimensions)
                     passageScales[passageCount] = passage.scale
                     passageNoteIndex[passageCount] = noteIdx
                     passageStart[passageCount] = passage.start
@@ -942,7 +1004,7 @@ class PassageVectorStore(
             val vecs = vectors
             val scales = passageScales
             val noteIndices = passageNoteIndex
-            val dims = VECTOR_DIMENSIONS
+            val dims = dimensions
 
             for (p in 0 until passageCount) {
                 if ((p and 255) == 0) checkActive()
@@ -955,13 +1017,18 @@ class PassageVectorStore(
                 var dot3 = 0
                 var i = 0
                 var base = p * dims
-                while (i < dims) {
+                while (i + 4 <= dims) {
                     dot0 += queryInt8[i] * vecs[base]
                     dot1 += queryInt8[i + 1] * vecs[base + 1]
                     dot2 += queryInt8[i + 2] * vecs[base + 2]
                     dot3 += queryInt8[i + 3] * vecs[base + 3]
                     i += 4
                     base += 4
+                }
+                while (i < dims) {
+                    dot0 += queryInt8[i] * vecs[base]
+                    i++
+                    base++
                 }
                 val approxScore = (dot0 + dot1 + dot2 + dot3) * scales[p] * queryScale
                 if (approxScore > bestNoteScore[noteIdx]) {
@@ -1065,7 +1132,7 @@ class PassageVectorStore(
 
         private fun maybeCompact() {
             if (tombstoneCount <= COMPACT_MIN_TOMBSTONES || tombstoneCount * 2 <= activePassageCount) return
-            val dims = VECTOR_DIMENSIONS
+            val dims = dimensions
             val newNotePaths = ArrayList<String>(pathToNoteIndex.size)
             val newPathToIndex = HashMap<String, Int>(pathToNoteIndex.size)
             val remap = IntArray(notePaths.size) { -1 }
@@ -1103,7 +1170,7 @@ class PassageVectorStore(
             if (required <= currentCap) return
             var newCap = maxOf(currentCap, 16)
             while (newCap < required) newCap = newCap shl 1
-            vectors = vectors.copyOf(newCap * VECTOR_DIMENSIONS)
+            vectors = vectors.copyOf(newCap * dimensions)
             passageScales = passageScales.copyOf(newCap)
             passageNoteIndex = passageNoteIndex.copyOf(newCap)
             passageStart = passageStart.copyOf(newCap)
@@ -1119,7 +1186,6 @@ class PassageVectorStore(
         private const val STAGE1_MULTIPLIER = 3
         private const val MIN_STAGE1_CANDIDATES = 64
         private const val COMPACT_MIN_TOMBSTONES = 256
-        private const val BYTES_PER_CACHED_PASSAGE = (VECTOR_DIMENSIONS + 12).toLong()
 
         private fun dotProductLittleEndian(query: FloatArray, blob: ByteArray): Double {
             val dims = query.size
@@ -1138,19 +1204,20 @@ class PassageVectorStore(
         }
 
         private fun quantizeInto(source: FloatArray, dest: ByteArray, destOffset: Int): Float {
+            val dims = source.size
             var maxAbs = 0f
-            for (i in 0 until VECTOR_DIMENSIONS) {
+            for (i in 0 until dims) {
                 val v = source[i]
                 if (!v.isFinite()) return Float.NaN
                 val a = abs(v)
                 if (a > maxAbs) maxAbs = a
             }
             if (maxAbs == 0f) {
-                dest.fill(0, destOffset, destOffset + VECTOR_DIMENSIONS)
+                dest.fill(0, destOffset, destOffset + dims)
                 return 0f
             }
             val invScale = 127f / maxAbs
-            for (i in 0 until VECTOR_DIMENSIONS) {
+            for (i in 0 until dims) {
                 val q = round(source[i] * invScale).toInt().coerceIn(-127, 127)
                 dest[destOffset + i] = q.toByte()
             }
