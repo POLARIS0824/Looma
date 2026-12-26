@@ -265,6 +265,7 @@ data class DesktopAppGraph(
 
 fun createDesktopGraph(
     vaultDirectory: File? = null,
+    defaultVaultDirectory: File? = null,
     appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     appPaths: AppPaths = AppPaths(),
     httpClient: HttpClient = createLoomaHttpClient(),
@@ -272,6 +273,7 @@ fun createDesktopGraph(
     val storage = VaultStorageAccess()
     val provider = DesktopVaultProvider(
         initialDirectory = vaultDirectory,
+        defaultDirectory = defaultVaultDirectory,
         appPaths = appPaths,
         storage = storage,
         scope = appScope,

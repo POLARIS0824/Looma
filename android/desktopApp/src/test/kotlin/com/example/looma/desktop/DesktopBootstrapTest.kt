@@ -1,18 +1,36 @@
 package com.example.looma.desktop
 
+import com.example.looma.core.locale.AppLanguage
+import com.example.looma.core.locale.AppLocalePreferences
+import com.example.looma.core.locale.DESKTOP_LOCALE_STORE_NAME
+import com.example.looma.core.locale.applyPlatformLocale
+import com.example.looma.core.locale.createDesktopLocaleDataStore
+import com.example.looma.core.locale.openDesktopLocaleDataStore
+import com.example.looma.core.storage.AppPaths
+import com.example.looma.core.vault.VaultProblem
+import com.example.looma.core.vault.VaultStatus
+import java.io.File
 import java.nio.file.Files
+import java.util.Locale
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DesktopBootstrapTest {
     @Test
     fun desktopGraphCreatesAndIndexesNotesWithoutAndroid() = runTest {
         val tempDir = Files.createTempDirectory("looma-desktop-test").toFile()
+        val appDataDir = Files.createTempDirectory("looma-desktop-appdata").toFile()
         try {
-            val (graph, _) = createDesktopGraph(vaultDirectory = tempDir)
+            val (graph, _) = createDesktopGraph(
+                vaultDirectory = tempDir,
+                appPaths = AppPaths(baseDir = appDataDir),
+            )
             try {
                 assertNotNull(graph.httpClient)
                 assertNotNull(graph.s3Client)
@@ -31,6 +49,79 @@ class DesktopBootstrapTest {
             }
         } finally {
             tempDir.deleteRecursively()
+            appDataDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun persistedVaultTakesPrecedenceOverDefaultAndPreservesUnavailableVault() = runTest {
+        val rootDir = Files.createTempDirectory("looma-vault-precedence").toFile()
+        val appPaths = AppPaths(baseDir = File(rootDir, "appdata"))
+        val defaultVaultDir = File(rootDir, "default-vault")
+        val customVaultDir = File(rootDir, "custom-vault").apply { mkdirs() }
+        try {
+            val (firstGraph, firstProvider) = createDesktopGraph(
+                defaultVaultDirectory = defaultVaultDir,
+                appPaths = appPaths,
+            )
+            try {
+                assertEquals(defaultVaultDir.canonicalPath, firstProvider.requireCurrentVault().rootPath)
+                firstProvider.connect(customVaultDir)
+                assertEquals(customVaultDir.canonicalPath, firstProvider.requireCurrentVault().rootPath)
+            } finally {
+                firstGraph.httpClient.close()
+                firstGraph.appScope.cancel()
+            }
+
+            val (secondGraph, secondProvider) = createDesktopGraph(
+                defaultVaultDirectory = defaultVaultDir,
+                appPaths = appPaths,
+            )
+            try {
+                assertEquals(customVaultDir.canonicalPath, secondProvider.requireCurrentVault().rootPath)
+            } finally {
+                secondGraph.httpClient.close()
+                secondGraph.appScope.cancel()
+            }
+
+            assertTrue(customVaultDir.deleteRecursively())
+
+            val (thirdGraph, thirdProvider) = createDesktopGraph(
+                defaultVaultDirectory = defaultVaultDir,
+                appPaths = appPaths,
+            )
+            try {
+                val status = thirdProvider.status.filter { it !is VaultStatus.Checking }.first()
+                assertTrue(status is VaultStatus.Unavailable)
+                val unavailable = status as VaultStatus.Unavailable
+                assertEquals(customVaultDir.canonicalPath, unavailable.vault.rootPath)
+                assertEquals(VaultProblem.Missing, unavailable.problem)
+            } finally {
+                thirdGraph.httpClient.close()
+                thirdGraph.appScope.cancel()
+            }
+        } finally {
+            rootDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun localeStoreMigratesLegacyPathIntoAppPathsDataStore() = runTest {
+        val previousLocale = Locale.getDefault()
+        val rootDir = Files.createTempDirectory("looma-bootstrap-locale").toFile()
+        try {
+            val legacyFile = File(File(rootDir, ".looma"), "$DESKTOP_LOCALE_STORE_NAME.preferences_pb")
+            val legacyPrefs = AppLocalePreferences(createDesktopLocaleDataStore(legacyFile))
+            legacyPrefs.setLanguage(AppLanguage.Chinese)
+
+            val appPaths = AppPaths(baseDir = File(rootDir, "appdata"))
+            val appLocale = AppLocalePreferences(openDesktopLocaleDataStore(appPaths, legacyFile))
+            assertEquals(AppLanguage.Chinese, appLocale.storedLanguage.first())
+            assertTrue(File(appPaths.dataStorePath(DESKTOP_LOCALE_STORE_NAME)).isFile)
+        } finally {
+            applyPlatformLocale(AppLanguage.System)
+            Locale.setDefault(previousLocale)
+            rootDir.deleteRecursively()
         }
     }
 }

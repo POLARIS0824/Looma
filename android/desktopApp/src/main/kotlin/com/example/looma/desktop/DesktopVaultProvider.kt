@@ -7,16 +7,19 @@ import com.example.looma.core.vault.VaultProvider
 import com.example.looma.core.vault.VaultRepository
 import com.example.looma.core.vault.VaultStatus
 import com.example.looma.core.vault.VaultStorageAccess
+import java.awt.Window
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 
 class DesktopVaultProvider(
     initialDirectory: File? = null,
+    defaultDirectory: File? = null,
     appPaths: AppPaths = AppPaths(),
     val storage: VaultStorageAccess = VaultStorageAccess(),
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
@@ -28,6 +31,11 @@ class DesktopVaultProvider(
     init {
         if (initialDirectory != null) {
             connect(initialDirectory)
+        } else if (defaultDirectory != null) {
+            val persisted = runBlocking { repository.currentVault.first() }
+            if (persisted == null) {
+                connect(defaultDirectory)
+            }
         }
     }
 
@@ -49,8 +57,13 @@ class DesktopVaultProvider(
         return repository.connect(canonical)
     }
 
-    fun pickDirectory(initialDirectory: File? = null): File? =
-        storage.pickVaultDirectory(initialDirectory)
+    fun pickDirectory(
+        initialDirectory: File? = null,
+        ownerWindow: Window? = null,
+    ): File? = storage.pickVaultDirectory(
+        initialDirectory = initialDirectory,
+        ownerWindow = ownerWindow,
+    )
 
     override suspend fun requireCurrentVault(): Vault = repository.requireCurrentVault()
 }

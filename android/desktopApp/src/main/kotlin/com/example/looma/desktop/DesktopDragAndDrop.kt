@@ -9,6 +9,9 @@ import java.awt.dnd.DropTarget
 import java.awt.dnd.DropTargetAdapter
 import java.awt.dnd.DropTargetDropEvent
 import java.io.File
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private val SupportedMarkdownExtensions = setOf("md", "markdown")
 
@@ -22,7 +25,8 @@ fun filterImportableMarkdownFiles(files: List<File>): List<File> =
 suspend fun importMarkdownFiles(
     files: List<File>,
     noteStore: NoteStore,
-): List<NoteId> {
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+): List<NoteId> = withContext(ioDispatcher) {
     val importable = filterImportableMarkdownFiles(files)
     val imported = mutableListOf<NoteId>()
     for (file in importable) {
@@ -31,7 +35,7 @@ suspend fun importMarkdownFiles(
         val created = noteStore.create(title = title, content = content)
         imported += created.id
     }
-    return imported
+    imported
 }
 
 fun installMarkdownDropTarget(
