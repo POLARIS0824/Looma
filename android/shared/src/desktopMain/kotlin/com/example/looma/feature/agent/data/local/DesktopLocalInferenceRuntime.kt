@@ -173,6 +173,7 @@ class DesktopLocalInferenceRuntime(
                 )
             }
             var toolCounter = 0
+            val pendingToolCallIds = ArrayDeque<String>()
             for (message in allMessages) {
                 when (message.role) {
                     LocalInferenceRole.SYSTEM -> {
@@ -206,6 +207,7 @@ class DesktopLocalInferenceRuntime(
                                         buildJsonArray {
                                             message.toolCalls.forEach { call ->
                                                 val callId = "local_call_${toolCounter++}"
+                                                pendingToolCallIds.addLast(callId)
                                                 add(
                                                     buildJsonObject {
                                                         put("id", callId)
@@ -227,12 +229,13 @@ class DesktopLocalInferenceRuntime(
                         )
                     }
                     LocalInferenceRole.TOOL -> {
-                        message.toolResponses.forEachIndexed { index, (name, payload) ->
+                        message.toolResponses.forEach { (name, payload) ->
+                            val callId = pendingToolCallIds.removeFirstOrNull() ?: "local_call_${toolCounter++}"
                             add(
                                 buildJsonObject {
                                     put("role", "tool")
                                     put("name", name)
-                                    put("tool_call_id", "local_call_$index")
+                                    put("tool_call_id", callId)
                                     put("content", payload)
                                 },
                             )
@@ -262,7 +265,7 @@ class DesktopLocalInferenceRuntime(
                     },
                 )
             }
-            if (request.effort != ThinkingEffort.OFF && supportsThinking(request.modelId)) {
+            if (request.effort != ThinkingEffort.OFF && supportsThinking(modelId)) {
                 val effort = when (request.effort) {
                     ThinkingEffort.LOW -> "low"
                     ThinkingEffort.MEDIUM -> "medium"
