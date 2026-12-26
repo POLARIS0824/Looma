@@ -86,10 +86,10 @@ import com.example.looma.feature.note.domain.MarkdownFormatState
 import com.example.looma.feature.note.domain.MarkdownInlineStyle
 import com.example.looma.feature.note.domain.ToolbarItem
 
-internal val NoteFormatBarHeight = 52.dp
+val NoteFormatBarHeight = 52.dp
 
 @Composable
-internal fun NoteFormatBar(
+fun NoteFormatBar(
     formatState: MarkdownFormatState,
     canUndo: Boolean,
     canRedo: Boolean,

@@ -9,7 +9,7 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 
 enum class DesktopShortcut {
@@ -76,8 +76,8 @@ fun Modifier.desktopShortcuts(
 ): Modifier = if (!enabled) {
     this
 } else {
-    onPreviewKeyEvent { event ->
-        val shortcut = event.matchDesktopShortcut() ?: return@onPreviewKeyEvent false
+    onKeyEvent { event ->
+        val shortcut = event.matchDesktopShortcut() ?: return@onKeyEvent false
         onShortcut(shortcut)
     }
 }

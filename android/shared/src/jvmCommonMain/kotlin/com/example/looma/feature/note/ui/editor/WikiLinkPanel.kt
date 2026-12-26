@@ -52,7 +52,7 @@ import com.example.looma.core.ui.theme.LoomaTokens
 import com.example.looma.feature.note.domain.WikiLinkMatcher
 
 @Composable
-internal fun WikiLinkPanel(
+fun WikiLinkPanel(
     candidates: List<WikiNote>,
     onPick: (WikiNote) -> Unit,
     onDismiss: () -> Unit,
