@@ -15,6 +15,8 @@ import java.io.File
 import java.io.FilenameFilter
 import java.nio.file.Files
 import java.util.Locale
+import javax.swing.JFileChooser
+import javax.swing.filechooser.FileNameExtensionFilter
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -154,10 +156,35 @@ actual fun rememberDirectoryPicker(
     }
 }
 
-private val IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg", "webp", "gif", "bmp")
+internal val IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg", "webp", "gif", "bmp")
+
+internal fun shouldUseSwingFileChooser(
+    osName: String = System.getProperty("os.name").orEmpty(),
+    allowedExtensions: Set<String>?,
+): Boolean = osName.lowercase(Locale.ROOT).contains("win") && !allowedExtensions.isNullOrEmpty()
+
+internal fun createExtensionFilter(allowedExtensions: Set<String>): FileNameExtensionFilter {
+    val sorted = allowedExtensions.map { it.lowercase(Locale.ROOT) }.sorted()
+    val description = sorted.joinToString(", ") { "*.$it" }
+    return FileNameExtensionFilter(description, *sorted.toTypedArray())
+}
 
 private fun showOpenFileDialog(title: String, allowedExtensions: Set<String>?): File? {
     if (GraphicsEnvironment.isHeadless()) return null
+    if (shouldUseSwingFileChooser(allowedExtensions = allowedExtensions)) {
+        val extensions = allowedExtensions.orEmpty()
+        val chooser = JFileChooser().apply {
+            dialogTitle = title
+            fileSelectionMode = JFileChooser.FILES_ONLY
+            isAcceptAllFileFilterUsed = false
+            fileFilter = createExtensionFilter(extensions)
+        }
+        return if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
+            chooser.selectedFile
+        } else {
+            null
+        }
+    }
     val dialog = FileDialog(null as Frame?, title, FileDialog.LOAD)
     if (allowedExtensions != null) {
         dialog.filenameFilter = FilenameFilter { _, name ->

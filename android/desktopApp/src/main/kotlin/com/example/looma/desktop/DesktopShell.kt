@@ -54,6 +54,7 @@ import androidx.navigation3.scene.SinglePaneSceneStrategy
 import androidx.navigation3.ui.NavDisplay
 import com.example.looma.LoomaGraph
 import com.example.looma.core.index.NoteEntry
+import com.example.looma.core.locale.LocalAppLanguage
 import com.example.looma.core.model.NoteId
 import com.example.looma.core.model.NotePath
 import com.example.looma.core.model.NoteRevision
@@ -80,12 +81,62 @@ import com.example.looma.feature.note.ui.editor.NoteBuffer
 import com.example.looma.feature.note.ui.editor.NoteEditorController
 import com.example.looma.shared.resources.Res
 import com.example.looma.shared.resources.app_name
+import com.example.looma.shared.resources.desktop_action_browse
+import com.example.looma.shared.resources.desktop_action_clear
+import com.example.looma.shared.resources.desktop_action_close
+import com.example.looma.shared.resources.desktop_action_copy_path
+import com.example.looma.shared.resources.desktop_action_deselect
+import com.example.looma.shared.resources.desktop_action_edit
+import com.example.looma.shared.resources.desktop_action_move_to_trash
+import com.example.looma.shared.resources.desktop_action_open
+import com.example.looma.shared.resources.desktop_action_read
+import com.example.looma.shared.resources.desktop_action_select
+import com.example.looma.shared.resources.desktop_error_create_note
+import com.example.looma.shared.resources.desktop_error_delete_notes
+import com.example.looma.shared.resources.desktop_error_import_files
+import com.example.looma.shared.resources.desktop_error_load_note
+import com.example.looma.shared.resources.desktop_error_refresh_vault
+import com.example.looma.shared.resources.desktop_error_save_note
+import com.example.looma.shared.resources.desktop_filter_notes_label
+import com.example.looma.shared.resources.desktop_menu_keyboard_shortcuts
+import com.example.looma.shared.resources.desktop_menu_new_note
+import com.example.looma.shared.resources.desktop_notes_count
+import com.example.looma.shared.resources.desktop_selected_count
+import com.example.looma.shared.resources.desktop_shortcut_back
+import com.example.looma.shared.resources.desktop_shortcut_filter_notes
+import com.example.looma.shared.resources.desktop_shortcut_multi_select
+import com.example.looma.shared.resources.desktop_shortcut_new_note
+import com.example.looma.shared.resources.desktop_shortcut_open_vault
+import com.example.looma.shared.resources.desktop_shortcut_refresh
+import com.example.looma.shared.resources.desktop_shortcut_save_note
+import com.example.looma.shared.resources.desktop_shortcut_select_all
+import com.example.looma.shared.resources.desktop_shortcut_toggle_mode
+import com.example.looma.shared.resources.desktop_shortcut_zoom
+import com.example.looma.shared.resources.desktop_status_copied
+import com.example.looma.shared.resources.desktop_status_created
+import com.example.looma.shared.resources.desktop_status_imported_files
+import com.example.looma.shared.resources.desktop_status_moved_to_trash
+import com.example.looma.shared.resources.desktop_status_opened_vault
+import com.example.looma.shared.resources.desktop_status_saved_note
+import com.example.looma.shared.resources.desktop_status_vault_refreshed
+import com.example.looma.shared.resources.desktop_untitled_note
+import com.example.looma.shared.resources.desktop_vault_directory_label
+import com.example.looma.shared.resources.desktop_work_queued
+import com.example.looma.shared.resources.desktop_work_running
+import com.example.looma.shared.resources.dialog_cancel
+import com.example.looma.shared.resources.dialog_save
+import com.example.looma.shared.resources.drawer_trash
+import com.example.looma.shared.resources.nav_back
+import java.awt.Window
 import java.io.File
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
 sealed interface DesktopRoute : NavKey {
@@ -124,6 +175,7 @@ fun DesktopShell(
     onZoomReset: () -> Unit = {},
     onQuit: () -> Unit = {},
     onBindActions: (DesktopShellActions) -> Unit = {},
+    ownerWindow: Window? = null,
 ) {
     val scope = rememberCoroutineScope()
     val vaultStatus by vaultProvider.status.collectAsState()
@@ -133,7 +185,25 @@ fun DesktopShell(
 
     val backStack = remember { mutableStateListOf<DesktopRoute>(DesktopRoute.Notes) }
     var pathInput by remember {
-        mutableStateOf((vaultStatus as? VaultStatus.Ready)?.vault?.rootPath.orEmpty())
+        mutableStateOf(
+            when (val status = vaultStatus) {
+                is VaultStatus.Ready -> status.vault.rootPath
+                is VaultStatus.Unavailable -> status.vault.rootPath
+                else -> ""
+            },
+        )
+    }
+    LaunchedEffect(vaultStatus) {
+        if (pathInput.isEmpty()) {
+            val resolved = when (val status = vaultStatus) {
+                is VaultStatus.Ready -> status.vault.rootPath
+                is VaultStatus.Unavailable -> status.vault.rootPath
+                else -> null
+            }
+            if (resolved != null) {
+                pathInput = resolved
+            }
+        }
     }
     var searchQuery by remember { mutableStateOf("") }
     var selection by remember { mutableStateOf<HomeSelection>(HomeSelection.None) }
@@ -185,20 +255,24 @@ fun DesktopShell(
         scope.launch {
             errorMessage = null
             runCatching {
-                val created = graph.notes.create(title = "Untitled", content = "")
+                val untitled = getString(Res.string.desktop_untitled_note)
+                val created = graph.notes.create(title = untitled, content = "")
                 graph.noteIndex.refresh(force = true)
                 isEditing = true
                 openNote(created.id)
-                statusNotice = "Created ${created.title}"
+                statusNotice = getString(Res.string.desktop_status_created, created.title)
             }.onFailure { err ->
-                errorMessage = err.message ?: "Failed to create note"
+                errorMessage = err.message ?: getString(Res.string.desktop_error_create_note)
             }
         }
     }
 
     val openVaultPicker: () -> Unit = {
-        val initial = pathInput.takeIf { it.isNotBlank() }?.let(::File)
-        vaultProvider.pickDirectory(initial)?.let { selected ->
+        scope.launch {
+            val initial = pathInput.takeIf { it.isNotBlank() }?.let(::File)
+            val selected = withContext(Dispatchers.IO) {
+                vaultProvider.pickDirectory(initialDirectory = initial, ownerWindow = ownerWindow)
+            } ?: return@launch
             pathInput = selected.path
             connectVault(
                 scope = scope,
@@ -210,7 +284,9 @@ fun DesktopShell(
                     backStack.clear()
                     backStack.add(DesktopRoute.Notes)
                     selection = HomeSelection.None
-                    statusNotice = "Opened ${selected.name}"
+                    scope.launch {
+                        statusNotice = getString(Res.string.desktop_status_opened_vault, selected.name)
+                    }
                 },
             )
         }
@@ -221,9 +297,9 @@ fun DesktopShell(
             errorMessage = null
             runCatching {
                 graph.noteIndex.refresh(force = true)
-                statusNotice = "Vault refreshed"
+                statusNotice = getString(Res.string.desktop_status_vault_refreshed)
             }.onFailure { err ->
-                errorMessage = err.message ?: "Failed to refresh vault"
+                errorMessage = err.message ?: getString(Res.string.desktop_error_refresh_vault)
             }
         }
     }
@@ -236,10 +312,10 @@ fun DesktopShell(
                 if (imported.isNotEmpty()) {
                     graph.noteIndex.refresh(force = true)
                     openNote(imported.last())
-                    statusNotice = "Imported ${imported.size} Markdown file(s)"
+                    statusNotice = getString(Res.string.desktop_status_imported_files, imported.size)
                 }
             }.onFailure { err ->
-                errorMessage = err.message ?: "Failed to import files"
+                errorMessage = err.message ?: getString(Res.string.desktop_error_import_files)
             }
         }
     }
@@ -259,9 +335,9 @@ fun DesktopShell(
                     }
                     selection = HomeSelection.None
                     graph.noteIndex.refresh(force = true)
-                    statusNotice = "Moved ${ids.size} note(s) to trash"
+                    statusNotice = getString(Res.string.desktop_status_moved_to_trash, ids.size)
                 }.onFailure { err ->
-                    errorMessage = err.message ?: "Failed to delete note(s)"
+                    errorMessage = err.message ?: getString(Res.string.desktop_error_delete_notes)
                 }
             }
         }
@@ -349,7 +425,9 @@ fun DesktopShell(
                     },
                     onCopyNotePath = { noteId ->
                         copyToClipboard("path", noteId.path.relativePath)
-                        statusNotice = "Copied ${noteId.path.relativePath}"
+                        scope.launch {
+                            statusNotice = getString(Res.string.desktop_status_copied, noteId.path.relativePath)
+                        }
                     },
                     onDeleteSingleNote = { noteId ->
                         selection = HomeSelection.Notes.of(setOf(noteId))
@@ -502,6 +580,7 @@ private fun DesktopNotesListPane(
     onClearSelection: () -> Unit,
     onCancelWork: (ActiveBackgroundWork) -> Unit,
 ) {
+    LocalAppLanguage.current
     val listState = rememberLazyListState()
     Column(
         modifier = Modifier.fillMaxSize().padding(16.dp),
@@ -526,7 +605,7 @@ private fun DesktopNotesListPane(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Button(onClick = onNewNote) {
-                    Text("New Note")
+                    Text(stringResource(Res.string.desktop_menu_new_note))
                 }
             }
         }
@@ -539,22 +618,22 @@ private fun DesktopNotesListPane(
             OutlinedTextField(
                 value = pathInput,
                 onValueChange = onPathInputChange,
-                label = { Text("Vault directory") },
+                label = { Text(stringResource(Res.string.desktop_vault_directory_label)) },
                 singleLine = true,
                 modifier = Modifier.weight(1f),
             )
             OutlinedButton(onClick = onBrowseVault) {
-                Text("Browse")
+                Text(stringResource(Res.string.desktop_action_browse))
             }
             OutlinedButton(onClick = onOpenPath) {
-                Text("Open")
+                Text(stringResource(Res.string.desktop_action_open))
             }
         }
 
         OutlinedTextField(
             value = searchQuery,
             onValueChange = onSearchQueryChange,
-            label = { Text("Filter notes (Ctrl+K)") },
+            label = { Text(stringResource(Res.string.desktop_filter_notes_label)) },
             singleLine = true,
             modifier = Modifier
                 .fillMaxWidth()
@@ -573,15 +652,15 @@ private fun DesktopNotesListPane(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "${selection.noteIds.size} selected",
+                        text = stringResource(Res.string.desktop_selected_count, selection.noteIds.size),
                         style = MaterialTheme.typography.labelLarge,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = onDeleteSelected) {
-                            Text("Trash")
+                            Text(stringResource(Res.string.drawer_trash))
                         }
                         TextButton(onClick = onClearSelection) {
-                            Text("Clear")
+                            Text(stringResource(Res.string.desktop_action_clear))
                         }
                     }
                 }
@@ -605,10 +684,17 @@ private fun DesktopNotesListPane(
         }
 
         Text(
-            text = "Notes (${notes.size})",
+            text = stringResource(Res.string.desktop_notes_count, notes.size),
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+
+        val openLabel = stringResource(Res.string.desktop_action_open)
+        val editLabel = stringResource(Res.string.desktop_action_edit)
+        val selectLabel = stringResource(Res.string.desktop_action_select)
+        val deselectLabel = stringResource(Res.string.desktop_action_deselect)
+        val copyPathLabel = stringResource(Res.string.desktop_action_copy_path)
+        val moveToTrashLabel = stringResource(Res.string.desktop_action_move_to_trash)
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(
@@ -622,13 +708,13 @@ private fun DesktopNotesListPane(
                     PlatformContextMenuArea(
                         items = {
                             listOf(
-                                LoomaContextMenuItem("Open") { onNoteClick(note.id) },
-                                LoomaContextMenuItem("Edit") { onEditNote(note.id) },
-                                LoomaContextMenuItem(if (isSelected) "Deselect" else "Select") {
+                                LoomaContextMenuItem(openLabel) { onNoteClick(note.id) },
+                                LoomaContextMenuItem(editLabel) { onEditNote(note.id) },
+                                LoomaContextMenuItem(if (isSelected) deselectLabel else selectLabel) {
                                     onNoteCtrlClick(note.id)
                                 },
-                                LoomaContextMenuItem("Copy Path") { onCopyNotePath(note.id) },
-                                LoomaContextMenuItem("Move to Trash") { onDeleteSingleNote(note.id) },
+                                LoomaContextMenuItem(copyPathLabel) { onCopyNotePath(note.id) },
+                                LoomaContextMenuItem(moveToTrashLabel) { onDeleteSingleNote(note.id) },
                             )
                         },
                     ) {
@@ -738,6 +824,7 @@ private fun DesktopNoteDetailPane(
     onStatus: (String) -> Unit,
     onError: (String?) -> Unit,
 ) {
+    LocalAppLanguage.current
     val scope = rememberCoroutineScope()
     var buffer by remember(noteId) { mutableStateOf(NoteBuffer()) }
     val controller = remember(buffer) { NoteEditorController(buffer) }
@@ -763,7 +850,7 @@ private fun DesktopNoteDetailPane(
             buffer = nextBuffer
             isDirty = false
         }.onFailure { err ->
-            onError(err.message ?: "Failed to load note")
+            onError(err.message ?: getString(Res.string.desktop_error_load_note))
         }
     }
 
@@ -780,9 +867,9 @@ private fun DesktopNoteDetailPane(
                     revision = saved.revision
                     isDirty = false
                     graph.noteIndex.refresh(force = false)
-                    onStatus("Saved $noteTitle")
+                    onStatus(getString(Res.string.desktop_status_saved_note, noteTitle))
                 }.onFailure { err ->
-                    onError(err.message ?: "Failed to save note")
+                    onError(err.message ?: getString(Res.string.desktop_error_save_note))
                 }
             }
         }
@@ -808,7 +895,7 @@ private fun DesktopNoteDetailPane(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 TextButton(onClick = onBack) {
-                    Text("Back")
+                    Text(stringResource(Res.string.nav_back))
                 }
                 Text(
                     text = if (isDirty) "$noteTitle *" else noteTitle,
@@ -818,11 +905,15 @@ private fun DesktopNoteDetailPane(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (isDirty) {
                     Button(onClick = saveCurrentNote) {
-                        Text("Save")
+                        Text(stringResource(Res.string.dialog_save))
                     }
                 }
                 OutlinedButton(onClick = onToggleEdit) {
-                    Text(if (isEditing) "Read" else "Edit")
+                    Text(
+                        stringResource(
+                            if (isEditing) Res.string.desktop_action_read else Res.string.desktop_action_edit,
+                        ),
+                    )
                 }
             }
         }
@@ -867,26 +958,27 @@ private fun DesktopNoteDetailPane(
 
 @Composable
 private fun DesktopShortcutsDialog(onDismiss: () -> Unit) {
+    LocalAppLanguage.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Keyboard Shortcuts") },
+        title = { Text(stringResource(Res.string.desktop_menu_keyboard_shortcuts)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Ctrl+N: New note", style = MaterialTheme.typography.bodyMedium)
-                Text("Ctrl+O: Open vault", style = MaterialTheme.typography.bodyMedium)
-                Text("Ctrl+K / Ctrl+F: Filter notes", style = MaterialTheme.typography.bodyMedium)
-                Text("Ctrl+S: Save active note", style = MaterialTheme.typography.bodyMedium)
-                Text("Ctrl+E: Toggle Edit / Read mode", style = MaterialTheme.typography.bodyMedium)
-                Text("Ctrl+A: Select all notes", style = MaterialTheme.typography.bodyMedium)
-                Text("Ctrl+Click / Shift+Click: Toggle or range select", style = MaterialTheme.typography.bodyMedium)
-                Text("Ctrl+= / Ctrl+- / Ctrl+0: Zoom in / out / reset", style = MaterialTheme.typography.bodyMedium)
-                Text("Alt+Left / Esc: Navigate back or clear selection", style = MaterialTheme.typography.bodyMedium)
-                Text("F5 / Ctrl+R: Refresh vault", style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(Res.string.desktop_shortcut_new_note), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(Res.string.desktop_shortcut_open_vault), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(Res.string.desktop_shortcut_filter_notes), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(Res.string.desktop_shortcut_save_note), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(Res.string.desktop_shortcut_toggle_mode), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(Res.string.desktop_shortcut_select_all), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(Res.string.desktop_shortcut_multi_select), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(Res.string.desktop_shortcut_zoom), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(Res.string.desktop_shortcut_back), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(Res.string.desktop_shortcut_refresh), style = MaterialTheme.typography.bodyMedium)
             }
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Close")
+                Text(stringResource(Res.string.desktop_action_close))
             }
         },
     )
@@ -897,6 +989,10 @@ private fun DesktopWorkStatusBar(
     items: List<ActiveBackgroundWork>,
     onCancel: (ActiveBackgroundWork) -> Unit,
 ) {
+    LocalAppLanguage.current
+    val queuedLabel = stringResource(Res.string.desktop_work_queued)
+    val runningLabel = stringResource(Res.string.desktop_work_running)
+    val cancelLabel = stringResource(Res.string.dialog_cancel)
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -918,7 +1014,7 @@ private fun DesktopWorkStatusBar(
                                 style = MaterialTheme.typography.titleSmall,
                             )
                             val detail = when (val status = item.status) {
-                                BackgroundWorkStatus.Queued -> "Queued"
+                                BackgroundWorkStatus.Queued -> queuedLabel
                                 is BackgroundWorkStatus.Running -> {
                                     val label = status.label
                                     when {
@@ -926,7 +1022,7 @@ private fun DesktopWorkStatusBar(
                                             "$label (${status.completed}/${status.total})"
                                         status.total > 0 -> "${status.completed}/${status.total}"
                                         label != null -> label
-                                        else -> "Running"
+                                        else -> runningLabel
                                     }
                                 }
                             }
@@ -936,7 +1032,7 @@ private fun DesktopWorkStatusBar(
                             )
                         }
                         TextButton(onClick = { onCancel(item) }) {
-                            Text("Cancel")
+                            Text(cancelLabel)
                         }
                     }
                     when (val status = item.status) {
