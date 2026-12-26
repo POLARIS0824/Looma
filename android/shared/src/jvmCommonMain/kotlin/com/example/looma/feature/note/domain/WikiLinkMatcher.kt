@@ -5,9 +5,6 @@ import com.example.looma.core.model.wiki.wikiNameOf
 import com.example.looma.core.model.wiki.wikiPathOf
 import java.util.Locale
 
-/**
- * 双链（WikiLink）匹配与引用生成工具
- */
 object WikiLinkMatcher {
 
     private const val MAX_MATCHES = 6

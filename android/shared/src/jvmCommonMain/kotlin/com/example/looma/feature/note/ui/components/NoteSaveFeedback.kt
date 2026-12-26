@@ -38,7 +38,7 @@ import com.example.looma.core.ui.components.pageMargin
 import com.example.looma.feature.note.ui.NoteUiState
 
 @Composable
-internal fun NoteSaveBanner(
+fun NoteSaveBanner(
     state: NoteUiState,
     onRetry: () -> Unit,
     onExport: () -> Unit,
@@ -103,7 +103,7 @@ private fun SaveBannerContent(
 }
 
 @Composable
-internal fun NoteLeaveDialog(
+fun NoteLeaveDialog(
     state: NoteUiState,
     onRetry: () -> Unit,
     onOverwrite: () -> Unit,

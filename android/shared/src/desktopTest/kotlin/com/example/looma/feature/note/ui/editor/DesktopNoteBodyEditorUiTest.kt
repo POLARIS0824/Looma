@@ -1,15 +1,21 @@
+@file:OptIn(ExperimentalComposeUiApi::class)
+
 package com.example.looma.feature.note.ui.editor
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.platform.ClipboardManager
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.Clipboard
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.asAwtTransferable
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -19,24 +25,32 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.withKeyDown
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
+import com.example.looma.core.ui.input.DesktopShortcut
+import com.example.looma.core.ui.input.desktopShortcuts
 import com.example.looma.core.ui.theme.LoomaTheme
 import com.example.looma.feature.note.domain.MarkdownCommand
+import java.awt.datatransfer.DataFlavor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
-private class FakeClipboardManager : ClipboardManager {
-    private var content: AnnotatedString? = null
+private class FakeClipboard : Clipboard {
+    private var entry: ClipEntry? = null
 
-    override fun setText(annotatedString: AnnotatedString) {
-        content = annotatedString
+    override suspend fun getClipEntry(): ClipEntry? = entry
+
+    override suspend fun setClipEntry(clipEntry: ClipEntry?) {
+        entry = clipEntry
     }
 
-    override fun getText(): AnnotatedString? = content
+    fun plainText(): String? {
+        val transferable = entry?.asAwtTransferable ?: return null
+        if (!transferable.isDataFlavorSupported(DataFlavor.stringFlavor)) return null
+        return transferable.getTransferData(DataFlavor.stringFlavor) as? String
+    }
 }
 
 class DesktopNoteBodyEditorUiTest {
@@ -121,11 +135,11 @@ class DesktopNoteBodyEditorUiTest {
     fun desktopKeyboardShortcutsUndoRedoCopyCutPasteSelectAllAndWordNav() {
         val buffer = NoteBuffer(initialText = "hello world", initialSelection = TextRange(0, 0))
         val controller = NoteEditorController(buffer)
-        val clipboard = FakeClipboardManager()
+        val clipboard = FakeClipboard()
 
         composeRule.setContent {
             LoomaTheme {
-                CompositionLocalProvider(LocalClipboardManager provides clipboard) {
+                CompositionLocalProvider(LocalClipboard provides clipboard) {
                     NoteBodyEditor(
                         controller = controller,
                         active = true,
@@ -155,7 +169,7 @@ class DesktopNoteBodyEditorUiTest {
             }
         }
         composeRule.waitForIdle()
-        assertEquals("hello world", clipboard.getText()?.text)
+        assertEquals("hello world", clipboard.plainText())
 
         surface.performKeyInput {
             withKeyDown(Key.CtrlLeft) {
@@ -203,5 +217,190 @@ class DesktopNoteBodyEditorUiTest {
         }
         composeRule.waitForIdle()
         assertTrue(buffer.selection.end >= 5)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun focusScopedCtrlAAndEscapeRespectEditorBeforeParentShortcuts() {
+        val buffer = NoteBuffer(initialText = "first second", initialSelection = TextRange(0, 0))
+        val controller = NoteEditorController(buffer)
+        val receivedParentShortcuts = mutableListOf<DesktopShortcut>()
+
+        composeRule.setContent {
+            LoomaTheme {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .desktopShortcuts { shortcut ->
+                            receivedParentShortcuts += shortcut
+                            true
+                        },
+                ) {
+                    NoteBodyEditor(
+                        controller = controller,
+                        active = true,
+                        onScrollChanged = {},
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        val surface = composeRule.onNodeWithTag("desktop_editor_surface")
+        surface.performClick()
+        composeRule.waitForIdle()
+
+        surface.performKeyInput {
+            withKeyDown(Key.CtrlLeft) {
+                pressKey(Key.A)
+            }
+        }
+        composeRule.waitForIdle()
+        assertEquals(TextRange(0, 12), buffer.selection)
+        assertTrue(receivedParentShortcuts.isEmpty())
+
+        surface.performKeyInput {
+            pressKey(Key.Escape)
+        }
+        composeRule.waitForIdle()
+        assertTrue(buffer.selection.collapsed)
+        assertTrue(receivedParentShortcuts.isEmpty())
+
+        surface.performKeyInput {
+            pressKey(Key.Escape)
+        }
+        composeRule.waitForIdle()
+        assertEquals(listOf(DesktopShortcut.NavigateBack), receivedParentShortcuts)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun surrogatePairEmojiSteppingAndDeletionStayCodePointSafe() {
+        val buffer = NoteBuffer(initialText = "A😀B", initialSelection = TextRange(0, 0))
+        val controller = NoteEditorController(buffer)
+
+        composeRule.setContent {
+            LoomaTheme {
+                NoteBodyEditor(
+                    controller = controller,
+                    active = true,
+                    onScrollChanged = {},
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        val surface = composeRule.onNodeWithTag("desktop_editor_surface")
+        surface.performClick()
+        composeRule.waitForIdle()
+
+        composeRule.runOnUiThread {
+            buffer.setSelection(TextRange(0, 0))
+        }
+        composeRule.waitForIdle()
+
+        surface.performKeyInput {
+            pressKey(Key.DirectionRight)
+            pressKey(Key.DirectionRight)
+        }
+        composeRule.waitForIdle()
+        assertEquals(TextRange(3, 3), buffer.selection)
+
+        surface.performKeyInput {
+            pressKey(Key.DirectionLeft)
+        }
+        composeRule.waitForIdle()
+        assertEquals(TextRange(1, 1), buffer.selection)
+
+        surface.performKeyInput {
+            pressKey(Key.Delete)
+        }
+        composeRule.waitForIdle()
+        assertEquals("AB", buffer.snapshot())
+        assertEquals(TextRange(1, 1), buffer.selection)
+
+        composeRule.runOnUiThread {
+            buffer.replaceRange(0, buffer.length, "A😀B")
+            buffer.setSelection(TextRange(3, 3))
+        }
+        composeRule.waitForIdle()
+
+        surface.performKeyInput {
+            pressKey(Key.Backspace)
+        }
+        composeRule.waitForIdle()
+        assertEquals("AB", buffer.snapshot())
+        assertEquals(TextRange(1, 1), buffer.selection)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun ctrlHomeEndVisualLinePageDownAndPreferredXWorkInEditor() {
+        val wrappedParagraph = (1..80).joinToString(" ") { "word$it" }
+        val buffer = NoteBuffer(initialText = wrappedParagraph, initialSelection = TextRange(0, 0))
+        val controller = NoteEditorController(buffer)
+
+        composeRule.setContent {
+            LoomaTheme {
+                NoteBodyEditor(
+                    controller = controller,
+                    active = true,
+                    onScrollChanged = {},
+                    modifier = Modifier.size(width = 240.dp, height = 160.dp),
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        val surface = composeRule.onNodeWithTag("desktop_editor_surface")
+        surface.performClick()
+        composeRule.waitForIdle()
+
+        composeRule.runOnUiThread {
+            buffer.setSelection(TextRange(0, 0))
+        }
+        composeRule.waitForIdle()
+
+        surface.performKeyInput {
+            pressKey(Key.PageDown)
+        }
+        composeRule.waitForIdle()
+        assertTrue(buffer.selection.end > 0)
+
+        surface.performKeyInput {
+            withKeyDown(Key.CtrlLeft) {
+                pressKey(Key.MoveEnd)
+            }
+        }
+        composeRule.waitForIdle()
+        assertEquals(TextRange(buffer.length, buffer.length), buffer.selection)
+
+        surface.performKeyInput {
+            withKeyDown(Key.CtrlLeft) {
+                pressKey(Key.MoveHome)
+            }
+        }
+        composeRule.waitForIdle()
+        assertEquals(TextRange(0, 0), buffer.selection)
+
+        composeRule.runOnUiThread {
+            buffer.replaceRange(0, buffer.length, "abcdefghij\nxy\n0123456789")
+            buffer.setSelection(TextRange(8, 8))
+        }
+        composeRule.waitForIdle()
+
+        surface.performKeyInput {
+            pressKey(Key.DirectionDown)
+        }
+        composeRule.waitForIdle()
+        assertEquals(TextRange(13, 13), buffer.selection)
+
+        surface.performKeyInput {
+            pressKey(Key.DirectionDown)
+        }
+        composeRule.waitForIdle()
+        assertTrue(buffer.selection.end >= 20)
     }
 }

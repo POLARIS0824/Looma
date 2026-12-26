@@ -123,6 +123,7 @@ class DesktopEditorViewport(
     }
 
     override fun undo(): Boolean {
+        beforeExternalEdit()
         val undone = controller.buffer.engine.undo()
         if (undone) {
             syncLayout()
@@ -132,6 +133,7 @@ class DesktopEditorViewport(
     }
 
     override fun redo(): Boolean {
+        beforeExternalEdit()
         val redone = controller.buffer.engine.redo()
         if (redone) {
             syncLayout()
