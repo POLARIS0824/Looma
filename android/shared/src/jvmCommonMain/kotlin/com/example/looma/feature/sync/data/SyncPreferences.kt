@@ -1,6 +1,5 @@
 package com.example.looma.feature.sync.data
 
-import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -24,9 +23,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
-internal class SyncPreferences(appPaths: AppPaths) {
-    constructor(context: Context) : this(AppPaths(context))
-
+class SyncPreferences(appPaths: AppPaths) {
     private val dataStore: DataStore<Preferences> = LoomaPreferencesDataStore.getOrCreate(appPaths, STORE_NAME)
 
     val settings: Flow<SyncSettings> = dataStore.data

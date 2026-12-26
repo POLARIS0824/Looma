@@ -12,6 +12,7 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -24,6 +25,7 @@ class DesktopVaultProvider(
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) : VaultProvider {
     val repository: VaultRepository = VaultRepository(appPaths, storage, scope)
+    override val currentVault: Flow<Vault?> get() = repository.currentVault
     val status: StateFlow<VaultStatus> = repository.status
 
     init {

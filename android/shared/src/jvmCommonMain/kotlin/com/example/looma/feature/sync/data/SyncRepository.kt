@@ -6,7 +6,7 @@ import com.example.looma.core.note.NoteStore
 import com.example.looma.core.s3.S3Client
 import com.example.looma.core.s3.S3ErrorKind
 import com.example.looma.core.s3.S3Exception
-import com.example.looma.core.vault.VaultRepository
+import com.example.looma.core.vault.VaultProvider
 import com.example.looma.feature.sync.domain.RemotePrefix
 import com.example.looma.feature.sync.domain.S3SyncConfig
 import com.example.looma.feature.sync.domain.SyncErrorMessage
@@ -32,7 +32,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-internal data class SyncStatus(
+data class SyncStatus(
     val vault: Vault?,
     val config: S3SyncConfig,
     val credentialsUnavailable: Boolean,
@@ -42,9 +42,9 @@ internal data class SyncStatus(
     val lastState: SyncVaultStateEntity?,
 )
 
-class SyncRepository internal constructor(
+class SyncRepository(
     private val work: SyncWorkPort,
-    private val vaults: VaultRepository,
+    private val vaults: VaultProvider,
     private val preferences: SyncPreferences,
     notes: NoteStore,
     private val syncStateDao: SyncStateDao,
@@ -58,7 +58,7 @@ class SyncRepository internal constructor(
     private val vaultMutexes = ConcurrentHashMap<VaultId, Mutex>()
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    internal val status: Flow<SyncStatus> = combine(
+    val status: Flow<SyncStatus> = combine(
         vaults.currentVault.distinctUntilChanged(),
         preferences.settings.distinctUntilChanged(),
     ) { vault, settings ->
@@ -109,11 +109,11 @@ class SyncRepository internal constructor(
         }
     }.distinctUntilChanged()
 
-    internal suspend fun saveConfig(config: S3SyncConfig) {
+    suspend fun saveConfig(config: S3SyncConfig) {
         preferences.saveConfig(config)
     }
 
-    internal suspend fun testConnection(config: S3SyncConfig): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun testConnection(config: S3SyncConfig): Result<Unit> = withContext(Dispatchers.IO) {
         try {
             if (!config.isConfigured) throw SyncNotConfiguredException()
             val prefix = RemotePrefix.normalizeOrNull(config.remotePrefix)
@@ -129,7 +129,7 @@ class SyncRepository internal constructor(
         }
     }
 
-    internal suspend fun previewFirstSync(): SyncPreview = withContext(Dispatchers.IO) {
+    suspend fun previewFirstSync(): SyncPreview = withContext(Dispatchers.IO) {
         val vault = vaults.requireCurrentVault()
         val target = SyncVaultTarget(vault)
         val settings = preferences.settings.first()
@@ -157,7 +157,7 @@ class SyncRepository internal constructor(
         }
     }
 
-    internal suspend fun enqueueSync() {
+    suspend fun enqueueSync() {
         val vault = vaults.requireCurrentVault()
         val settings = preferences.settings.first()
         if (settings.credentialsUnavailable || !settings.config.isConfigured) {
@@ -169,12 +169,12 @@ class SyncRepository internal constructor(
         work.enqueueSync(vault)
     }
 
-    internal suspend fun cancelSync() {
+    suspend fun cancelSync() {
         val vault = vaults.currentVault.first() ?: return
         work.cancelSync(vault)
     }
 
-    internal suspend fun runSync(
+    suspend fun runSync(
         target: SyncVaultTarget,
         onProgress: suspend (SyncPhase, Int, Int) -> Unit,
     ) = withContext(Dispatchers.IO) {

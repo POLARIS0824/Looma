@@ -1,18 +1,22 @@
 package com.example.looma.feature.search.data
 
-import android.content.Context
-import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteOpenHelper
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.sqlite.execSQL
 import com.example.looma.core.markdown.forEachLineRange
 import com.example.looma.core.markdown.frontmatterEnd
 import com.example.looma.core.model.NotePath
 import com.example.looma.core.model.VaultId
 import com.example.looma.core.note.FileFingerprint
+import com.example.looma.core.storage.AppPaths
 import com.example.looma.feature.search.domain.MAX_MARKDOWN_CONTEXT_CHARS
 import com.example.looma.feature.search.domain.plainText
+import java.io.Closeable
 import java.io.File
+import java.util.concurrent.locks.ReentrantLock
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import kotlin.concurrent.read
+import kotlin.concurrent.withLock
 import kotlin.concurrent.write
 
 data class IndexedDocumentMeta(
@@ -28,45 +32,26 @@ data class IndexedKeywordDocument(
 )
 
 class KeywordFtsStore(
-    context: Context,
     private val file: File,
-) : SQLiteOpenHelper(context, ensureParentDir(file).absolutePath, null, SCHEMA_VERSION) {
-    private val writeLock = Any()
+) : Closeable {
+    constructor(appPaths: AppPaths) : this(
+        File(appPaths.noBackupSubdirPath("keyword-search"), "keyword-fts.db"),
+    )
+
+    private val driver = BundledSQLiteDriver()
+    private val dbLock = ReentrantLock()
+    private var connection: SQLiteConnection? = null
     private val cacheLock = ReentrantReadWriteLock()
     private var cachedVaultId: VaultId? = null
     private var cachedDocs: HashMap<String, IndexedDocumentMeta>? = null
     private var cachedPathsByDocId: HashMap<Long, String>? = null
 
-    init {
-        setWriteAheadLoggingEnabled(true)
-    }
-
-    override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL(
-            """
-            CREATE TABLE documents (
-                docid INTEGER PRIMARY KEY AUTOINCREMENT,
-                vault TEXT NOT NULL,
-                path TEXT NOT NULL,
-                size_bytes INTEGER NOT NULL,
-                modified_at INTEGER NOT NULL,
-                meta_hash INTEGER NOT NULL,
-                UNIQUE(vault, path)
-            )
-            """.trimIndent(),
-        )
-        db.execSQL("CREATE VIRTUAL TABLE note_fts USING fts4(tokens, tokenize=simple)")
-    }
-
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        db.execSQL("DROP TABLE IF EXISTS note_fts")
-        db.execSQL("DROP TABLE IF EXISTS documents")
-        onCreate(db)
-    }
-
     override fun close() {
         evictCache()
-        super.close()
+        dbLock.withLock {
+            runCatching { connection?.close() }
+            connection = null
+        }
     }
 
     fun evictCache() {
@@ -87,18 +72,21 @@ class KeywordFtsStore(
         if (!file.isFile) return emptyMap()
         val loaded = HashMap<String, IndexedDocumentMeta>()
         val byDocId = HashMap<Long, String>()
-        readableDatabase.rawQuery(
-            "SELECT docid, path, size_bytes, modified_at, meta_hash FROM documents WHERE vault=?",
-            arrayOf(vaultId.value),
-        ).use { cursor ->
-            while (cursor.moveToNext()) {
-                val docId = cursor.getLong(0)
-                val path = cursor.getString(1)
-                byDocId[docId] = path
-                loaded[path] = IndexedDocumentMeta(
-                    fingerprint = FileFingerprint(cursor.getLong(2), cursor.getLong(3)),
-                    metaHash = cursor.getInt(4),
-                )
+        dbLock.withLock {
+            val db = openConnectionLocked()
+            db.prepare(
+                "SELECT docid, path, size_bytes, modified_at, meta_hash FROM documents WHERE vault=?",
+            ).use { stmt ->
+                stmt.bindText(1, vaultId.value)
+                while (stmt.step()) {
+                    val docId = stmt.getLong(0)
+                    val path = stmt.getText(1)
+                    byDocId[docId] = path
+                    loaded[path] = IndexedDocumentMeta(
+                        fingerprint = FileFingerprint(stmt.getLong(2), stmt.getLong(3)),
+                        metaHash = stmt.getInt(4),
+                    )
+                }
             }
         }
         cacheLock.write {
@@ -115,72 +103,89 @@ class KeywordFtsStore(
         removed: Collection<NotePath>,
     ) {
         if (upserts.isEmpty() && removed.isEmpty()) return
-        synchronized(writeLock) {
-            ensureParentDir(file)
-            val db = writableDatabase
+        dbLock.withLock {
+            val db = openConnectionLocked()
             val vault = vaultId.value
             val removedDocIds = ArrayList<Long>(removed.size)
             val upsertedDocIds = ArrayList<Pair<Long, String>>(upserts.size)
-            db.beginTransactionNonExclusive()
+            db.execSQL("BEGIN IMMEDIATE")
             try {
                 if (removed.isNotEmpty()) {
-                    db.compileStatement("DELETE FROM note_fts WHERE docid=?").use { deleteFts ->
-                        db.compileStatement("DELETE FROM documents WHERE docid=?").use { deleteDoc ->
+                    db.prepare("DELETE FROM note_fts WHERE docid=?").use { deleteFts ->
+                        db.prepare("DELETE FROM documents WHERE docid=?").use { deleteDoc ->
                             for (path in removed) {
                                 val docId = findDocId(db, vault, path.relativePath) ?: continue
+                                deleteFts.reset()
+                                deleteFts.clearBindings()
                                 deleteFts.bindLong(1, docId)
-                                deleteFts.executeUpdateDelete()
+                                deleteFts.step()
+                                deleteDoc.reset()
+                                deleteDoc.clearBindings()
                                 deleteDoc.bindLong(1, docId)
-                                deleteDoc.executeUpdateDelete()
+                                deleteDoc.step()
                                 removedDocIds += docId
                             }
                         }
                     }
                 }
                 if (upserts.isNotEmpty()) {
-                    db.compileStatement("DELETE FROM note_fts WHERE docid=?").use { deleteFts ->
-                        db.compileStatement(
+                    db.prepare("DELETE FROM note_fts WHERE docid=?").use { deleteFts ->
+                        db.prepare(
                             "UPDATE documents SET size_bytes=?, modified_at=?, meta_hash=? WHERE docid=?",
                         ).use { updateDoc ->
-                            db.compileStatement(
+                            db.prepare(
                                 "INSERT INTO documents(vault, path, size_bytes, modified_at, meta_hash) VALUES(?,?,?,?,?)",
                             ).use { insertDoc ->
-                                db.compileStatement(
-                                    "INSERT INTO note_fts(docid, tokens) VALUES(?,?)",
-                                ).use { insertFts ->
-                                    for (doc in upserts) {
-                                        val relPath = doc.path.relativePath
-                                        val existingId = findDocId(db, vault, relPath)
-                                        val docId = if (existingId != null) {
-                                            deleteFts.bindLong(1, existingId)
-                                            deleteFts.executeUpdateDelete()
-                                            updateDoc.bindLong(1, doc.fingerprint.sizeBytes)
-                                            updateDoc.bindLong(2, doc.fingerprint.modifiedAtMillis)
-                                            updateDoc.bindLong(3, doc.metaHash.toLong())
-                                            updateDoc.bindLong(4, existingId)
-                                            updateDoc.executeUpdateDelete()
-                                            existingId
-                                        } else {
-                                            insertDoc.bindString(1, vault)
-                                            insertDoc.bindString(2, relPath)
-                                            insertDoc.bindLong(3, doc.fingerprint.sizeBytes)
-                                            insertDoc.bindLong(4, doc.fingerprint.modifiedAtMillis)
-                                            insertDoc.bindLong(5, doc.metaHash.toLong())
-                                            insertDoc.executeInsert()
+                                db.prepare("SELECT last_insert_rowid()").use { lastRowId ->
+                                    db.prepare(
+                                        "INSERT INTO note_fts(docid, tokens) VALUES(?,?)",
+                                    ).use { insertFts ->
+                                        for (doc in upserts) {
+                                            val relPath = doc.path.relativePath
+                                            val existingId = findDocId(db, vault, relPath)
+                                            val docId = if (existingId != null) {
+                                                deleteFts.reset()
+                                                deleteFts.clearBindings()
+                                                deleteFts.bindLong(1, existingId)
+                                                deleteFts.step()
+                                                updateDoc.reset()
+                                                updateDoc.clearBindings()
+                                                updateDoc.bindLong(1, doc.fingerprint.sizeBytes)
+                                                updateDoc.bindLong(2, doc.fingerprint.modifiedAtMillis)
+                                                updateDoc.bindLong(3, doc.metaHash.toLong())
+                                                updateDoc.bindLong(4, existingId)
+                                                updateDoc.step()
+                                                existingId
+                                            } else {
+                                                insertDoc.reset()
+                                                insertDoc.clearBindings()
+                                                insertDoc.bindText(1, vault)
+                                                insertDoc.bindText(2, relPath)
+                                                insertDoc.bindLong(3, doc.fingerprint.sizeBytes)
+                                                insertDoc.bindLong(4, doc.fingerprint.modifiedAtMillis)
+                                                insertDoc.bindLong(5, doc.metaHash.toLong())
+                                                insertDoc.step()
+                                                lastRowId.reset()
+                                                check(lastRowId.step()) { "Failed to read inserted docid" }
+                                                lastRowId.getLong(0)
+                                            }
+                                            insertFts.reset()
+                                            insertFts.clearBindings()
+                                            insertFts.bindLong(1, docId)
+                                            insertFts.bindText(2, doc.tokens)
+                                            insertFts.step()
+                                            upsertedDocIds += docId to relPath
                                         }
-                                        insertFts.bindLong(1, docId)
-                                        insertFts.bindString(2, doc.tokens)
-                                        insertFts.executeInsert()
-                                        upsertedDocIds += docId to relPath
                                     }
                                 }
                             }
                         }
                     }
                 }
-                db.setTransactionSuccessful()
-            } finally {
-                db.endTransaction()
+                db.execSQL("COMMIT")
+            } catch (error: Throwable) {
+                runCatching { db.execSQL("ROLLBACK") }
+                throw error
             }
 
             cacheLock.write {
@@ -215,40 +220,103 @@ class KeywordFtsStore(
             if (cachedVaultId == vaultId) cachedPathsByDocId else null
         }
         val matched = LinkedHashSet<String>()
-        if (warmByDocId != null) {
-            readableDatabase.rawQuery(
-                "SELECT docid FROM note_fts WHERE tokens MATCH ?",
-                arrayOf(matchExpr),
-            ).use { cursor ->
-                while (cursor.moveToNext()) {
-                    val path = warmByDocId[cursor.getLong(0)]
-                    if (path != null) matched.add(path)
+        dbLock.withLock {
+            val db = openConnectionLocked()
+            if (warmByDocId != null) {
+                db.prepare("SELECT docid FROM note_fts WHERE tokens MATCH ?").use { stmt ->
+                    stmt.bindText(1, matchExpr)
+                    while (stmt.step()) {
+                        val path = warmByDocId[stmt.getLong(0)]
+                        if (path != null) matched.add(path)
+                    }
                 }
+                return matched
             }
-            return matched
-        }
-        readableDatabase.rawQuery(
-            """
-            SELECT d.path
-            FROM note_fts f
-            CROSS JOIN documents d ON d.docid = f.docid
-            WHERE f.tokens MATCH ? AND d.vault = ?
-            """.trimIndent(),
-            arrayOf(matchExpr, vaultId.value),
-        ).use { cursor ->
-            while (cursor.moveToNext()) {
-                matched.add(cursor.getString(0))
+            db.prepare(
+                """
+                SELECT d.path
+                FROM note_fts f
+                CROSS JOIN documents d ON d.docid = f.docid
+                WHERE f.tokens MATCH ? AND d.vault = ?
+                """.trimIndent(),
+            ).use { stmt ->
+                stmt.bindText(1, matchExpr)
+                stmt.bindText(2, vaultId.value)
+                while (stmt.step()) {
+                    matched.add(stmt.getText(0))
+                }
             }
         }
         return matched
     }
 
-    private fun findDocId(db: SQLiteDatabase, vault: String, relativePath: String): Long? =
-        db.rawQuery(
-            "SELECT docid FROM documents WHERE vault=? AND path=?",
-            arrayOf(vault, relativePath),
-        ).use { cursor ->
-            if (cursor.moveToFirst()) cursor.getLong(0) else null
+    private fun openConnectionLocked(): SQLiteConnection {
+        connection?.let { return it }
+        ensureParentDir(file)
+        val opened = driver.open(file.absolutePath)
+        try {
+            opened.execSQL("PRAGMA journal_mode=WAL")
+            opened.execSQL("PRAGMA busy_timeout=5000")
+            opened.execSQL("PRAGMA synchronous=NORMAL")
+            val version = opened.prepare("PRAGMA user_version").use { stmt ->
+                if (stmt.step()) stmt.getInt(0) else 0
+            }
+            when {
+                version == 0 -> {
+                    opened.execSQL("BEGIN IMMEDIATE")
+                    try {
+                        createSchema(opened)
+                        opened.execSQL("PRAGMA user_version = $SCHEMA_VERSION")
+                        opened.execSQL("COMMIT")
+                    } catch (t: Throwable) {
+                        runCatching { opened.execSQL("ROLLBACK") }
+                        throw t
+                    }
+                }
+                version != SCHEMA_VERSION -> {
+                    opened.execSQL("BEGIN IMMEDIATE")
+                    try {
+                        opened.execSQL("DROP TABLE IF EXISTS note_fts")
+                        opened.execSQL("DROP TABLE IF EXISTS documents")
+                        createSchema(opened)
+                        opened.execSQL("PRAGMA user_version = $SCHEMA_VERSION")
+                        opened.execSQL("COMMIT")
+                    } catch (t: Throwable) {
+                        runCatching { opened.execSQL("ROLLBACK") }
+                        throw t
+                    }
+                }
+            }
+            connection = opened
+            return opened
+        } catch (t: Throwable) {
+            runCatching { opened.close() }
+            throw t
+        }
+    }
+
+    private fun createSchema(db: SQLiteConnection) {
+        db.execSQL(
+            """
+            CREATE TABLE documents (
+                docid INTEGER PRIMARY KEY AUTOINCREMENT,
+                vault TEXT NOT NULL,
+                path TEXT NOT NULL,
+                size_bytes INTEGER NOT NULL,
+                modified_at INTEGER NOT NULL,
+                meta_hash INTEGER NOT NULL,
+                UNIQUE(vault, path)
+            )
+            """.trimIndent(),
+        )
+        db.execSQL("CREATE VIRTUAL TABLE note_fts USING fts4(tokens, tokenize=simple)")
+    }
+
+    private fun findDocId(db: SQLiteConnection, vault: String, relativePath: String): Long? =
+        db.prepare("SELECT docid FROM documents WHERE vault=? AND path=?").use { stmt ->
+            stmt.bindText(1, vault)
+            stmt.bindText(2, relativePath)
+            if (stmt.step()) stmt.getLong(0) else null
         }
 
     companion object {
@@ -256,7 +324,7 @@ class KeywordFtsStore(
         private const val MAX_QUERY_TRIGRAMS = 32
         const val MIN_FTS_QUERY_LENGTH = 3
 
-        internal fun computeMetaHash(title: String, tags: Set<String>): Int {
+        fun computeMetaHash(title: String, tags: Set<String>): Int {
             var tagXor = 0
             var tagSum = 0
             for (tag in tags) {
@@ -271,7 +339,7 @@ class KeywordFtsStore(
             return result
         }
 
-        internal fun buildDocumentTokens(
+        fun buildDocumentTokens(
             title: String,
             tags: Set<String>,
             rawText: String,
@@ -308,7 +376,7 @@ class KeywordFtsStore(
             return sb.toString()
         }
 
-        internal fun buildMatchQuery(keyword: String): String? {
+        fun buildMatchQuery(keyword: String): String? {
             val len = keyword.length
             if (len < MIN_FTS_QUERY_LENGTH) return null
             val lastStart = len - MIN_FTS_QUERY_LENGTH

@@ -19,12 +19,20 @@ import com.example.looma.core.vault.VaultProvider
 import com.example.looma.core.vault.VaultRepository
 import com.example.looma.core.vault.VaultStorageAccess
 import com.example.looma.feature.agent.AgentModule
+import com.example.looma.feature.agent.data.local.AndroidModelDownloadWork
+import com.example.looma.feature.agent.data.local.LocalModelRepository
 import com.example.looma.feature.home.HomeModule
 import com.example.looma.feature.imagebed.ImageBedModule
 import com.example.looma.feature.note.NoteModule
 import com.example.looma.feature.search.SearchModule
+import com.example.looma.feature.search.data.semantic.SemanticSearchRepository
+import com.example.looma.feature.search.data.semantic.SemanticSearchWork
 import com.example.looma.feature.settings.SettingsModule
 import com.example.looma.feature.sync.SyncModule
+import com.example.looma.feature.sync.data.SyncDatabase
+import com.example.looma.feature.sync.data.SyncPreferences
+import com.example.looma.feature.sync.data.SyncRepository
+import com.example.looma.feature.sync.data.SyncWork
 import io.ktor.client.HttpClient
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -37,44 +45,88 @@ class LoomaApp : Application(), SingletonImageLoader.Factory {
     val vaultStorage by lazy { VaultStorageAccess(this) }
     val vaults by lazy { VaultRepository(appPaths, vaultStorage, appScope) }
 
-    val graph by lazy {
-        LoomaGraph.create(
-            object : LoomaPlatformBindings {
-                override val appScope: CoroutineScope get() = this@LoomaApp.appScope
-                override val vaults: VaultProvider get() = this@LoomaApp.vaults
-                override fun createIndexStore(noteFiles: NoteFiles): IndexStorePort =
-                    IndexStore(IndexDatabase.build(appPaths), noteFiles)
-            },
-        )
-    }
-
-    private val noteFiles: NoteFiles get() = graph.noteFiles
-    val notes: NoteStore get() = graph.notes
-    val noteIndex: NoteIndex get() = graph.noteIndex
-
-    val httpClient: HttpClient get() = graph.httpClient
-    val s3Client: S3Client get() = graph.s3Client
-    val imageBed by lazy { ImageBedModule(this, notes, s3Client) }
-    val sync by lazy { SyncModule(this, vaults, notes, s3Client) }
-
-    val home by lazy { HomeModule(notes, noteIndex, vaultStorage) }
-    val note by lazy { NoteModule(this, notes, noteIndex, imageBed.inserter) }
-    val settings by lazy { SettingsModule(this, vaults, vaultStorage) }
-
     val memoryMonitor by lazy { AndroidSystemMemoryMonitor(this) }
     val localModels by lazy {
         LocalModelSession(lowMemory = memoryMonitor::isLowMemoryDevice).also { session ->
             memoryMonitor.registerPressureListener(session::releaseIdle)
         }
     }
+
+    val graph by lazy {
+        LoomaGraph.create(
+            object : LoomaPlatformBindings {
+                override val appScope: CoroutineScope get() = this@LoomaApp.appScope
+                override val vaults: VaultProvider get() = this@LoomaApp.vaults
+                override val appPaths: AppPaths get() = this@LoomaApp.appPaths
+
+                override fun createIndexStore(noteFiles: NoteFiles): IndexStorePort =
+                    IndexStore(IndexDatabase.build(this@LoomaApp.appPaths), noteFiles)
+
+                override fun createSemanticSearchRepository(
+                    noteIndex: NoteIndex,
+                    noteFiles: NoteFiles,
+                ): SemanticSearchRepository = SemanticSearchRepository(
+                    context = this@LoomaApp,
+                    vaults = this@LoomaApp.vaults,
+                    noteIndex = noteIndex,
+                    files = noteFiles,
+                    session = localModels,
+                    scope = this@LoomaApp.appScope,
+                    workFactory = { modelFiles, store ->
+                        SemanticSearchWork(this@LoomaApp, this@LoomaApp.vaults, modelFiles, store)
+                    },
+                )
+
+                override fun createSyncRepository(
+                    notes: NoteStore,
+                    s3Client: S3Client,
+                ): SyncRepository = SyncRepository(
+                    work = SyncWork(this@LoomaApp),
+                    vaults = this@LoomaApp.vaults,
+                    preferences = SyncPreferences(this@LoomaApp.appPaths),
+                    notes = notes,
+                    syncStateDao = SyncDatabase.build(this@LoomaApp.appPaths).syncStateDao(),
+                    s3Client = s3Client,
+                )
+
+                override fun createLocalModelRepository(): LocalModelRepository = LocalModelRepository(
+                    context = this@LoomaApp,
+                    scope = this@LoomaApp.appScope,
+                    workPort = AndroidModelDownloadWork(this@LoomaApp),
+                )
+            },
+        )
+    }
+
+    val notes: NoteStore get() = graph.notes
+    val noteIndex: NoteIndex get() = graph.noteIndex
+
+    val httpClient: HttpClient get() = graph.httpClient
+    val s3Client: S3Client get() = graph.s3Client
+    val imageBed by lazy {
+        ImageBedModule(
+            preferences = checkNotNull(graph.imageBedPreferences),
+            uploader = graph.s3ImageBedUploader,
+            inserter = checkNotNull(graph.imageInserter),
+        )
+    }
+    val sync by lazy {
+        SyncModule(repository = checkNotNull(graph.syncRepository))
+    }
+
+    val home by lazy { HomeModule(notes, noteIndex, vaultStorage) }
+    val note by lazy { NoteModule(this, notes, noteIndex, imageBed.inserter) }
+    val settings by lazy { SettingsModule(this, vaults, vaultStorage) }
+
     private val searchLazy = lazy {
         SearchModule(
             context = this,
             vaults = vaults,
             noteIndex = noteIndex,
-            noteFiles = noteFiles,
-            localModels = localModels,
-            appScope = appScope,
+            keywordSearcher = graph.keywordSearcher,
+            semantic = checkNotNull(graph.semanticSearch),
+            noteSearch = graph.noteSearch,
+            evictSharedCaches = graph::evictSearchCaches,
         )
     }
     val search: SearchModule by searchLazy
@@ -88,6 +140,8 @@ class LoomaApp : Application(), SingletonImageLoader.Factory {
             localModels = localModels,
             httpClient = httpClient,
             appScope = appScope,
+            providerRepository = graph.agentProviderRepository,
+            sharedLocalModels = graph.localModelRepository,
         )
     }
 

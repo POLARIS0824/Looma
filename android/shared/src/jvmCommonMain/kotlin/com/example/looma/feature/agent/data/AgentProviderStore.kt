@@ -1,6 +1,5 @@
 package com.example.looma.feature.agent.data
 
-import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
@@ -24,19 +23,19 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONException
-import org.json.JSONObject
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
-internal data class StoredAgentState(
+data class StoredAgentState(
     val connections: List<ProviderConnection>,
     val selection: AgentModelChoice?,
     val disabledSkills: Set<String> = emptySet(),
 )
 
-internal class AgentProviderStore(appPaths: AppPaths) {
-    constructor(context: Context) : this(AppPaths(context))
-
+class AgentProviderStore(appPaths: AppPaths) {
     private val dataStore: DataStore<Preferences> = LoomaPreferencesDataStore.getOrCreate(appPaths, STORE_NAME)
 
     suspend fun load(): StoredAgentState = withContext(Dispatchers.IO) {
@@ -53,14 +52,15 @@ internal class AgentProviderStore(appPaths: AppPaths) {
 
     suspend fun saveConnections(connections: List<ProviderConnection>) = withContext(Dispatchers.IO) {
         val connectionsJson = encodeConnections(connections)
-        val keys = JSONObject()
-        connections.forEach { connection ->
-            if (connection.apiKey.isNotBlank()) keys.put(connection.id, connection.apiKey)
+        val keys = buildMap {
+            connections.forEach { connection ->
+                if (connection.apiKey.isNotBlank()) put(connection.id, connection.apiKey)
+            }
         }
-        val encryptedKeys = if (keys.length() == 0) {
+        val encryptedKeys = if (keys.isEmpty()) {
             null
         } else {
-            CredentialCipher.encrypt(keys.toString(), KEYS_ALIAS)
+            CredentialCipher.encrypt(json.encodeToString(keys), KEYS_ALIAS)
         }
         dataStore.edit { preferences ->
             preferences[KEY_CONNECTIONS_JSON] = connectionsJson
@@ -132,12 +132,11 @@ internal class AgentProviderStore(appPaths: AppPaths) {
         val selection = AgentModelChoice(connectionId = id, modelId = model, effort = ThinkingEffort.OFF)
         val connections = listOf(connection)
         val connectionsJson = encodeConnections(connections)
-        val keys = JSONObject()
-        if (apiKey.isNotBlank()) keys.put(id, apiKey)
-        val encryptedKeys = if (keys.length() == 0) {
+        val keys = if (apiKey.isNotBlank()) mapOf(id to apiKey) else emptyMap()
+        val encryptedKeys = if (keys.isEmpty()) {
             null
         } else {
-            CredentialCipher.encrypt(keys.toString(), KEYS_ALIAS)
+            CredentialCipher.encrypt(json.encodeToString(keys), KEYS_ALIAS)
         }
         dataStore.edit { edit ->
             edit[KEY_CONNECTIONS_JSON] = connectionsJson
@@ -168,74 +167,53 @@ internal class AgentProviderStore(appPaths: AppPaths) {
     }
 
     private fun encodeConnections(connections: List<ProviderConnection>): String {
-        val array = JSONArray()
-        connections.forEach { connection ->
-            val models = JSONArray()
-            connection.models.forEach { model ->
-                models.put(
-                    JSONObject()
-                        .put("id", model.id)
-                        .put("enabled", model.enabled),
-                )
-            }
-            array.put(
-                JSONObject()
-                    .put("id", connection.id)
-                    .put("name", connection.name)
-                    .put("preset", connection.preset.name)
-                    .put("protocol", connection.protocol.name)
-                    .put("baseUrl", connection.baseUrl)
-                    .put("hasKey", connection.apiKey.isNotBlank())
-                    .put("models", models),
+        val payload = connections.map { connection ->
+            StoredConnectionDto(
+                id = connection.id,
+                name = connection.name,
+                preset = connection.preset.name,
+                protocol = connection.protocol.name,
+                baseUrl = connection.baseUrl,
+                hasKey = connection.apiKey.isNotBlank(),
+                models = connection.models.map { StoredModelDto(id = it.id, enabled = it.enabled) },
             )
         }
-        return array.toString()
+        return json.encodeToString(payload)
     }
 
     private fun decodeConnections(raw: String?, keys: Map<String, String>): List<ProviderConnection> {
         if (raw.isNullOrBlank()) return emptyList()
         return try {
-            val array = JSONArray(raw)
-            buildList(array.length()) {
-                for (i in 0 until array.length()) {
-                    val item = array.optJSONObject(i) ?: continue
-                    val id = item.optString("id")
+            val items = json.decodeFromString<List<StoredConnectionDto>>(raw)
+            buildList(items.size) {
+                for (item in items) {
+                    val id = item.id
                     if (id.isBlank()) continue
-                    val preset = ProviderPreset.entries.firstOrNull { it.name == item.optString("preset") }
+                    val preset = ProviderPreset.entries.firstOrNull { it.name == item.preset }
                         ?: ProviderPreset.CUSTOM
-                    val protocol = ProviderProtocol.entries.firstOrNull { it.name == item.optString("protocol") }
+                    val protocol = ProviderProtocol.entries.firstOrNull { it.name == item.protocol }
                         ?: preset.protocol
-                    val modelsArray = item.optJSONArray("models")
-                    val models = if (modelsArray == null) {
-                        emptyList()
-                    } else {
-                        buildList(modelsArray.length()) {
-                            for (j in 0 until modelsArray.length()) {
-                                val modelObj = modelsArray.optJSONObject(j) ?: continue
-                                val modelId = modelObj.optString("id")
-                                if (modelId.isNotBlank()) {
-                                    add(ProviderModel(id = modelId, enabled = modelObj.optBoolean("enabled", false)))
-                                }
-                            }
-                        }
+                    val models = item.models.mapNotNull { model ->
+                        if (model.id.isBlank()) null else ProviderModel(id = model.id, enabled = model.enabled)
                     }
                     val apiKey = keys[id].orEmpty()
-                    val hasKey = item.optBoolean("hasKey", false)
                     add(
                         ProviderConnection(
                             id = id,
-                            name = item.optString("name"),
+                            name = item.name,
                             preset = preset,
                             protocol = protocol,
-                            baseUrl = item.optString("baseUrl"),
+                            baseUrl = item.baseUrl,
                             apiKey = apiKey,
                             models = models,
-                            keyUnavailable = hasKey && apiKey.isBlank(),
+                            keyUnavailable = item.hasKey && apiKey.isBlank(),
                         ),
                     )
                 }
             }
-        } catch (_: JSONException) {
+        } catch (_: SerializationException) {
+            emptyList()
+        } catch (_: IllegalArgumentException) {
             emptyList()
         }
     }
@@ -244,44 +222,78 @@ internal class AgentProviderStore(appPaths: AppPaths) {
         if (encoded.isNullOrBlank()) return emptyMap()
         val plaintext = CredentialCipher.decrypt(encoded, KEYS_ALIAS) ?: return emptyMap()
         return try {
-            val obj = JSONObject(plaintext)
+            val element = json.parseToJsonElement(plaintext)
+            val obj = element as? JsonObject ?: return emptyMap()
             buildMap {
-                val names = obj.keys()
-                while (names.hasNext()) {
-                    val name = names.next()
-                    put(name, obj.optString(name))
+                obj.forEach { (name, value) ->
+                    val primitive = value as? JsonPrimitive
+                    put(name, primitive?.content.orEmpty())
                 }
             }
-        } catch (_: JSONException) {
+        } catch (_: SerializationException) {
+            emptyMap()
+        } catch (_: IllegalArgumentException) {
             emptyMap()
         }
     }
 
-    private fun encodeSelection(selection: AgentModelChoice): String = JSONObject()
-        .put("connectionId", selection.connectionId)
-        .put("modelId", selection.modelId)
-        .put("effort", selection.effort.name)
-        .toString()
+    private fun encodeSelection(selection: AgentModelChoice): String =
+        json.encodeToString(
+            StoredSelectionDto(
+                connectionId = selection.connectionId,
+                modelId = selection.modelId,
+                effort = selection.effort.name,
+            ),
+        )
 
     private fun decodeSelection(raw: String?): AgentModelChoice? {
         if (raw.isNullOrBlank()) return null
         return try {
-            val obj = JSONObject(raw)
-            val connectionId = obj.optString("connectionId")
-            val modelId = obj.optString("modelId")
-            if (connectionId.isBlank() || modelId.isBlank()) return null
-            val effort = ThinkingEffort.entries.firstOrNull { it.name == obj.optString("effort") }
+            val dto = json.decodeFromString<StoredSelectionDto>(raw)
+            if (dto.connectionId.isBlank() || dto.modelId.isBlank()) return null
+            val effort = ThinkingEffort.entries.firstOrNull { it.name == dto.effort }
                 ?: ThinkingEffort.OFF
-            AgentModelChoice(connectionId = connectionId, modelId = modelId, effort = effort)
-        } catch (_: JSONException) {
+            AgentModelChoice(connectionId = dto.connectionId, modelId = dto.modelId, effort = effort)
+        } catch (_: SerializationException) {
+            null
+        } catch (_: IllegalArgumentException) {
             null
         }
     }
+
+    @Serializable
+    private data class StoredModelDto(
+        val id: String = "",
+        val enabled: Boolean = false,
+    )
+
+    @Serializable
+    private data class StoredConnectionDto(
+        val id: String = "",
+        val name: String = "",
+        val preset: String = "",
+        val protocol: String = "",
+        val baseUrl: String = "",
+        val hasKey: Boolean = false,
+        val models: List<StoredModelDto> = emptyList(),
+    )
+
+    @Serializable
+    private data class StoredSelectionDto(
+        val connectionId: String = "",
+        val modelId: String = "",
+        val effort: String = "",
+    )
 
     private companion object {
         const val STORE_NAME = "looma_agent"
         const val KEYS_ALIAS = "looma_provider_keys_v1"
         const val LEGACY_KEY_ALIAS = "looma_agent_api_key_v1"
+
+        val json = Json {
+            ignoreUnknownKeys = true
+            encodeDefaults = true
+        }
 
         val KEY_CONNECTIONS_JSON = stringPreferencesKey("provider_connections_json")
         val KEY_KEYS_ENCRYPTED = stringPreferencesKey("provider_keys_encrypted")

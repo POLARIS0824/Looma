@@ -38,7 +38,6 @@ import com.example.looma.core.locale.openDesktopLocaleDataStore
 import com.example.looma.core.storage.AppPaths
 import com.example.looma.core.storage.LoomaPreferencesDataStore
 import com.example.looma.core.ui.theme.LoomaTheme
-import com.example.looma.core.work.DesktopWorkRunner
 import com.example.looma.shared.resources.Res
 import com.example.looma.shared.resources.app_name
 import com.example.looma.shared.resources.desktop_menu_clear_selection
@@ -66,6 +65,7 @@ import com.example.looma.shared.resources.dialog_save
 import com.example.looma.shared.resources.nav_back
 import java.io.File
 import kotlin.system.exitProcess
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -109,10 +109,13 @@ fun main(args: Array<String>) {
     application {
     val appPaths = remember { AppPaths() }
     val defaultVaultDir = remember { File(System.getProperty("user.home"), "Looma") }
-    val (graph, vaultProvider) = remember {
+    val desktopApp = remember {
         createDesktopGraph(defaultVaultDirectory = defaultVaultDir, appPaths = appPaths)
     }
-    val workRunner = remember { DesktopWorkRunner(parentScope = graph.appScope) }
+    val graph = desktopApp.graph
+    val vaultProvider = desktopApp.vaultProvider
+    val workRunner = desktopApp.bindings.workRunner
+    val localAiPreferences = desktopApp.bindings.localAiPreferences
     val localePreferences = remember {
         AppLocalePreferences(openDesktopLocaleDataStore(appPaths))
     }
@@ -143,7 +146,8 @@ fun main(args: Array<String>) {
     )
 
     val quitApplication: () -> Unit = {
-        workRunner.close()
+        desktopApp.close()
+        graph.appScope.cancel()
         exitApplication()
     }
 
@@ -346,6 +350,7 @@ fun main(args: Array<String>) {
                     DesktopShell(
                         graph = graph,
                         vaultProvider = vaultProvider,
+                        localAiPreferences = localAiPreferences,
                         activeWorkFlow = workRunner.activeWork,
                         zoomScale = zoomScale,
                         onZoomIn = { applyZoom(zoomInScale(zoomScale)) },

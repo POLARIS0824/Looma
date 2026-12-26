@@ -68,6 +68,7 @@ import com.example.looma.core.ui.input.desktopShortcuts
 import com.example.looma.core.ui.input.rememberPlainTextClipboard
 import com.example.looma.core.ui.navigation.ListDetailSceneStrategy
 import com.example.looma.core.ui.navigation.rememberListDetailSceneStrategy
+import com.example.looma.core.ui.picker.rememberImagePicker
 import com.example.looma.core.vault.VaultStatus
 import com.example.looma.core.work.ActiveBackgroundWork
 import com.example.looma.core.work.BackgroundWorkStatus
@@ -76,9 +77,15 @@ import com.example.looma.feature.home.ctrlClickNote
 import com.example.looma.feature.home.longPressNote
 import com.example.looma.feature.home.shiftClickNote
 import com.example.looma.feature.home.tapNote
+import com.example.looma.feature.imagebed.api.ImageInsertResult
+import com.example.looma.feature.imagebed.api.PickedMedia
+import com.example.looma.feature.imagebed.data.MAX_IMAGE_BYTES
 import com.example.looma.feature.note.ui.editor.NoteBodyEditor
 import com.example.looma.feature.note.ui.editor.NoteBuffer
 import com.example.looma.feature.note.ui.editor.NoteEditorController
+import com.example.looma.feature.search.api.NoteSearchHit
+import com.example.looma.feature.search.api.NoteSearchOutcome
+import com.example.looma.feature.search.data.semantic.SemanticWorkState
 import com.example.looma.shared.resources.Res
 import com.example.looma.shared.resources.app_name
 import com.example.looma.shared.resources.desktop_action_browse
@@ -132,6 +139,7 @@ import java.io.File
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -148,6 +156,12 @@ sealed interface DesktopRoute : NavKey {
     ) : DesktopRoute {
         fun noteId(): NoteId = NoteId(VaultId(vaultId), NotePath(relativePath))
     }
+
+    data object Agent : DesktopRoute
+
+    data object Sync : DesktopRoute
+
+    data object ImageBed : DesktopRoute
 }
 
 class DesktopShellActions(
@@ -168,6 +182,7 @@ class DesktopShellActions(
 fun DesktopShell(
     graph: LoomaGraph,
     vaultProvider: DesktopVaultProvider,
+    localAiPreferences: DesktopLocalAiPreferences? = null,
     activeWorkFlow: StateFlow<List<ActiveBackgroundWork>> = remember { MutableStateFlow(emptyList()) },
     zoomScale: Float = DefaultZoomScale,
     onZoomIn: () -> Unit = {},
@@ -181,6 +196,8 @@ fun DesktopShell(
     val vaultStatus by vaultProvider.status.collectAsState()
     val listing by graph.noteIndex.listing.collectAsState()
     val activeWork by activeWorkFlow.collectAsState()
+    val semanticIndexState by (graph.semanticSearch?.indexState?.collectAsState(initial = SemanticWorkState.Idle)
+        ?: remember { mutableStateOf<SemanticWorkState>(SemanticWorkState.Unavailable) })
     val copyToClipboard = rememberPlainTextClipboard()
 
     val backStack = remember { mutableStateListOf<DesktopRoute>(DesktopRoute.Notes) }
@@ -206,6 +223,9 @@ fun DesktopShell(
         }
     }
     var searchQuery by remember { mutableStateOf("") }
+    var semanticMode by remember { mutableStateOf(false) }
+    var searchHits by remember { mutableStateOf<List<NoteSearchHit>?>(null) }
+    var searchNotice by remember { mutableStateOf<String?>(null) }
     var selection by remember { mutableStateOf<HomeSelection>(HomeSelection.None) }
     var isEditing by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -215,26 +235,66 @@ fun DesktopShell(
     val searchFocusRequester = remember { FocusRequester() }
 
     val allNotes = listing?.items.orEmpty()
-    val visibleNotes = remember(allNotes, searchQuery) {
+    val notesById = remember(allNotes) { allNotes.associateBy { it.id } }
+
+    LaunchedEffect(searchQuery, semanticMode, allNotes) {
         val q = searchQuery.trim()
         if (q.isEmpty()) {
-            allNotes
+            searchHits = null
+            searchNotice = null
+            return@LaunchedEffect
+        }
+        delay(120L)
+        val outcome = if (semanticMode) {
+            graph.noteSearch.semantic(q, limit = 20)
         } else {
-            allNotes.filter { note ->
-                note.title.contains(q, ignoreCase = true) ||
-                    note.id.path.relativePath.contains(q, ignoreCase = true) ||
-                    note.tags.any { it.contains(q, ignoreCase = true) }
+            graph.noteSearch.keyword(q, limit = 50)
+        }
+        when (outcome) {
+            is NoteSearchOutcome.Found -> {
+                searchHits = outcome.hits
+                searchNotice = null
+            }
+            is NoteSearchOutcome.Unavailable -> {
+                searchHits = emptyList()
+                searchNotice = "Search unavailable: ${outcome.reason.name}"
             }
         }
     }
 
-    val openNote: (NoteId) -> Unit = { noteId ->
-        val route = DesktopRoute.NoteDetail(noteId.vaultId.value, noteId.path.relativePath)
-        if (backStack.lastOrNull() is DesktopRoute.NoteDetail) {
+    val visibleNotes = remember(allNotes, searchQuery, searchHits, notesById) {
+        val q = searchQuery.trim()
+        if (q.isEmpty()) {
+            allNotes
+        } else {
+            val hits = searchHits
+            if (hits != null) {
+                hits.mapNotNull { hit -> notesById[hit.id] }.distinctBy { it.id }
+            } else {
+                allNotes.filter { note ->
+                    note.title.contains(q, ignoreCase = true) ||
+                        note.id.path.relativePath.contains(q, ignoreCase = true) ||
+                        note.tags.any { it.contains(q, ignoreCase = true) }
+                }
+            }
+        }
+    }
+    val snippetsById = remember(searchHits) {
+        searchHits.orEmpty()
+            .filter { it.snippet.isNotBlank() }
+            .associate { it.id to it.snippet }
+    }
+
+    val openDetailRoute: (DesktopRoute) -> Unit = { route ->
+        if (backStack.size > 1) {
             backStack[backStack.lastIndex] = route
         } else {
             backStack.add(route)
         }
+    }
+
+    val openNote: (NoteId) -> Unit = { noteId ->
+        openDetailRoute(DesktopRoute.NoteDetail(noteId.vaultId.value, noteId.path.relativePath))
     }
 
     val navigateBack: () -> Boolean = {
@@ -396,10 +456,35 @@ fun DesktopShell(
                         )
                     },
                     onNewNote = createNewNote,
+                    onOpenAgent = { openDetailRoute(DesktopRoute.Agent) },
+                    onOpenSync = { openDetailRoute(DesktopRoute.Sync) },
+                    onOpenImageBed = { openDetailRoute(DesktopRoute.ImageBed) },
                     searchQuery = searchQuery,
                     onSearchQueryChange = { searchQuery = it },
+                    semanticMode = semanticMode,
+                    onToggleSemanticMode = { semanticMode = !semanticMode },
+                    semanticIndexState = semanticIndexState,
+                    onToggleSemanticIndex = {
+                        val semantic = graph.semanticSearch ?: return@DesktopNotesListPane
+                        scope.launch {
+                            errorMessage = null
+                            runCatching {
+                                if (semanticIndexState is SemanticWorkState.Running || semanticIndexState is SemanticWorkState.Queued) {
+                                    semantic.cancelIndex()
+                                    statusNotice = "Cancelled semantic indexing"
+                                } else {
+                                    semantic.enqueueIndex()
+                                    statusNotice = "Started semantic indexing"
+                                }
+                            }.onFailure { err ->
+                                errorMessage = err.message ?: "Semantic indexing unavailable"
+                            }
+                        }
+                    },
+                    searchNotice = searchNotice,
                     searchFocusRequester = searchFocusRequester,
                     notes = visibleNotes,
+                    snippetsById = snippetsById,
                     selection = selection,
                     activeNoteId = (backStack.lastOrNull() as? DesktopRoute.NoteDetail)?.noteId(),
                     zoomScale = zoomScale,
@@ -447,6 +532,38 @@ fun DesktopShell(
                     isEditing = isEditing,
                     saveTrigger = saveTrigger,
                     onToggleEdit = { isEditing = !isEditing },
+                    onBack = { navigateBack() },
+                    onStatus = { statusNotice = it },
+                    onError = { errorMessage = it },
+                )
+            }
+            entry<DesktopRoute.Agent>(
+                metadata = ListDetailSceneStrategy.detailPane(),
+            ) {
+                DesktopAgentPane(
+                    graph = graph,
+                    vaultProvider = vaultProvider,
+                    localAiPreferences = localAiPreferences,
+                    onBack = { navigateBack() },
+                    onStatus = { statusNotice = it },
+                    onError = { errorMessage = it },
+                )
+            }
+            entry<DesktopRoute.Sync>(
+                metadata = ListDetailSceneStrategy.detailPane(),
+            ) {
+                DesktopSyncPane(
+                    graph = graph,
+                    onBack = { navigateBack() },
+                    onStatus = { statusNotice = it },
+                    onError = { errorMessage = it },
+                )
+            }
+            entry<DesktopRoute.ImageBed>(
+                metadata = ListDetailSceneStrategy.detailPane(),
+            ) {
+                DesktopImageBedPane(
+                    graph = graph,
                     onBack = { navigateBack() },
                     onStatus = { statusNotice = it },
                     onError = { errorMessage = it },
@@ -559,10 +676,19 @@ private fun DesktopNotesListPane(
     onBrowseVault: () -> Unit,
     onOpenPath: () -> Unit,
     onNewNote: () -> Unit,
+    onOpenAgent: () -> Unit,
+    onOpenSync: () -> Unit,
+    onOpenImageBed: () -> Unit,
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
+    semanticMode: Boolean,
+    onToggleSemanticMode: () -> Unit,
+    semanticIndexState: SemanticWorkState,
+    onToggleSemanticIndex: () -> Unit,
+    searchNotice: String?,
     searchFocusRequester: FocusRequester,
     notes: List<NoteEntry>,
+    snippetsById: Map<NoteId, String>,
     selection: HomeSelection,
     activeNoteId: NoteId?,
     zoomScale: Float,
@@ -630,15 +756,59 @@ private fun DesktopNotesListPane(
             }
         }
 
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = onSearchQueryChange,
-            label = { Text(stringResource(Res.string.desktop_filter_notes_label)) },
-            singleLine = true,
-            modifier = Modifier
-                .fillMaxWidth()
-                .focusRequester(searchFocusRequester),
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OutlinedButton(onClick = onOpenAgent) { Text("AI Agent") }
+            OutlinedButton(onClick = onOpenSync) { Text("Sync") }
+            OutlinedButton(onClick = onOpenImageBed) { Text("Image Bed") }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = onSearchQueryChange,
+                label = {
+                    Text(
+                        if (semanticMode) {
+                            "Semantic search (Ctrl+K)"
+                        } else {
+                            stringResource(Res.string.desktop_filter_notes_label)
+                        },
+                    )
+                },
+                singleLine = true,
+                modifier = Modifier
+                    .weight(1f)
+                    .focusRequester(searchFocusRequester),
+            )
+            if (semanticMode) {
+                Button(onClick = onToggleSemanticMode) { Text("Semantic") }
+            } else {
+                OutlinedButton(onClick = onToggleSemanticMode) { Text("Semantic") }
+            }
+            if (semanticMode) {
+                val indexing = semanticIndexState is SemanticWorkState.Running ||
+                    semanticIndexState is SemanticWorkState.Queued
+                OutlinedButton(onClick = onToggleSemanticIndex) {
+                    Text(if (indexing) "Cancel Index" else "Build Index")
+                }
+            }
+        }
+
+        searchNotice?.let { notice ->
+            Text(
+                text = notice,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
 
         if (selection != HomeSelection.None) {
             Surface(
@@ -720,6 +890,7 @@ private fun DesktopNotesListPane(
                     ) {
                         DesktopNoteListItem(
                             note = note,
+                            snippet = snippetsById[note.id],
                             isSelected = isSelected,
                             isActive = isActive,
                             onClick = { onNoteClick(note.id) },
@@ -750,6 +921,7 @@ private fun DesktopNotesListPane(
 @Composable
 private fun DesktopNoteListItem(
     note: NoteEntry,
+    snippet: String?,
     isSelected: Boolean,
     isActive: Boolean,
     onClick: () -> Unit,
@@ -809,6 +981,13 @@ private fun DesktopNoteListItem(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (!snippet.isNullOrBlank()) {
+                Text(
+                    text = snippet,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
         }
     }
 }
@@ -835,6 +1014,46 @@ private fun DesktopNoteDetailPane(
     var revision by remember(noteId) { mutableStateOf<NoteRevision?>(null) }
     var isDirty by remember(noteId) { mutableStateOf(false) }
     val readListState = rememberLazyListState()
+
+    val pickImage = rememberImagePicker(
+        maxBytes = MAX_IMAGE_BYTES,
+        onPicked = { picked ->
+            val inserter = graph.imageInserter ?: return@rememberImagePicker
+            scope.launch {
+                onError(null)
+                when (
+                    val result = inserter.insert(
+                        media = PickedMedia(
+                            bytes = picked.bytes,
+                            displayName = picked.displayName,
+                            mimeType = picked.mimeType,
+                        ),
+                        note = noteId,
+                    )
+                ) {
+                    is ImageInsertResult.Inserted -> {
+                        val current = buffer.snapshot()
+                        val separator = if (current.isEmpty() || current.endsWith('\n')) "" else "\n"
+                        val updated = "$current$separator${result.snippet}\n"
+                        val nextBuffer = NoteBuffer(initialText = updated)
+                        nextBuffer.onVersionChanged = {
+                            noteBody = nextBuffer.snapshot()
+                            isDirty = true
+                        }
+                        buffer = nextBuffer
+                        noteBody = updated
+                        isDirty = true
+                        onStatus("Inserted image")
+                    }
+                    is ImageInsertResult.Failed -> {
+                        onError(result.detail ?: "Image insert failed (${result.failure})")
+                    }
+                }
+            }
+        },
+        onTooLarge = { onError("Selected image exceeds maximum size") },
+        onError = { onError(it ?: "Failed to read image") },
+    )
 
     LaunchedEffect(noteId) {
         runCatching {
@@ -903,6 +1122,11 @@ private fun DesktopNoteDetailPane(
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (isEditing && graph.imageInserter != null) {
+                    OutlinedButton(onClick = pickImage) {
+                        Text("Insert Image")
+                    }
+                }
                 if (isDirty) {
                     Button(onClick = saveCurrentNote) {
                         Text(stringResource(Res.string.dialog_save))

@@ -46,13 +46,13 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-internal data class SyncPreview(
+data class SyncPreview(
     val vaultId: VaultId,
     val targetKey: String,
     val plan: SyncPlan,
 )
 
-internal data class SyncRunSummary(
+data class SyncRunSummary(
     val outcome: SyncRunOutcome,
     val uploaded: Int,
     val downloaded: Int,
@@ -65,13 +65,13 @@ internal data class SyncRunSummary(
     val errorMessage: String?,
 )
 
-internal class SyncStalledRelocationException(
+class SyncStalledRelocationException(
     val stalled: StalledRelocation,
 ) : IOException("Stalled relocation prevents sync: ${stalled.journalId}")
 
-internal class SyncNotConfiguredException : IOException("Vault sync is not configured")
+class SyncNotConfiguredException : IOException("Vault sync is not configured")
 
-internal fun S3SyncConfig.toEndpointConfig(): S3EndpointConfig = S3EndpointConfig(
+fun S3SyncConfig.toEndpointConfig(): S3EndpointConfig = S3EndpointConfig(
     endpoint = endpoint,
     region = region,
     bucket = bucket,
@@ -80,7 +80,7 @@ internal fun S3SyncConfig.toEndpointConfig(): S3EndpointConfig = S3EndpointConfi
     pathStyle = pathStyle,
 )
 
-internal fun S3EndpointConfig.targetKey(prefix: RemotePrefix): String {
+fun S3EndpointConfig.targetKey(prefix: RemotePrefix): String {
     val normalizedEndpoint = runCatching {
         val parsed = S3RequestSigner.parseEndpoint(endpoint)
         val portPart = if (parsed.effectivePort > 0) ":${parsed.effectivePort}" else ""
@@ -92,7 +92,7 @@ internal fun S3EndpointConfig.targetKey(prefix: RemotePrefix): String {
     return S3RequestSigner.sha256Hex(canonical.toByteArray(Charsets.UTF_8))
 }
 
-internal interface SyncNoteAccess {
+interface SyncNoteAccess {
     suspend fun prepareForSync(vault: Vault): StalledRelocation?
 
     suspend fun trashNoteIfUnchanged(
@@ -109,7 +109,7 @@ internal interface SyncNoteAccess {
     )
 }
 
-internal class NoteStoreSyncAccess(
+class NoteStoreSyncAccess(
     private val notes: NoteStore,
 ) : SyncNoteAccess {
     override suspend fun prepareForSync(vault: Vault): StalledRelocation? =
@@ -147,7 +147,7 @@ internal class NoteStoreSyncAccess(
     }
 }
 
-internal class SyncEngine(
+class SyncEngine(
     private val s3Client: S3Client,
     private val syncStateDao: SyncStateDao,
     private val noteAccess: SyncNoteAccess,
@@ -1081,9 +1081,9 @@ internal class SyncEngine(
     }
 
     companion object {
-        internal const val DEFAULT_TRANSFER_CONCURRENCY = 4
-        internal const val MAX_TRANSFER_CONCURRENCY = 5
-        internal const val BASELINE_FLUSH_THRESHOLD = 100
+        const val DEFAULT_TRANSFER_CONCURRENCY = 4
+        const val MAX_TRANSFER_CONCURRENCY = 5
+        const val BASELINE_FLUSH_THRESHOLD = 100
         private const val MAX_CONSECUTIVE_TRANSIENT_ERRORS = 3
         private val TRANSIENT_S3_ERROR_KINDS = setOf(
             S3ErrorKind.Network,

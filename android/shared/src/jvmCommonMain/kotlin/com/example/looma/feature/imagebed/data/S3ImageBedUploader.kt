@@ -21,9 +21,9 @@ import java.security.MessageDigest
 import java.time.Instant
 import java.time.ZoneId
 
-internal const val MAX_IMAGE_BYTES = 12 * 1024 * 1024
+const val MAX_IMAGE_BYTES = 12 * 1024 * 1024
 
-internal class ImageBedUploadException(
+class ImageBedUploadException(
     val failure: ImageInsertFailure,
     val detail: String? = null,
     cause: Throwable? = null,
@@ -48,7 +48,7 @@ class S3ImageBedUploader(
         )
     }
 
-    internal suspend fun uploadDetectedBytes(
+    suspend fun uploadDetectedBytes(
         bytes: ByteArray,
         detected: DetectedImageFormat,
         config: S3ImageBedConfig,

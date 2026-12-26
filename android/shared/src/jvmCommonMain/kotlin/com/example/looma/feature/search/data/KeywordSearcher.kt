@@ -11,7 +11,7 @@ import com.example.looma.core.note.NoteFiles
 import com.example.looma.core.note.StableRead
 import com.example.looma.core.note.fingerprint
 import com.example.looma.core.note.isInside
-import com.example.looma.core.vault.VaultRepository
+import com.example.looma.core.vault.VaultProvider
 import com.example.looma.feature.search.domain.KeywordHit
 import com.example.looma.feature.search.domain.SearchableNote
 import com.example.looma.feature.search.domain.searchNote
@@ -31,7 +31,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class KeywordSearcher(
-    private val vaults: VaultRepository,
+    private val vaults: VaultProvider,
     private val files: NoteFiles,
     private val ftsStore: KeywordFtsStore? = null,
 ) {
