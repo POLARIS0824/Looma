@@ -23,29 +23,22 @@ import androidx.compose.ui.unit.TextUnit
 import com.example.looma.core.markdown.MathSpan
 import com.mikepenz.markdown.model.MarkdownAnnotator
 import com.mikepenz.markdown.model.markdownAnnotator
-import io.ratex.DisplayList
-import io.ratex.RaTeXEngine
-import io.ratex.RaTeXFontLoader
-import io.ratex.compose.RaTeX
-import io.ratex.measure
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.intellij.markdown.ast.ASTNode
 import org.intellij.markdown.flavours.gfm.GFMElementTypes
 
-// 基于 RaTeX 引擎的 LaTeX 数学公式解析与渲染模块
-
 internal data class MathRenderState(
     private val spans: List<MathSpan>,
-    private val displays: Map<Int, DisplayList>,
+    private val displays: Map<Int, MathRenderContent>,
     val fontSize: TextUnit,
+    val color: Color,
 ) {
     fun span(start: Int): MathSpan? =
         spans.getOrNull(spans.binarySearchBy(start) { it.range.first })
 
-    fun display(start: Int): DisplayList? = displays[start]
+    fun display(start: Int): MathRenderContent? = displays[start]
 
     fun hasInlineMath(range: IntRange): Boolean =
         inlineMath(range).any()
@@ -61,7 +54,7 @@ internal data class MathRenderState(
 
     fun tag(start: Int): String = mathTag(start)
 
-    fun blockDisplay(node: ASTNode): DisplayList? {
+    fun blockDisplay(node: ASTNode): MathRenderContent? {
         val math = node.children.firstOrNull { it.type == GFMElementTypes.BLOCK_MATH } ?: return null
         if (span(math.startOffset)?.block != true) return null
         return displays[math.startOffset]
@@ -79,8 +72,7 @@ internal fun rememberMathRenderState(
     if (cachedDisplays.size < spans.size) {
         LaunchedEffect(spans, color) {
             withContext(Dispatchers.Default) {
-                runCatching { RaTeXFontLoader.ensureLoaded() }
-                    .onFailure { if (it is CancellationException) throw it }
+                MathRenderer.ensureFontsLoaded()
                 val parsed = cachedDisplays.toMutableMap()
                 var publishedCount = 0
                 fun loadedCount() = parsed.size - cachedDisplays.size
@@ -94,10 +86,8 @@ internal fun rememberMathRenderState(
                     ensureActive()
                     if (span.range.first in parsed) continue
                     val display = mathDisplays.get(span.latex, span.display, color)
-                        ?: runCatching { RaTeXEngine.parseBlocking(span.latex, span.display, color) }
-                            .getOrNull()
-                            ?.also { mathDisplays.put(span.latex, span.display, color, it) }
-                        ?: continue
+                        ?: MathRenderer.parseOrFallback(span.latex, span.display, color)
+                            .also { mathDisplays.put(span.latex, span.display, color, it) }
                     parsed[span.range.first] = display
                     if (loadedCount() >= publishedCount * 2) {
                         publish()
@@ -109,11 +99,12 @@ internal fun rememberMathRenderState(
     }
     val displays = displayState.value
 
-    return remember(spans, displays, fontSize) {
+    return remember(spans, displays, fontSize, color) {
         MathRenderState(
             spans = spans,
             displays = displays,
             fontSize = fontSize,
+            color = color,
         )
     }
 }
@@ -132,7 +123,7 @@ internal fun rememberMathInlineContent(
             state.inlineMath(range).forEach { span ->
                 val start = span.range.first
                 val display = state.display(start) ?: return@forEach
-                val measured = display.measure(fontSizePx)
+                val measured = MathRenderer.measure(display, fontSizePx) ?: return@forEach
                 val formulaWidth = with(density) { measured.widthPx.toSp() }
                 val placeholderWidth = when {
                     maxWidth == null || formulaWidth <= maxWidth -> formulaWidth
@@ -152,7 +143,11 @@ internal fun rememberMathInlineContent(
                                 .fillMaxSize()
                                 .horizontalScroll(rememberScrollState()),
                         ) {
-                            RaTeX(displayList = display, fontSize = fontSize)
+                            MathRenderer.Render(
+                                content = display,
+                                fontSize = fontSize,
+                                color = state.color,
+                            )
                         }
                     },
                 )
@@ -167,15 +162,16 @@ internal fun mathAnnotator(state: MathRenderState): MarkdownAnnotator =
             return@markdownAnnotator false
         }
         val span = state.span(child.startOffset) ?: return@markdownAnnotator false
-        if (span.block || state.display(span.range.first) == null) return@markdownAnnotator false
+        if (span.block || state.display(span.range.first) !is MathRenderContent.Native) return@markdownAnnotator false
         appendInlineContent(state.tag(span.range.first), content.substring(span.range))
         true
     }
 
 @Composable
 internal fun MathBlock(
-    display: DisplayList,
+    display: MathRenderContent,
     fontSize: TextUnit,
+    color: Color,
     padding: PaddingValues,
 ) {
     Box(
@@ -185,7 +181,11 @@ internal fun MathBlock(
             .horizontalScroll(rememberScrollState()),
         contentAlignment = Alignment.Center,
     ) {
-        RaTeX(displayList = display, fontSize = fontSize)
+        MathRenderer.Render(
+            content = display,
+            fontSize = fontSize,
+            color = color,
+        )
     }
 }
 
@@ -195,13 +195,13 @@ private object mathDisplays {
     private const val MAX_ENTRIES = 64
     private data class Key(val latex: String, val display: Boolean, val color: Color)
 
-    private val entries = object : LinkedHashMap<Key, DisplayList>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Key, DisplayList>) =
+    private val entries = object : LinkedHashMap<Key, MathRenderContent>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Key, MathRenderContent>) =
             size > MAX_ENTRIES
     }
 
     @Synchronized
-    fun forSpans(spans: List<MathSpan>, color: Color): Map<Int, DisplayList> = buildMap {
+    fun forSpans(spans: List<MathSpan>, color: Color): Map<Int, MathRenderContent> = buildMap {
         for (span in spans) {
             val display = mathDisplays.entries[Key(span.latex, span.display, color)] ?: continue
             put(span.range.first, display)
@@ -209,10 +209,10 @@ private object mathDisplays {
     }
 
     @Synchronized
-    fun get(latex: String, display: Boolean, color: Color): DisplayList? = entries[Key(latex, display, color)]
+    fun get(latex: String, display: Boolean, color: Color): MathRenderContent? = entries[Key(latex, display, color)]
 
     @Synchronized
-    fun put(latex: String, display: Boolean, color: Color, displayList: DisplayList) {
-        entries[Key(latex, display, color)] = displayList
+    fun put(latex: String, display: Boolean, color: Color, content: MathRenderContent) {
+        entries[Key(latex, display, color)] = content
     }
 }

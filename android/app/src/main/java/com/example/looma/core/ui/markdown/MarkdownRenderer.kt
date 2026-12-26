@@ -470,7 +470,7 @@ private fun MarkdownParagraph(
 ) {
     val block = math?.blockDisplay(model.node)
     if (block != null) {
-        MathBlock(block, math.fontSize, PaddingValues(vertical = mathPadding))
+        MathBlock(block, math.fontSize, math.color, PaddingValues(vertical = mathPadding))
         return
     }
     val style = if (checkedText != null && model.node.inCheckedTask(model.content)) {

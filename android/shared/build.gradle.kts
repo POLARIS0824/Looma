@@ -108,6 +108,7 @@ kotlin {
             dependencies {
                 implementation(libs.jna)
                 implementation(libs.jna.platform)
+                implementation(libs.jlatexmath)
                 api(libs.ratex.compose)
             }
         }
