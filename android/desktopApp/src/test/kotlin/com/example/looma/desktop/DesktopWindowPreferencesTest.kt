@@ -4,6 +4,7 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import java.nio.file.Files
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -11,7 +12,7 @@ import org.junit.Test
 class DesktopWindowPreferencesTest {
 
     @Test
-    fun persistsBoundsAndEnforcesMinimumWindowSize() = runTest {
+    fun persistsBoundsEnforcesMinimumSizeAndPreservesFloatingBoundsWhenMaximized() = runTest {
         val tempDir = Files.createTempDirectory("looma-window-prefs").toFile()
         try {
             val store = PreferenceDataStoreFactory.create(
@@ -25,6 +26,7 @@ class DesktopWindowPreferencesTest {
             assertEquals(DefaultWindowHeightDp, initial.heightDp)
             assertNull(initial.xDp)
             assertNull(initial.yDp)
+            assertFalse(initial.maximized)
             assertEquals(DefaultZoomScale, initial.zoomScale)
 
             prefs.saveBounds(
@@ -32,17 +34,94 @@ class DesktopWindowPreferencesTest {
                 heightDp = 300f,
                 xDp = 120f,
                 yDp = 80f,
+                maximized = false,
+            )
+            val floating = prefs.readInitial()
+            assertEquals(MinWindowWidthDp, floating.widthDp)
+            assertEquals(MinWindowHeightDp, floating.heightDp)
+            assertEquals(120f, floating.xDp)
+            assertEquals(80f, floating.yDp)
+            assertFalse(floating.maximized)
+
+            prefs.saveBounds(
+                widthDp = 2560f,
+                heightDp = 1440f,
+                xDp = 0f,
+                yDp = 0f,
                 maximized = true,
             )
-            val restored = prefs.readInitial()
-            assertEquals(MinWindowWidthDp, restored.widthDp)
-            assertEquals(MinWindowHeightDp, restored.heightDp)
-            assertEquals(120f, restored.xDp)
-            assertEquals(80f, restored.yDp)
-            assertTrue(restored.maximized)
+            val maximized = prefs.readInitial()
+            assertEquals(MinWindowWidthDp, maximized.widthDp)
+            assertEquals(MinWindowHeightDp, maximized.heightDp)
+            assertEquals(120f, maximized.xDp)
+            assertEquals(80f, maximized.yDp)
+            assertTrue(maximized.maximized)
         } finally {
             tempDir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun clampsRestoredWindowBoundsAcrossMonitorsAndHeadless() {
+        val primary = ScreenBounds(x = 0f, y = 0f, width = 1920f, height = 1040f)
+        val secondary = ScreenBounds(x = 1920f, y = 0f, width = 1600f, height = 900f)
+
+        val offScreen = clampWindowState(
+            data = DesktopWindowStateData(widthDp = 1200f, heightDp = 800f, xDp = -3000f, yDp = 2000f),
+            screens = listOf(primary),
+        )
+        assertNull(offScreen.xDp)
+        assertNull(offScreen.yDp)
+        assertEquals(1200f, offScreen.widthDp)
+        assertEquals(800f, offScreen.heightDp)
+
+        val partiallyOffScreen = clampWindowState(
+            data = DesktopWindowStateData(widthDp = 2400f, heightDp = 1200f, xDp = 1500f, yDp = 800f),
+            screens = listOf(primary),
+        )
+        assertEquals(1920f, partiallyOffScreen.widthDp)
+        assertEquals(1040f, partiallyOffScreen.heightDp)
+        assertEquals(0f, partiallyOffScreen.xDp)
+        assertEquals(0f, partiallyOffScreen.yDp)
+
+        val onSecondary = clampWindowState(
+            data = DesktopWindowStateData(widthDp = 1000f, heightDp = 700f, xDp = 2600f, yDp = 300f),
+            screens = listOf(primary, secondary),
+        )
+        assertEquals(1000f, onSecondary.widthDp)
+        assertEquals(700f, onSecondary.heightDp)
+        assertEquals(2520f, onSecondary.xDp)
+        assertEquals(200f, onSecondary.yDp)
+
+        val headless = clampWindowState(
+            data = DesktopWindowStateData(widthDp = 400f, heightDp = 300f, xDp = -500f, yDp = -200f),
+            screens = emptyList(),
+        )
+        assertEquals(MinWindowWidthDp, headless.widthDp)
+        assertEquals(MinWindowHeightDp, headless.heightDp)
+        assertEquals(-500f, headless.xDp)
+        assertEquals(-200f, headless.yDp)
+    }
+
+    @Test
+    fun minimumWindowSizeScalesWithZoomAndCapsAtWorkArea() {
+        val defaultMin = computeMinimumWindowSize(zoomScale = 1.0f, workArea = null)
+        assertEquals(720, defaultMin.width)
+        assertEquals(520, defaultMin.height)
+
+        val zoomed = computeMinimumWindowSize(
+            zoomScale = 1.5f,
+            workArea = ScreenBounds(0f, 0f, 1920f, 1080f),
+        )
+        assertEquals(1080, zoomed.width)
+        assertEquals(780, zoomed.height)
+
+        val capped = computeMinimumWindowSize(
+            zoomScale = 2.0f,
+            workArea = ScreenBounds(0f, 0f, 1280f, 720f),
+        )
+        assertEquals(1280, capped.width)
+        assertEquals(720, capped.height)
     }
 
     @Test

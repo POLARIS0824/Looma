@@ -34,18 +34,42 @@ import androidx.compose.ui.window.rememberWindowState
 import com.example.looma.core.locale.AppLanguage
 import com.example.looma.core.locale.AppLocalePreferences
 import com.example.looma.core.locale.ProvideAppLocale
-import com.example.looma.core.locale.createDesktopLocaleDataStore
+import com.example.looma.core.locale.openDesktopLocaleDataStore
 import com.example.looma.core.storage.AppPaths
 import com.example.looma.core.storage.LoomaPreferencesDataStore
 import com.example.looma.core.ui.theme.LoomaTheme
 import com.example.looma.core.work.DesktopWorkRunner
-import java.awt.Dimension
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.app_name
+import com.example.looma.shared.resources.desktop_menu_clear_selection
+import com.example.looma.shared.resources.desktop_menu_edit
+import com.example.looma.shared.resources.desktop_menu_exit
+import com.example.looma.shared.resources.desktop_menu_file
+import com.example.looma.shared.resources.desktop_menu_go
+import com.example.looma.shared.resources.desktop_menu_help
+import com.example.looma.shared.resources.desktop_menu_keyboard_shortcuts
+import com.example.looma.shared.resources.desktop_menu_minimize_to_tray
+import com.example.looma.shared.resources.desktop_menu_new_note
+import com.example.looma.shared.resources.desktop_menu_open_vault
+import com.example.looma.shared.resources.desktop_menu_refresh_vault
+import com.example.looma.shared.resources.desktop_menu_reset_zoom
+import com.example.looma.shared.resources.desktop_menu_search_notes
+import com.example.looma.shared.resources.desktop_menu_select_all
+import com.example.looma.shared.resources.desktop_menu_toggle_edit_read
+import com.example.looma.shared.resources.desktop_menu_view
+import com.example.looma.shared.resources.desktop_menu_zoom_in
+import com.example.looma.shared.resources.desktop_menu_zoom_out
+import com.example.looma.shared.resources.desktop_tray_hide
+import com.example.looma.shared.resources.desktop_tray_quit
+import com.example.looma.shared.resources.desktop_tray_show
+import com.example.looma.shared.resources.dialog_save
+import com.example.looma.shared.resources.nav_back
 import java.io.File
-import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import org.jetbrains.compose.resources.stringResource
 
 private class LoomaTrayIconPainter : Painter() {
     override val intrinsicSize: Size = Size(32f, 32f)
@@ -75,16 +99,22 @@ private class LoomaTrayIconPainter : Painter() {
 fun main() = application {
     val appPaths = remember { AppPaths() }
     val defaultVaultDir = remember { File(System.getProperty("user.home"), "Looma") }
-    val (graph, vaultProvider) = remember { createDesktopGraph(defaultVaultDir, appPaths = appPaths) }
+    val (graph, vaultProvider) = remember {
+        createDesktopGraph(defaultVaultDirectory = defaultVaultDir, appPaths = appPaths)
+    }
     val workRunner = remember { DesktopWorkRunner(parentScope = graph.appScope) }
     val localePreferences = remember {
-        val prefsFile = File(File(System.getProperty("user.home"), ".looma"), "looma_locale.preferences_pb")
-        AppLocalePreferences(createDesktopLocaleDataStore(prefsFile))
+        AppLocalePreferences(openDesktopLocaleDataStore(appPaths))
     }
     val windowPreferences = remember {
         DesktopWindowPreferences(LoomaPreferencesDataStore.getOrCreate(appPaths, "desktop_window"))
     }
-    val initialWindowData = remember { runBlocking { windowPreferences.readInitial() } }
+    val initialWindowData = remember {
+        clampWindowState(
+            data = runBlocking { windowPreferences.readInitial() },
+            screens = currentScreenWorkAreas(),
+        )
+    }
     val language by localePreferences.language.collectAsState(initial = AppLanguage.System)
 
     var windowVisible by remember { mutableStateOf(true) }
@@ -129,149 +159,177 @@ fun main() = application {
         }
     }
 
-    if (isTraySupported) {
-        val trayIcon = remember { LoomaTrayIconPainter() }
-        Tray(
-            icon = trayIcon,
-            tooltip = "Looma",
-            onAction = { windowVisible = true },
-        ) {
-            Item(
-                text = if (windowVisible) "Hide Looma" else "Show Looma",
-                onClick = { windowVisible = !windowVisible },
-            )
-            Item(
-                text = "New Note",
-                onClick = {
-                    windowVisible = true
-                    shellActions?.onNewNote?.invoke()
-                },
-            )
-            Separator()
-            Item(
-                text = "Quit Looma",
-                onClick = quitApplication,
-            )
-        }
-    }
+    ProvideAppLocale(language = language) {
+        val appName = stringResource(Res.string.app_name)
+        val trayHideLabel = stringResource(Res.string.desktop_tray_hide)
+        val trayShowLabel = stringResource(Res.string.desktop_tray_show)
+        val trayQuitLabel = stringResource(Res.string.desktop_tray_quit)
+        val menuFileLabel = stringResource(Res.string.desktop_menu_file)
+        val menuNewNoteLabel = stringResource(Res.string.desktop_menu_new_note)
+        val menuOpenVaultLabel = stringResource(Res.string.desktop_menu_open_vault)
+        val menuRefreshVaultLabel = stringResource(Res.string.desktop_menu_refresh_vault)
+        val menuMinimizeToTrayLabel = stringResource(Res.string.desktop_menu_minimize_to_tray)
+        val menuExitLabel = stringResource(Res.string.desktop_menu_exit)
+        val menuEditLabel = stringResource(Res.string.desktop_menu_edit)
+        val menuSaveLabel = stringResource(Res.string.dialog_save)
+        val menuToggleEditReadLabel = stringResource(Res.string.desktop_menu_toggle_edit_read)
+        val menuSelectAllLabel = stringResource(Res.string.desktop_menu_select_all)
+        val menuClearSelectionLabel = stringResource(Res.string.desktop_menu_clear_selection)
+        val menuViewLabel = stringResource(Res.string.desktop_menu_view)
+        val menuZoomInLabel = stringResource(Res.string.desktop_menu_zoom_in)
+        val menuZoomOutLabel = stringResource(Res.string.desktop_menu_zoom_out)
+        val menuResetZoomLabel = stringResource(Res.string.desktop_menu_reset_zoom)
+        val menuGoLabel = stringResource(Res.string.desktop_menu_go)
+        val menuBackLabel = stringResource(Res.string.nav_back)
+        val menuSearchNotesLabel = stringResource(Res.string.desktop_menu_search_notes)
+        val menuHelpLabel = stringResource(Res.string.desktop_menu_help)
+        val menuKeyboardShortcutsLabel = stringResource(Res.string.desktop_menu_keyboard_shortcuts)
 
-    Window(
-        onCloseRequest = quitApplication,
-        visible = windowVisible,
-        state = windowState,
-        title = "Looma",
-    ) {
-        LaunchedEffect(window) {
-            window.minimumSize = Dimension(MinWindowWidthDp.roundToInt(), MinWindowHeightDp.roundToInt())
-        }
-
-        DisposableEffect(window) {
-            val disposeDropTarget = installMarkdownDropTarget(window.contentPane) { files ->
-                shellActions?.onImportFiles?.invoke(files)
-            }
-            onDispose { disposeDropTarget() }
-        }
-
-        MenuBar {
-            Menu("File", mnemonic = 'F') {
+        if (isTraySupported) {
+            val trayIcon = remember { LoomaTrayIconPainter() }
+            Tray(
+                icon = trayIcon,
+                tooltip = appName,
+                onAction = { windowVisible = true },
+            ) {
                 Item(
-                    text = "New Note",
-                    shortcut = KeyShortcut(Key.N, ctrl = true),
-                    onClick = { shellActions?.onNewNote?.invoke() },
+                    text = if (windowVisible) trayHideLabel else trayShowLabel,
+                    onClick = { windowVisible = !windowVisible },
                 )
                 Item(
-                    text = "Open Vault...",
-                    shortcut = KeyShortcut(Key.O, ctrl = true),
-                    onClick = { shellActions?.onOpenVault?.invoke() },
-                )
-                Item(
-                    text = "Refresh Vault",
-                    shortcut = KeyShortcut(Key.R, ctrl = true),
-                    onClick = { shellActions?.onRefresh?.invoke() },
+                    text = menuNewNoteLabel,
+                    onClick = {
+                        windowVisible = true
+                        shellActions?.onNewNote?.invoke()
+                    },
                 )
                 Separator()
-                if (isTraySupported) {
-                    Item(
-                        text = "Minimize to Tray",
-                        onClick = { windowVisible = false },
-                    )
-                }
                 Item(
-                    text = "Exit",
-                    shortcut = KeyShortcut(Key.Q, ctrl = true),
+                    text = trayQuitLabel,
                     onClick = quitApplication,
                 )
             }
-            Menu("Edit", mnemonic = 'E') {
-                Item(
-                    text = "Save",
-                    shortcut = KeyShortcut(Key.S, ctrl = true),
-                    onClick = { shellActions?.onSaveNote?.invoke() },
-                )
-                Item(
-                    text = "Toggle Edit / Read",
-                    shortcut = KeyShortcut(Key.E, ctrl = true),
-                    onClick = { shellActions?.onToggleEditMode?.invoke() },
-                )
-                Separator()
-                Item(
-                    text = "Select All",
-                    shortcut = KeyShortcut(Key.A, ctrl = true),
-                    onClick = { shellActions?.onSelectAll?.invoke() },
-                )
-                Item(
-                    text = "Clear Selection",
-                    shortcut = KeyShortcut(Key.Escape),
-                    onClick = { shellActions?.onClearSelection?.invoke() },
-                )
-            }
-            Menu("View", mnemonic = 'V') {
-                Item(
-                    text = "Zoom In",
-                    shortcut = KeyShortcut(Key.Equals, ctrl = true),
-                    onClick = { applyZoom(zoomInScale(zoomScale)) },
-                )
-                Item(
-                    text = "Zoom Out",
-                    shortcut = KeyShortcut(Key.Minus, ctrl = true),
-                    onClick = { applyZoom(zoomOutScale(zoomScale)) },
-                )
-                Item(
-                    text = "Reset Zoom",
-                    shortcut = KeyShortcut(Key.Zero, ctrl = true),
-                    onClick = { applyZoom(DefaultZoomScale) },
-                )
-            }
-            Menu("Go", mnemonic = 'G') {
-                Item(
-                    text = "Back",
-                    shortcut = KeyShortcut(Key.DirectionLeft, alt = true),
-                    onClick = { shellActions?.onNavigateBack?.invoke() },
-                )
-                Item(
-                    text = "Search Notes",
-                    shortcut = KeyShortcut(Key.K, ctrl = true),
-                    onClick = { shellActions?.onFocusSearch?.invoke() },
-                )
-            }
-            Menu("Help", mnemonic = 'H') {
-                Item(
-                    text = "Keyboard Shortcuts",
-                    onClick = { shellActions?.onShowShortcuts?.invoke() },
-                )
-            }
         }
 
-        val baseDensity = LocalDensity.current
-        val scaledDensity = remember(baseDensity, zoomScale) {
-            Density(
-                density = baseDensity.density * zoomScale,
-                fontScale = baseDensity.fontScale,
-            )
-        }
+        Window(
+            onCloseRequest = quitApplication,
+            visible = windowVisible,
+            state = windowState,
+            title = appName,
+        ) {
+            LaunchedEffect(window, zoomScale) {
+                window.minimumSize = computeMinimumWindowSize(
+                    zoomScale = zoomScale,
+                    workArea = currentWindowWorkArea(window),
+                )
+            }
 
-        CompositionLocalProvider(LocalDensity provides scaledDensity) {
-            ProvideAppLocale(language = language) {
+            DisposableEffect(window) {
+                val disposeDropTarget = installMarkdownDropTarget(window.contentPane) { files ->
+                    shellActions?.onImportFiles?.invoke(files)
+                }
+                onDispose { disposeDropTarget() }
+            }
+
+            MenuBar {
+                Menu(menuFileLabel, mnemonic = 'F') {
+                    Item(
+                        text = menuNewNoteLabel,
+                        shortcut = KeyShortcut(Key.N, ctrl = true),
+                        onClick = { shellActions?.onNewNote?.invoke() },
+                    )
+                    Item(
+                        text = menuOpenVaultLabel,
+                        shortcut = KeyShortcut(Key.O, ctrl = true),
+                        onClick = { shellActions?.onOpenVault?.invoke() },
+                    )
+                    Item(
+                        text = menuRefreshVaultLabel,
+                        shortcut = KeyShortcut(Key.R, ctrl = true),
+                        onClick = { shellActions?.onRefresh?.invoke() },
+                    )
+                    Separator()
+                    if (isTraySupported) {
+                        Item(
+                            text = menuMinimizeToTrayLabel,
+                            onClick = { windowVisible = false },
+                        )
+                    }
+                    Item(
+                        text = menuExitLabel,
+                        shortcut = KeyShortcut(Key.Q, ctrl = true),
+                        onClick = quitApplication,
+                    )
+                }
+                Menu(menuEditLabel, mnemonic = 'E') {
+                    Item(
+                        text = menuSaveLabel,
+                        shortcut = KeyShortcut(Key.S, ctrl = true),
+                        onClick = { shellActions?.onSaveNote?.invoke() },
+                    )
+                    Item(
+                        text = menuToggleEditReadLabel,
+                        shortcut = KeyShortcut(Key.E, ctrl = true),
+                        onClick = { shellActions?.onToggleEditMode?.invoke() },
+                    )
+                    Separator()
+                    Item(
+                        text = menuSelectAllLabel,
+                        shortcut = KeyShortcut(Key.A, ctrl = true),
+                        onClick = { shellActions?.onSelectAll?.invoke() },
+                    )
+                    Item(
+                        text = menuClearSelectionLabel,
+                        shortcut = KeyShortcut(Key.Escape),
+                        onClick = { shellActions?.onClearSelection?.invoke() },
+                    )
+                }
+                Menu(menuViewLabel, mnemonic = 'V') {
+                    Item(
+                        text = menuZoomInLabel,
+                        shortcut = KeyShortcut(Key.Equals, ctrl = true),
+                        onClick = { applyZoom(zoomInScale(zoomScale)) },
+                    )
+                    Item(
+                        text = menuZoomOutLabel,
+                        shortcut = KeyShortcut(Key.Minus, ctrl = true),
+                        onClick = { applyZoom(zoomOutScale(zoomScale)) },
+                    )
+                    Item(
+                        text = menuResetZoomLabel,
+                        shortcut = KeyShortcut(Key.Zero, ctrl = true),
+                        onClick = { applyZoom(DefaultZoomScale) },
+                    )
+                }
+                Menu(menuGoLabel, mnemonic = 'G') {
+                    Item(
+                        text = menuBackLabel,
+                        shortcut = KeyShortcut(Key.DirectionLeft, alt = true),
+                        onClick = { shellActions?.onNavigateBack?.invoke() },
+                    )
+                    Item(
+                        text = menuSearchNotesLabel,
+                        shortcut = KeyShortcut(Key.K, ctrl = true),
+                        onClick = { shellActions?.onFocusSearch?.invoke() },
+                    )
+                }
+                Menu(menuHelpLabel, mnemonic = 'H') {
+                    Item(
+                        text = menuKeyboardShortcutsLabel,
+                        onClick = { shellActions?.onShowShortcuts?.invoke() },
+                    )
+                }
+            }
+
+            val baseDensity = LocalDensity.current
+            val scaledDensity = remember(baseDensity, zoomScale) {
+                Density(
+                    density = baseDensity.density * zoomScale,
+                    fontScale = baseDensity.fontScale,
+                )
+            }
+
+            CompositionLocalProvider(LocalDensity provides scaledDensity) {
                 LoomaTheme {
                     DesktopShell(
                         graph = graph,
@@ -283,6 +341,7 @@ fun main() = application {
                         onZoomReset = { applyZoom(DefaultZoomScale) },
                         onQuit = quitApplication,
                         onBindActions = { shellActions = it },
+                        ownerWindow = window,
                     )
                 }
             }

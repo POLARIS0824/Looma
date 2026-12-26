@@ -17,6 +17,7 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 actual object CredentialCipher {
+    internal const val CRYPTPROTECT_UI_FORBIDDEN = 0x1
     private const val DPAPI_VERSION: Byte = 1
     private const val FALLBACK_VERSION: Byte = 2
     private const val TRANSFORMATION = "AES/GCM/NoPadding"
@@ -59,7 +60,12 @@ actual object CredentialCipher {
     private fun isWindows(): Boolean =
         System.getProperty("os.name").orEmpty().lowercase().contains("win")
 
-    private fun encryptWindowsDpapi(plaintext: String, keyAlias: String): ByteArray {
+    internal fun encryptWindowsDpapi(
+        plaintext: String,
+        keyAlias: String,
+        crypt32: Crypt32 = Crypt32.INSTANCE,
+        freeLocal: (com.sun.jna.Pointer) -> Unit = { Kernel32.INSTANCE.LocalFree(it) },
+    ): ByteArray {
         val utf8 = plaintext.toByteArray(Charsets.UTF_8)
         val payload = ByteArray(1 + utf8.size)
         payload[0] = DPAPI_VERSION
@@ -70,13 +76,13 @@ actual object CredentialCipher {
         val entropy = if (entropyBytes.isNotEmpty()) WinCrypt.DATA_BLOB(entropyBytes) else null
         val dataOut = WinCrypt.DATA_BLOB()
         val ok = try {
-            Crypt32.INSTANCE.CryptProtectData(
+            crypt32.CryptProtectData(
                 dataIn,
                 null,
                 entropy,
                 null,
                 null,
-                0,
+                CRYPTPROTECT_UI_FORBIDDEN,
                 dataOut,
             )
         } catch (t: Throwable) {
@@ -88,23 +94,28 @@ actual object CredentialCipher {
         return try {
             dataOut.getData() ?: throw IOException("Windows DPAPI returned empty ciphertext")
         } finally {
-            dataOut.pbData?.let { Kernel32.INSTANCE.LocalFree(it) }
+            dataOut.pbData?.let(freeLocal)
         }
     }
 
-    private fun decryptWindowsDpapi(ciphertext: ByteArray, keyAlias: String): String? {
+    internal fun decryptWindowsDpapi(
+        ciphertext: ByteArray,
+        keyAlias: String,
+        crypt32: Crypt32 = Crypt32.INSTANCE,
+        freeLocal: (com.sun.jna.Pointer) -> Unit = { Kernel32.INSTANCE.LocalFree(it) },
+    ): String? {
         val dataIn = WinCrypt.DATA_BLOB(ciphertext)
         val entropyBytes = keyAlias.toByteArray(Charsets.UTF_8)
         val entropy = if (entropyBytes.isNotEmpty()) WinCrypt.DATA_BLOB(entropyBytes) else null
         val dataOut = WinCrypt.DATA_BLOB()
         val ok = try {
-            Crypt32.INSTANCE.CryptUnprotectData(
+            crypt32.CryptUnprotectData(
                 dataIn,
                 null,
                 entropy,
                 null,
                 null,
-                0,
+                CRYPTPROTECT_UI_FORBIDDEN,
                 dataOut,
             )
         } catch (_: Throwable) {
@@ -116,7 +127,7 @@ actual object CredentialCipher {
             if (payload.isEmpty() || payload[0] != DPAPI_VERSION) return null
             payload.copyOfRange(1, payload.size).toString(Charsets.UTF_8)
         } finally {
-            dataOut.pbData?.let { Kernel32.INSTANCE.LocalFree(it) }
+            dataOut.pbData?.let(freeLocal)
         }
     }
 

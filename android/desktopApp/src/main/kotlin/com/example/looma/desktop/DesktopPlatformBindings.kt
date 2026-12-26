@@ -98,12 +98,14 @@ class DesktopPlatformBindings(
 
 fun createDesktopGraph(
     vaultDirectory: File? = null,
+    defaultVaultDirectory: File? = null,
     appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     appPaths: AppPaths = AppPaths(),
 ): Pair<LoomaGraph, DesktopVaultProvider> {
     val storage = VaultStorageAccess()
     val provider = DesktopVaultProvider(
         initialDirectory = vaultDirectory,
+        defaultDirectory = defaultVaultDirectory,
         appPaths = appPaths,
         storage = storage,
         scope = appScope,

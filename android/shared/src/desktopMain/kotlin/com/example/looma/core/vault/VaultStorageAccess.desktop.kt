@@ -1,5 +1,6 @@
 package com.example.looma.core.vault
 
+import com.sun.jna.Memory
 import com.sun.jna.Native
 import com.sun.jna.Pointer
 import com.sun.jna.Structure
@@ -9,6 +10,8 @@ import com.sun.jna.platform.win32.WinDef
 import com.sun.jna.win32.StdCallLibrary
 import com.sun.jna.win32.W32APIOptions
 import java.awt.GraphicsEnvironment
+import java.awt.KeyboardFocusManager
+import java.awt.Window
 import java.io.File
 import java.nio.file.Files
 import javax.swing.JFileChooser
@@ -29,17 +32,18 @@ actual class VaultStorageAccess() {
     fun pickVaultDirectory(
         initialDirectory: File? = null,
         title: String = "Select Vault Directory",
+        ownerWindow: Window? = null,
     ): File? {
-        if (isWindows()) {
-            return pickWindowsFolder(title)
-        }
         if (GraphicsEnvironment.isHeadless()) return null
+        if (isWindows()) {
+            return pickWindowsFolder(title, ownerWindow)
+        }
         val chooser = JFileChooser(initialDirectory?.takeIf { it.isDirectory }).apply {
             dialogTitle = title
             fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
             isAcceptAllFileFilterUsed = false
         }
-        return if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
+        return if (chooser.showOpenDialog(ownerWindow) == JFileChooser.APPROVE_OPTION) {
             chooser.selectedFile?.canonicalFile
         } else {
             null
@@ -49,18 +53,30 @@ actual class VaultStorageAccess() {
     private fun isWindows(): Boolean =
         System.getProperty("os.name").orEmpty().lowercase().contains("win")
 
-    private fun pickWindowsFolder(title: String): File? = runCatching {
+    private fun resolveOwnerHwnd(ownerWindow: Window?): WinDef.HWND? = runCatching {
+        val target = ownerWindow
+            ?: KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow
+            ?: Window.getWindows().firstOrNull { it.isShowing && it.isDisplayable }
+        if (target != null && target.isDisplayable) {
+            WinDef.HWND(Native.getComponentPointer(target))
+        } else {
+            null
+        }
+    }.getOrNull()
+
+    private fun pickWindowsFolder(title: String, ownerWindow: Window?): File? = runCatching {
         val comInit = Ole32.INSTANCE.CoInitializeEx(Pointer.NULL, Ole32.COINIT_APARTMENTTHREADED)
         val shouldUninit = comInit.toInt() == 0 || comInit.toInt() == 1
         try {
+            val displayNameBuffer = Memory(MAX_PATH_CHARS * 2L).apply { clear() }
             val browseInfo = BrowseInfoW().apply {
-                hwndOwner = null
+                hwndOwner = resolveOwnerHwnd(ownerWindow)
                 pidlRoot = null
-                pszDisplayName = CharArray(MAX_PATH_CHARS)
+                pszDisplayName = displayNameBuffer
                 lpszTitle = WString(title)
                 ulFlags = BIF_RETURNONLYFSDIRS or BIF_NEWDIALOGSTYLE
                 lpfn = null
-                lParam = 0
+                lParam = WinDef.LPARAM(0)
                 iImage = 0
             }
             val pidl = WinShell32.INSTANCE.SHBrowseForFolderW(browseInfo) ?: return@runCatching null
@@ -93,11 +109,11 @@ actual class VaultStorageAccess() {
     internal open class BrowseInfoW : Structure() {
         @JvmField var hwndOwner: WinDef.HWND? = null
         @JvmField var pidlRoot: Pointer? = null
-        @JvmField var pszDisplayName: CharArray = CharArray(MAX_PATH_CHARS)
+        @JvmField var pszDisplayName: Pointer? = null
         @JvmField var lpszTitle: WString? = null
         @JvmField var ulFlags: Int = 0
         @JvmField var lpfn: Pointer? = null
-        @JvmField var lParam: Long = 0
+        @JvmField var lParam: WinDef.LPARAM = WinDef.LPARAM(0)
         @JvmField var iImage: Int = 0
     }
 
