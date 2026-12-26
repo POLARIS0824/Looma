@@ -1,10 +1,9 @@
 package com.example.looma.feature.agent.data.local
 
-import android.content.Context
-import com.example.looma.core.localmodel.AndroidSystemMemoryMonitor
 import com.example.looma.core.localmodel.ModelDownloadWorkPort
 import com.example.looma.core.localmodel.ModelDownloadWorkState
 import com.example.looma.core.localmodel.ModelFileDownloader
+import com.example.looma.core.storage.AppPaths
 import com.example.looma.feature.agent.domain.LocalModelEntry
 import com.example.looma.feature.agent.domain.LocalModelState
 import java.io.File
@@ -27,21 +26,37 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 
-internal data class InstalledLocalModel(
+data class InstalledLocalModel(
     val id: String,
     val name: String?,
     val file: File,
     val spec: GenerationModelSpec?,
 )
 
-internal class LocalModelRepository(
-    private val context: Context,
+class LocalModelRepository(
+    private val directoryProvider: () -> File,
+    private val legacyFileProvider: () -> File,
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-    val catalog: GenerationModelCatalog = GenerationModelCatalog(AndroidSystemMemoryMonitor(context)),
+    val catalog: GenerationModelCatalog,
+    private val workPort: ModelDownloadWorkPort,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val workPort: ModelDownloadWorkPort = AndroidModelDownloadWork(context),
 ) {
-    private val directory by lazy { File(context.noBackupFilesDir, "generation") }
+    constructor(
+        appPaths: AppPaths,
+        scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        catalog: GenerationModelCatalog,
+        workPort: ModelDownloadWorkPort,
+        ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    ) : this(
+        directoryProvider = { File(appPaths.noBackupSubdirPath("generation")) },
+        legacyFileProvider = { File(appPaths.noBackupSubdirPath(LEGACY_FILE_NAME)) },
+        scope = scope,
+        catalog = catalog,
+        workPort = workPort,
+        ioDispatcher = ioDispatcher,
+    )
+
+    private val directory by lazy { directoryProvider() }
     private val downloader by lazy { ModelFileDownloader(directory) }
     val importedFile: File by lazy { File(directory, IMPORTED_FILE_NAME) }
     private val version = MutableStateFlow(0)
@@ -110,7 +125,7 @@ internal class LocalModelRepository(
         if (legacyMigrated) return
         synchronized(migrationLock) {
             if (legacyMigrated) return
-            val legacy = File(context.noBackupFilesDir, LEGACY_FILE_NAME)
+            val legacy = legacyFileProvider()
             if (legacy.isFile && !importedFile.exists()) {
                 directory.mkdirs()
                 runCatching { Files.move(legacy.toPath(), importedFile.toPath(), StandardCopyOption.ATOMIC_MOVE) }
@@ -194,6 +209,6 @@ internal class LocalModelRepository(
         const val IMPORTED_MODEL_ID = "local"
         const val CATALOG_PREFIX = "local:"
         private const val IMPORTED_FILE_NAME = "imported.litertlm"
-        private const val LEGACY_FILE_NAME = "answer-model.litertlm"
+        const val LEGACY_FILE_NAME = "answer-model.litertlm"
     }
 }

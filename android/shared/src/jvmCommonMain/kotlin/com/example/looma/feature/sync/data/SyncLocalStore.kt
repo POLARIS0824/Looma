@@ -25,20 +25,20 @@ import java.security.MessageDigest
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
-internal data class LocalScanResult(
+data class LocalScanResult(
     val files: Map<SyncRelativePath, LocalFileSnapshot>,
     val skipped: List<SyncSkippedItem>,
     val complete: Boolean,
 )
 
-internal data class FileDigests(
+data class FileDigests(
     val sha256: String,
     val md5: String,
     val sizeBytes: Long,
     val modifiedAtMillis: Long,
 )
 
-internal sealed interface LocalCommitResult {
+sealed interface LocalCommitResult {
     data class Committed(
         val file: File,
         val sizeBytes: Long,
@@ -60,13 +60,13 @@ internal sealed interface LocalCommitResult {
     ) : LocalCommitResult
 }
 
-internal enum class LocalDeleteResult {
+enum class LocalDeleteResult {
     Deleted,
     AlreadyDeleted,
     LocalModifiedAbort,
 }
 
-internal object SyncLocalStore {
+object SyncLocalStore {
     private const val LOOMA_DIR = ".looma"
     private const val SYNC_TMP_DIR = "sync-tmp"
     private const val STREAM_BUFFER_SIZE = 64 * 1024

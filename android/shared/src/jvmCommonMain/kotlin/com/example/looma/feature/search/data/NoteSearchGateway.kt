@@ -5,7 +5,7 @@ import com.example.looma.core.index.NoteIndex
 import com.example.looma.core.index.NoteListing
 import com.example.looma.core.localmodel.LocalModelBusyException
 import com.example.looma.core.model.Vault
-import com.example.looma.core.vault.VaultRepository
+import com.example.looma.core.vault.VaultProvider
 import com.example.looma.feature.search.api.NoteSearch
 import com.example.looma.feature.search.api.NoteSearchHit
 import com.example.looma.feature.search.api.NoteSearchOutcome
@@ -17,11 +17,11 @@ import com.example.looma.feature.search.data.semantic.SemanticSearchRepository
 import com.example.looma.feature.search.data.semantic.SemanticVaultChangedException
 import kotlinx.coroutines.CancellationException
 
-internal class NoteSearchGateway(
-    private val vaults: VaultRepository,
+class NoteSearchGateway(
+    private val vaults: VaultProvider,
     private val noteIndex: NoteIndex,
     private val keywordSearcher: KeywordSearcher,
-    private val semanticSearch: SemanticSearchRepository,
+    private val semanticSearch: SemanticSearchRepository?,
 ) : NoteSearch {
     override suspend fun keyword(query: String, limit: Int): NoteSearchOutcome {
         val keyword = query.trim()
@@ -56,7 +56,8 @@ internal class NoteSearchGateway(
     override suspend fun semantic(query: String, limit: Int): NoteSearchOutcome {
         val text = query.trim()
         if (text.isEmpty() || limit <= 0) return NoteSearchOutcome.Found(emptyList())
-        if (!semanticSearch.supported) {
+        val semantic = semanticSearch
+        if (semantic == null || !semantic.supported) {
             return NoteSearchOutcome.Unavailable(NoteSearchUnavailable.UNSUPPORTED_DEVICE)
         }
         return try {
@@ -64,7 +65,7 @@ internal class NoteSearchGateway(
             val listing = listingFor(vault)
             val candidates: List<NoteEntry> = listing.items.filter { it.id.vaultId == vault.id }
             val byId = candidates.associateBy { it.id }
-            val results = semanticSearch.search(text, candidates, limit)
+            val results = semantic.search(text, candidates, limit)
             if (vaults.requireCurrentVault().id != vault.id) {
                 return NoteSearchOutcome.Unavailable(NoteSearchUnavailable.VAULT_CHANGED)
             }

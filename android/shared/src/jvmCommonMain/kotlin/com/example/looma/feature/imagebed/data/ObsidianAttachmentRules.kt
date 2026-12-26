@@ -15,7 +15,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
-internal data class ObsidianAppSettings(
+data class ObsidianAppSettings(
     val attachmentFolderPath: String? = null,
     val newLinkFormat: String? = null,
 )
@@ -25,7 +25,7 @@ object ObsidianAttachmentRules {
     private const val COMPARE_BUFFER_SIZE = 16 * 1024
     private val json = Json { ignoreUnknownKeys = true }
 
-    internal fun readAppSettings(root: File): ObsidianAppSettings {
+    fun readAppSettings(root: File): ObsidianAppSettings {
         val canonicalRoot = runCatching { root.canonicalFile }.getOrElse { root }
         val config = File(canonicalRoot, ".obsidian/app.json")
         if (!config.isFile || Files.isSymbolicLink(config.toPath()) || config.length() > MAX_OBSIDIAN_APP_JSON_BYTES) {
@@ -40,7 +40,7 @@ object ObsidianAttachmentRules {
         )
     }
 
-    internal fun resolveAttachmentDirectory(
+    fun resolveAttachmentDirectory(
         root: File,
         notePath: NotePath?,
         appSettings: ObsidianAppSettings = readAppSettings(root),
@@ -123,7 +123,7 @@ object ObsidianAttachmentRules {
         throw IOException("Could not allocate attachment file")
     }
 
-    internal fun resolveAttachmentReference(
+    fun resolveAttachmentReference(
         root: File,
         notePath: NotePath?,
         attachmentFile: File,

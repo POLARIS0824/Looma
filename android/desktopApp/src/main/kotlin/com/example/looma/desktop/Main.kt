@@ -38,10 +38,10 @@ import com.example.looma.core.locale.createDesktopLocaleDataStore
 import com.example.looma.core.storage.AppPaths
 import com.example.looma.core.storage.LoomaPreferencesDataStore
 import com.example.looma.core.ui.theme.LoomaTheme
-import com.example.looma.core.work.DesktopWorkRunner
 import java.awt.Dimension
 import java.io.File
 import kotlin.math.roundToInt
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -75,8 +75,11 @@ private class LoomaTrayIconPainter : Painter() {
 fun main() = application {
     val appPaths = remember { AppPaths() }
     val defaultVaultDir = remember { File(System.getProperty("user.home"), "Looma") }
-    val (graph, vaultProvider) = remember { createDesktopGraph(defaultVaultDir, appPaths = appPaths) }
-    val workRunner = remember { DesktopWorkRunner(parentScope = graph.appScope) }
+    val desktopApp = remember { createDesktopGraph(defaultVaultDir, appPaths = appPaths) }
+    val graph = desktopApp.graph
+    val vaultProvider = desktopApp.vaultProvider
+    val workRunner = desktopApp.bindings.workRunner
+    val localAiPreferences = desktopApp.bindings.localAiPreferences
     val localePreferences = remember {
         val prefsFile = File(File(System.getProperty("user.home"), ".looma"), "looma_locale.preferences_pb")
         AppLocalePreferences(createDesktopLocaleDataStore(prefsFile))
@@ -103,7 +106,8 @@ fun main() = application {
     )
 
     val quitApplication: () -> Unit = {
-        workRunner.close()
+        desktopApp.close()
+        graph.appScope.cancel()
         exitApplication()
     }
 
@@ -276,6 +280,7 @@ fun main() = application {
                     DesktopShell(
                         graph = graph,
                         vaultProvider = vaultProvider,
+                        localAiPreferences = localAiPreferences,
                         activeWorkFlow = workRunner.activeWork,
                         zoomScale = zoomScale,
                         onZoomIn = { applyZoom(zoomInScale(zoomScale)) },

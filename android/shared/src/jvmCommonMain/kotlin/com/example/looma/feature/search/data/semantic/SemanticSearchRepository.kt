@@ -1,10 +1,8 @@
 package com.example.looma.feature.search.data.semantic
 
-import android.content.Context
 import com.example.looma.core.index.IndexChange
 import com.example.looma.core.index.NoteEntry
 import com.example.looma.core.index.NoteIndex
-import com.example.looma.core.localmodel.EmbeddingGemma
 import com.example.looma.core.localmodel.EmbeddingRuntime
 import com.example.looma.core.localmodel.LocalModelSession
 import com.example.looma.core.localmodel.ModelFileDownloader
@@ -18,7 +16,8 @@ import com.example.looma.core.note.NoteFiles
 import com.example.looma.core.note.StableRead
 import com.example.looma.core.note.fingerprint
 import com.example.looma.core.note.isInside
-import com.example.looma.core.vault.VaultRepository
+import com.example.looma.core.storage.AppPaths
+import com.example.looma.core.vault.VaultProvider
 import com.example.looma.feature.search.domain.SemanticChunk
 import com.example.looma.feature.search.domain.SemanticResult
 import com.example.looma.feature.search.domain.cappedForModel
@@ -39,31 +38,30 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-internal typealias SemanticEmbedder = EmbeddingRuntime
+typealias SemanticEmbedder = EmbeddingRuntime
 
 class SemanticSearchRepository(
-    private val context: Context,
-    private val vaults: VaultRepository,
+    appPaths: AppPaths,
+    private val vaults: VaultProvider,
     private val noteIndex: NoteIndex,
     private val files: NoteFiles,
     private val session: LocalModelSession,
     scope: CoroutineScope,
-    workFactory: (ModelFileDownloader, PassageVectorStore) -> SemanticWorkPort = { downloader, vectorStore ->
-        SemanticSearchWork(context, vaults, downloader, vectorStore)
-    },
-) : SemanticSearchPort {
-    private val directory = context.noBackupFilesDir.resolve("semantic-search")
+    workFactory: (ModelFileDownloader, PassageVectorStore) -> SemanticWorkPort,
+    embedderFactory: suspend (ModelFileDownloader) -> EmbeddingRuntime,
+    modelAvailable: (ModelFileDownloader) -> Boolean = { it.exists(EmbeddingModelCatalog.MODEL) },
+) : SemanticSearchPort, Closeable {
+    private val directory = File(appPaths.noBackupSubdirPath("semantic-search"))
     private val modelFiles = ModelFileDownloader(directory)
 
-    internal val store = PassageVectorStore(
-        context,
+    val store = PassageVectorStore(
         directory.resolve("passages-" + EmbeddingModelCatalog.VECTOR_SPACE_ID + ".db"),
     )
     private val work: SemanticWorkPort = workFactory(modelFiles, store)
     private val indexMutex = Mutex()
     private var model: SemanticEmbedder? = null
-    internal var modelAvailable: () -> Boolean = { modelFiles.exists(EmbeddingModelCatalog.MODEL) }
-    internal var embedderFactory: suspend () -> SemanticEmbedder = { openEmbeddingModel() }
+    var modelAvailable: () -> Boolean = { modelAvailable(modelFiles) }
+    var embedderFactory: suspend () -> SemanticEmbedder = { embedderFactory(modelFiles) }
 
     override val supported: Boolean get() = work.supported
     override val modelState: Flow<SemanticWorkState> by lazy { work.modelState }
@@ -86,6 +84,11 @@ class SemanticSearchRepository(
                 lastVaultId = nextId
             }
         }
+    }
+
+    override fun close() {
+        closeModel()
+        store.close()
     }
 
     fun evictCache() = store.evictCache()
@@ -289,7 +292,8 @@ class SemanticSearchRepository(
             val queryVector = withModel(releaseWhenIdle = true) { embedder ->
                 embedder.query(query.cappedForModel(1024))
             }
-            check(queryVector.size == EmbeddingRuntime.DIMENSIONS && queryVector.all { it.isFinite() })
+            val expectedDimensions = model?.dimensions ?: EmbeddingRuntime.DIMENSIONS
+            check(queryVector.size == expectedDimensions && queryVector.all { it.isFinite() })
 
             val checkActive = coroutineContext::ensureActive
             val stale = mutableListOf<NoteId>()
@@ -377,11 +381,6 @@ class SemanticSearchRepository(
             StableRead.Changed -> ReadOutcome.Changed
             StableRead.Unreadable -> ReadOutcome.Unreadable
         }
-    }
-
-    private suspend fun openEmbeddingModel(): EmbeddingRuntime {
-        val modelFile = modelFiles.open(EmbeddingModelCatalog.MODEL) ?: throw SemanticModelMissingException()
-        return EmbeddingGemma(context, modelFile)
     }
 
     private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it.toInt() and 0xff) }

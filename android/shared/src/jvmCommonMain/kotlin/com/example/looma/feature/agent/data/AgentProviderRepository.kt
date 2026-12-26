@@ -6,6 +6,7 @@ import com.example.looma.feature.agent.domain.ConnectionStatus
 import com.example.looma.feature.agent.domain.ProviderConnection
 import com.example.looma.feature.agent.domain.ProviderModel
 import com.example.looma.feature.agent.domain.ThinkingEffort
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -16,11 +17,21 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-internal class AgentProviderRepository(
+private fun defaultAgentProviderScope(): CoroutineScope {
+    val dispatcher = runCatching {
+        Dispatchers.Main.immediate.isDispatchNeeded(EmptyCoroutineContext)
+        Dispatchers.Main.immediate
+    }.getOrElse {
+        Dispatchers.Default
+    }
+    return CoroutineScope(SupervisorJob() + dispatcher)
+}
+
+class AgentProviderRepository(
     private val store: AgentProviderStore,
     private val client: ProviderCatalogClient,
+    private val scope: CoroutineScope = defaultAgentProviderScope(),
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val connectionJobs = mutableMapOf<String, Job>()
 
     private val mutableConnections = MutableStateFlow<List<ProviderConnection>>(emptyList())

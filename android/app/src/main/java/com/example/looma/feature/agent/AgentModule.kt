@@ -35,21 +35,22 @@ class AgentModule(
     private val localModels: LocalModelSession,
     httpClient: HttpClient,
     appScope: CoroutineScope,
+    providerRepository: AgentProviderRepository? = null,
+    sharedLocalModels: LocalModelRepository? = null,
 ) {
     private val appContext = context.applicationContext
     private val appPaths = AppPaths(appContext)
     private val builtInSkills by lazy { createBundledSkillSource(appPaths) }
-    private val catalog = ProviderCatalogClient(httpClient)
-    internal val localModelRepository = LocalModelRepository(
+    internal val localModelRepository = sharedLocalModels ?: LocalModelRepository(
         context = appContext,
         scope = appScope,
         workPort = AndroidModelDownloadWork(appContext),
     )
     private val localEngine = LocalModelEngineManager(appContext, localModels, localModelRepository)
     private val models = AgentModelFactory(httpClient, localEngine)
-    private val repository = AgentProviderRepository(
+    private val repository = providerRepository ?: AgentProviderRepository(
         store = AgentProviderStore(appContext),
-        client = catalog,
+        client = ProviderCatalogClient(httpClient),
     )
 
     private val cachedAgentViewModelFactory: ViewModelProvider.Factory by lazy {

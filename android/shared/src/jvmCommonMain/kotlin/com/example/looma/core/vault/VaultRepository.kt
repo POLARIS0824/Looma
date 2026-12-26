@@ -38,7 +38,7 @@ class VaultRepository(
     private val dataStore: DataStore<Preferences> = LoomaPreferencesDataStore.getOrCreate(appPaths, STORE_NAME)
     private val refreshes = MutableStateFlow(0)
 
-    val currentVault: Flow<Vault?> = dataStore.data
+    override val currentVault: Flow<Vault?> = dataStore.data
         .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
         .map { it.activeVault() }
         .distinctUntilChanged()
