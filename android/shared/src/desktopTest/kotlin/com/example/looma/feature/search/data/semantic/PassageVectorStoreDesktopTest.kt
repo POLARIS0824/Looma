@@ -107,7 +107,106 @@ class PassageVectorStoreDesktopTest {
         }
     }
 
-    private fun unitVector(hotIndex: Int): FloatArray = FloatArray(PassageVectorStore.VECTOR_DIMENSIONS).also { arr ->
+    @Test
+    fun supportsNon768DimensionsIncludingNonMultipleOfFour() = runBlocking {
+        for (dims in listOf(1024, 10)) {
+            val dbFile = File(tempDir, "semantic/passages-$dims.db")
+            val store = PassageVectorStore(dbFile)
+            val vault = VaultId("v-$dims")
+            val firstId = NoteId(vault, NotePath("notes/first.md"))
+            val secondId = NoteId(vault, NotePath("notes/second.md"))
+            try {
+                store.replace(
+                    id = firstId,
+                    revision = NoteRevision.Known("rev-1"),
+                    fingerprint = FileFingerprint(100L, 1000L),
+                    chunks = listOf(SemanticChunk(0, 10, "Primary")),
+                    key = { "k1" },
+                    vector = { _, _ -> unitVector(0, dims) },
+                    dimensions = dims,
+                )
+                store.replace(
+                    id = secondId,
+                    revision = NoteRevision.Known("rev-2"),
+                    fingerprint = FileFingerprint(100L, 1000L),
+                    chunks = listOf(SemanticChunk(0, 10, "Secondary")),
+                    key = { "k2" },
+                    vector = { _, _ -> unitVector(dims - 1, dims) },
+                    dimensions = dims,
+                )
+
+                val cold = store.rank(vaultId = vault, query = unitVector(dims - 1, dims), limit = 2)
+                assertEquals(2, cold.size)
+                assertEquals(secondId, cold.first().id)
+                assertTrue(cold.first().score > 0.99)
+                assertTrue(store.isCacheWarm(vault))
+
+                val warm = store.rank(vaultId = vault, query = unitVector(0, dims), limit = 2)
+                assertEquals(2, warm.size)
+                assertEquals(firstId, warm.first().id)
+                assertTrue(warm.first().score > 0.99)
+
+                val exact = store.rankExactScan(vaultId = vault, query = unitVector(dims - 1, dims), limit = 2)
+                assertEquals(secondId, exact.first().id)
+            } finally {
+                store.close()
+            }
+        }
+    }
+
+    @Test
+    fun rankThrowsOnStoredVsQueryDimensionMismatch() = runBlocking {
+        val dbFile = File(tempDir, "semantic/mismatch.db")
+        val store = PassageVectorStore(dbFile)
+        val vault = VaultId("v-mismatch")
+        val noteId = NoteId(vault, NotePath("notes/doc.md"))
+        try {
+            store.replace(
+                id = noteId,
+                revision = NoteRevision.Known("rev-1"),
+                fingerprint = FileFingerprint(100L, 1000L),
+                chunks = listOf(SemanticChunk(0, 10, "Intro")),
+                key = { "k1" },
+                vector = { _, _ -> unitVector(0, 1024) },
+                dimensions = 1024,
+            )
+
+            try {
+                store.rank(vaultId = vault, query = unitVector(0, 768), limit = 5)
+                fail("Expected cold rank dimension mismatch to throw")
+            } catch (e: VectorDimensionMismatchException) {
+                assertEquals(1024, e.storedDimensions)
+                assertEquals(768, e.queryDimensions)
+            }
+
+            val warmHits = store.rank(vaultId = vault, query = unitVector(0, 1024), limit = 5)
+            assertEquals(1, warmHits.size)
+            assertTrue(store.isCacheWarm(vault))
+
+            try {
+                store.rank(vaultId = vault, query = unitVector(0, 768), limit = 5)
+                fail("Expected warm rank dimension mismatch to throw")
+            } catch (e: VectorDimensionMismatchException) {
+                assertEquals(1024, e.storedDimensions)
+                assertEquals(768, e.queryDimensions)
+            }
+
+            try {
+                store.rankExactScan(vaultId = vault, query = unitVector(0, 768), limit = 5)
+                fail("Expected exact scan dimension mismatch to throw")
+            } catch (e: VectorDimensionMismatchException) {
+                assertEquals(1024, e.storedDimensions)
+                assertEquals(768, e.queryDimensions)
+            }
+        } finally {
+            store.close()
+        }
+    }
+
+    private fun unitVector(
+        hotIndex: Int,
+        dimensions: Int = PassageVectorStore.VECTOR_DIMENSIONS,
+    ): FloatArray = FloatArray(dimensions).also { arr ->
         arr[hotIndex] = 1.0f
     }
 }

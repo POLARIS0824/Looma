@@ -45,6 +45,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -213,6 +214,66 @@ class SemanticSearchBoundedLimitRegressionTest {
         assertTrue("Expected missing note $missingPath to be marked dirty", missingPath in dirty)
     }
 
+    @Test
+    fun rebuildIndexAndSearchSupportNon768DimensionsAndDetectMismatch() = runBlocking {
+        val customDims = 1024
+        val firstPath = NotePath("custom_first.md")
+        val secondPath = NotePath("custom_second.md")
+        val firstFile = writeNote(firstPath, "# First\nDesktop embedding model alpha.")
+        val secondFile = writeNote(secondPath, "# Second\nDesktop embedding model beta.")
+        val candidates = listOf(
+            NoteEntry(
+                id = NoteId(vault.id, firstPath),
+                title = "First",
+                modifiedAt = Instant.ofEpochMilli(firstFile.lastModified()),
+                tags = emptySet(),
+                coverPath = null,
+                markdownSnippet = "# First",
+            ),
+            NoteEntry(
+                id = NoteId(vault.id, secondPath),
+                title = "Second",
+                modifiedAt = Instant.ofEpochMilli(secondFile.lastModified()),
+                tags = emptySet(),
+                coverPath = null,
+                markdownSnippet = "# Second",
+            ),
+        )
+
+        repository.embedderFactory = {
+            object : SemanticEmbedder {
+                override val dimensions: Int = customDims
+                override suspend fun document(text: String, title: String): FloatArray =
+                    if ("alpha" in text) unitVector(0, customDims) else unitVector(1, customDims)
+                override suspend fun query(text: String): FloatArray = unitVector(0, customDims)
+                override fun close() {}
+            }
+        }
+        repository.rebuildIndex(SemanticVaultTarget(vault), onProgress = { _, _ -> })
+
+        val results = repository.search("alpha", candidates, limit = 2)
+        assertEquals(2, results.size)
+        assertEquals(firstPath, results.first().id.path)
+
+        repository.releaseModel()
+        repository.embedderFactory = {
+            object : SemanticEmbedder {
+                override val dimensions: Int = 512
+                override suspend fun document(text: String, title: String): FloatArray = unitVector(0, 512)
+                override suspend fun query(text: String): FloatArray = unitVector(0, 512)
+                override fun close() {}
+            }
+        }
+
+        try {
+            repository.search("alpha", candidates, limit = 2)
+            fail("Expected dimension mismatch exception")
+        } catch (e: VectorDimensionMismatchException) {
+            assertEquals(customDims, e.storedDimensions)
+            assertEquals(512, e.queryDimensions)
+        }
+    }
+
     private suspend fun seedRankedNotes(count: Int): List<NoteEntry> {
         val entries = mutableListOf<NoteEntry>()
         for (i in 0 until count) {
@@ -268,9 +329,10 @@ class SemanticSearchBoundedLimitRegressionTest {
         return file
     }
 
-    private fun unitVector(index: Int): FloatArray = FloatArray(EmbeddingGemma.DIMENSIONS).apply {
-        this[index] = 1f
-    }
+    private fun unitVector(index: Int, dimensions: Int = EmbeddingGemma.DIMENSIONS): FloatArray =
+        FloatArray(dimensions).apply {
+            this[index] = 1f
+        }
 
     private class CountingReadNoteFiles : NoteFiles() {
         val readStableCalls = AtomicInteger(0)

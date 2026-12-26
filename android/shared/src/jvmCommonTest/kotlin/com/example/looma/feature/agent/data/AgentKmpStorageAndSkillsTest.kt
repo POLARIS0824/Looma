@@ -258,4 +258,50 @@ class AgentKmpStorageAndSkillsTest {
             service.close()
         }
     }
+
+    @Test
+    fun sqliteMemoryServiceRanksStrongerFts5MatchAboveWeakerMatch() = runTest {
+        val dbPath = File(tempFolder.root, "memory_fts_ranking.db").absolutePath
+        val service = SqliteMemoryService(databasePath = dbPath)
+        try {
+            service.addMemory(
+                appName = "looma",
+                userId = "vault-rank",
+                memories = listOf(
+                    MemoryEntry(
+                        id = "strong-match",
+                        content = Content(
+                            role = Role.USER,
+                            parts = listOf(Part(text = "Aurora telemetry aurora checklist aurora launch aurora")),
+                        ),
+                    ),
+                ),
+            )
+            Thread.sleep(10L)
+            service.addMemory(
+                appName = "looma",
+                userId = "vault-rank",
+                memories = listOf(
+                    MemoryEntry(
+                        id = "weak-match",
+                        content = Content(
+                            role = Role.USER,
+                            parts = listOf(
+                                Part(
+                                    text = "Weekly grocery shopping list apples bananas oranges bread milk cheese coffee tea pasta rice beans aurora",
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            )
+
+            val hits = service.searchMemory("looma", "vault-rank", "aurora").memories
+            assertEquals(2, hits.size)
+            assertEquals("strong-match", hits[0].id)
+            assertEquals("weak-match", hits[1].id)
+        } finally {
+            service.close()
+        }
+    }
 }
