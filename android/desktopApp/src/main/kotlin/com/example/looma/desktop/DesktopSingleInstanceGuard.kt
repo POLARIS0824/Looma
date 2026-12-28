@@ -80,13 +80,13 @@ class DesktopSingleInstanceGuard private constructor(
                 socket.soTimeout = socketTimeoutMs
                 val line = readBoundedLine(socket.getInputStream(), MAX_REQUEST_BYTES) ?: return
                 val valid = isValidActivateRequest(line, endpoint.token)
+                if (valid) {
+                    dispatchActivation()
+                }
                 val response = if (valid) "$RESPONSE_OK\n" else "$RESPONSE_ERR\n"
                 runCatching {
                     socket.getOutputStream().write(response.toByteArray(StandardCharsets.UTF_8))
                     socket.getOutputStream().flush()
-                }
-                if (valid) {
-                    dispatchActivation()
                 }
             }
         } catch (_: IOException) {
