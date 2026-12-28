@@ -64,6 +64,8 @@ import com.example.looma.shared.resources.desktop_tray_quit
 import com.example.looma.shared.resources.desktop_tray_show
 import com.example.looma.shared.resources.dialog_save
 import com.example.looma.shared.resources.nav_back
+import java.awt.event.WindowEvent
+import java.awt.event.WindowFocusListener
 import java.io.File
 import kotlin.system.exitProcess
 import kotlinx.coroutines.cancel
@@ -116,6 +118,7 @@ fun main(args: Array<String>) {
     val graph = desktopApp.graph
     val vaultProvider = desktopApp.vaultProvider
     val workRunner = desktopApp.bindings.workRunner
+    val vaultWatcher = desktopApp.bindings.vaultWatcher
     val localAiPreferences = desktopApp.bindings.localAiPreferences
     val localePreferences = remember {
         AppLocalePreferences(openDesktopLocaleDataStore(appPaths))
@@ -246,7 +249,18 @@ fun main(args: Array<String>) {
                 val disposeDropTarget = installMarkdownDropTarget(window.contentPane) { files ->
                     shellActions?.onImportFiles?.invoke(files)
                 }
-                onDispose { disposeDropTarget() }
+                val focusListener = object : WindowFocusListener {
+                    override fun windowGainedFocus(e: WindowEvent?) {
+                        shellActions?.onWindowFocusGained?.invoke()
+                    }
+
+                    override fun windowLostFocus(e: WindowEvent?) = Unit
+                }
+                window.addWindowFocusListener(focusListener)
+                onDispose {
+                    window.removeWindowFocusListener(focusListener)
+                    disposeDropTarget()
+                }
             }
 
             MenuBar {
@@ -350,6 +364,7 @@ fun main(args: Array<String>) {
                     DesktopShell(
                         graph = graph,
                         vaultProvider = vaultProvider,
+                        vaultWatcher = vaultWatcher,
                         localAiPreferences = localAiPreferences,
                         noteEditorPrefs = noteEditorPreferences.prefs,
                         activeWorkFlow = workRunner.activeWork,
