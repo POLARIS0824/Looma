@@ -13,6 +13,8 @@ import com.example.looma.core.storage.AppPaths
 import com.example.looma.core.storage.LoomaPreferencesDataStore
 import com.example.looma.feature.agent.data.local.DesktopLocalInferenceConfig
 import java.io.IOException
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,7 +22,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -75,28 +76,24 @@ class DesktopLocalAiPreferences(
 ) {
     private val dataStore: DataStore<Preferences> = LoomaPreferencesDataStore.getOrCreate(appPaths, STORE_NAME)
     private val mutableSettings = MutableStateFlow(DesktopLocalAiSettings())
+    private val embeddingChangedListeners = CopyOnWriteArrayList<suspend () -> Unit>()
+    private val writeVersion = AtomicLong(0L)
     val settings: StateFlow<DesktopLocalAiSettings> = mutableSettings.asStateFlow()
 
     init {
         scope.launch(Dispatchers.IO) {
-            dataStore.data
-                .catch { exception ->
-                    if (exception is IOException) {
-                        emit(emptyPreferences())
-                    } else {
-                        throw exception
-                    }
-                }
-                .map(::readSettings)
-                .collect { loaded ->
-                    mutableSettings.value = loaded
-                }
+            loadInitial()
         }
+    }
+
+    fun addOnEmbeddingSettingsChangedListener(listener: suspend () -> Unit) {
+        embeddingChangedListeners.add(listener)
     }
 
     fun currentSettings(): DesktopLocalAiSettings = mutableSettings.value
 
     suspend fun loadInitial(): DesktopLocalAiSettings = withContext(Dispatchers.IO) {
+        val startVersion = writeVersion.get()
         val loaded = readSettings(
             dataStore.data
                 .catch { exception ->
@@ -104,31 +101,65 @@ class DesktopLocalAiPreferences(
                 }
                 .first(),
         )
+        if (writeVersion.get() != startVersion) {
+            return@withContext mutableSettings.value
+        }
+        val previous = mutableSettings.value
         mutableSettings.value = loaded
+        if (embeddingConfigChanged(previous, loaded)) {
+            notifyEmbeddingSettingsChanged()
+        }
         loaded
     }
 
     suspend fun save(updated: DesktopLocalAiSettings): Unit = withContext(Dispatchers.IO) {
+        writeVersion.incrementAndGet()
+        val previous = mutableSettings.value
         val sanitized = updated.copy(
+            inferenceBaseUrl = updated.inferenceBaseUrl.trim(),
+            inferenceApiKey = updated.inferenceApiKey.trim(),
+            inferenceModelIdOverride = updated.inferenceModelIdOverride.trim(),
+            inferenceThinkingModels = updated.inferenceThinkingModels.trim(),
+            embeddingBaseUrl = updated.embeddingBaseUrl.trim(),
+            embeddingModelId = updated.embeddingModelId.trim(),
+            embeddingApiKey = updated.embeddingApiKey.trim(),
             embeddingDimensions = updated.embeddingDimensions.takeIf { it > 0 } ?: EmbeddingRuntime.DIMENSIONS,
         )
         dataStore.edit { prefs ->
-            prefs[KEY_INFERENCE_BASE_URL] = sanitized.inferenceBaseUrl.trim()
-            prefs[KEY_INFERENCE_MODEL_OVERRIDE] = sanitized.inferenceModelIdOverride.trim()
-            prefs[KEY_INFERENCE_THINKING_MODELS] = sanitized.inferenceThinkingModels.trim()
-            prefs[KEY_EMBEDDING_BASE_URL] = sanitized.embeddingBaseUrl.trim()
-            prefs[KEY_EMBEDDING_MODEL_ID] = sanitized.embeddingModelId.trim()
+            prefs[KEY_INFERENCE_BASE_URL] = sanitized.inferenceBaseUrl
+            prefs[KEY_INFERENCE_MODEL_OVERRIDE] = sanitized.inferenceModelIdOverride
+            prefs[KEY_INFERENCE_THINKING_MODELS] = sanitized.inferenceThinkingModels
+            prefs[KEY_EMBEDDING_BASE_URL] = sanitized.embeddingBaseUrl
+            prefs[KEY_EMBEDDING_MODEL_ID] = sanitized.embeddingModelId
             prefs[KEY_EMBEDDING_DIMENSIONS] = sanitized.embeddingDimensions
             if (sanitized.inferenceApiKey.isBlank() && sanitized.embeddingApiKey.isBlank()) {
                 prefs.remove(KEY_API_KEYS_V1)
             } else {
                 prefs[KEY_API_KEYS_V1] = encryptKeys(
-                    inferenceApiKey = sanitized.inferenceApiKey.trim(),
-                    embeddingApiKey = sanitized.embeddingApiKey.trim(),
+                    inferenceApiKey = sanitized.inferenceApiKey,
+                    embeddingApiKey = sanitized.embeddingApiKey,
                 )
             }
         }
         mutableSettings.value = sanitized
+        if (embeddingConfigChanged(previous, sanitized)) {
+            notifyEmbeddingSettingsChanged()
+        }
+    }
+
+    private fun embeddingConfigChanged(
+        previous: DesktopLocalAiSettings,
+        next: DesktopLocalAiSettings,
+    ): Boolean =
+        previous.embeddingBaseUrl.trim() != next.embeddingBaseUrl.trim() ||
+            previous.embeddingModelId.trim() != next.embeddingModelId.trim() ||
+            previous.embeddingApiKey.trim() != next.embeddingApiKey.trim() ||
+            previous.embeddingDimensions != next.embeddingDimensions
+
+    private suspend fun notifyEmbeddingSettingsChanged() {
+        for (listener in embeddingChangedListeners) {
+            listener()
+        }
     }
 
     private fun readSettings(prefs: Preferences): DesktopLocalAiSettings {

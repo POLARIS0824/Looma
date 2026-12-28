@@ -17,7 +17,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -28,13 +27,35 @@ class DesktopSemanticWorkPort(
     private val runner: DesktopWorkRunner,
     private val currentVault: Flow<Vault?>,
     private val requireCurrentVault: suspend () -> Vault,
-    private val store: PassageVectorStore,
+    private val storeProvider: () -> PassageVectorStore,
     private val modelIsReady: suspend () -> Boolean,
-    private val downloadModel: suspend (suspend (Int) -> Unit) -> Unit,
+    private val downloadModel: (suspend (suspend (Int) -> Unit) -> Unit)? = null,
     private val rebuildIndex: suspend (SemanticVaultTarget, Boolean, suspend (Int, Int) -> Unit) -> Unit,
     override val supported: Boolean = true,
     private val timeSource: TimeSource = TimeSource.Monotonic,
 ) : SemanticWorkPort {
+    constructor(
+        runner: DesktopWorkRunner,
+        currentVault: Flow<Vault?>,
+        requireCurrentVault: suspend () -> Vault,
+        store: PassageVectorStore,
+        modelIsReady: suspend () -> Boolean,
+        downloadModel: (suspend (suspend (Int) -> Unit) -> Unit)? = null,
+        rebuildIndex: suspend (SemanticVaultTarget, Boolean, suspend (Int, Int) -> Unit) -> Unit,
+        supported: Boolean = true,
+        timeSource: TimeSource = TimeSource.Monotonic,
+    ) : this(
+        runner = runner,
+        currentVault = currentVault,
+        requireCurrentVault = requireCurrentVault,
+        storeProvider = { store },
+        modelIsReady = modelIsReady,
+        downloadModel = downloadModel,
+        rebuildIndex = rebuildIndex,
+        supported = supported,
+        timeSource = timeSource,
+    )
+
     private val scheduling = Mutex()
     private val modelVersion = MutableStateFlow(0)
 
@@ -54,12 +75,16 @@ class DesktopSemanticWorkPort(
     }
 
     override val hasIndex: Flow<Boolean> = currentVaultWork(false) { vault, _ ->
-        store.hasDocuments(vault.id)
+        storeProvider().hasDocuments(vault.id)
     }
 
     override suspend fun enqueueDownload() {
         check(supported)
-        if (modelIsReady()) return
+        if (modelIsReady()) {
+            notifyModelChanged()
+            return
+        }
+        val downloader = downloadModel ?: throw SemanticModelMissingException()
         runner.enqueue(
             key = MODEL_WORK_NAME,
             policy = UniqueWorkPolicy.KEEP,
@@ -67,7 +92,7 @@ class DesktopSemanticWorkPort(
             title = MODEL_WORK_NAME,
         ) { reporter ->
             val throttler = WorkProgressThrottler<Unit>(timeSource = timeSource)
-            downloadModel { completed ->
+            downloader { completed ->
                 if (throttler.shouldEmit(Unit, completed, 100)) {
                     reporter.report(completed = completed, total = 100, phase = null)
                 }
@@ -88,7 +113,7 @@ class DesktopSemanticWorkPort(
         check(supported)
         val vault = requireCurrentVault()
         if (!modelIsReady()) throw SemanticModelMissingException()
-        withContext(Dispatchers.IO) { store.enable(vault.id) }
+        withContext(Dispatchers.IO) { storeProvider().enable(vault.id) }
         val target = SemanticVaultTarget(vault)
         runner.enqueue(
             key = indexName(vault),
@@ -107,7 +132,7 @@ class DesktopSemanticWorkPort(
     }
 
     override suspend fun enqueueUpdates(vault: Vault) = scheduling.withLock {
-        if (!withContext(Dispatchers.IO) { store.enabled(vault.id) }) return@withLock
+        if (!withContext(Dispatchers.IO) { storeProvider().enabled(vault.id) }) return@withLock
         val name = indexName(vault)
         if (runner.hasQueued(name)) return@withLock
         val target = SemanticVaultTarget(vault)
@@ -133,7 +158,7 @@ class DesktopSemanticWorkPort(
     }
 
     override suspend fun cancelIndex(vaultId: VaultId) = scheduling.withLock {
-        withContext(Dispatchers.IO) { store.disable(vaultId) }
+        withContext(Dispatchers.IO) { storeProvider().disable(vaultId) }
         runner.cancel(indexName(vaultId))
         Unit
     }
@@ -141,7 +166,7 @@ class DesktopSemanticWorkPort(
     private fun <T> currentVaultWork(empty: T, read: (Vault, DesktopWorkState) -> T): Flow<T> =
         currentVault.distinctUntilChanged().flatMapLatest { vault ->
             if (!supported || vault == null) return@flatMapLatest flowOf(empty)
-            runner.observe(indexName(vault)).map { state ->
+            combine(runner.observe(indexName(vault)), modelVersion) { state, _ ->
                 withContext(Dispatchers.IO) { read(vault, state) }
             }
         }.distinctUntilChanged()
@@ -153,7 +178,7 @@ class DesktopSemanticWorkPort(
         if (state == DesktopWorkState.Queued) {
             return SemanticWorkState.Queued
         }
-        val status = store.vaultStatus(vault.id)
+        val status = storeProvider().vaultStatus(vault.id)
         if (status.completed) {
             if (!status.enabled) return SemanticWorkState.Cancelled
             return if (!status.initialized || status.hasPending || status.partial) {

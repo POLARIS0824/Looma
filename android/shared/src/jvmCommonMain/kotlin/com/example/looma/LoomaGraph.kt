@@ -31,11 +31,19 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
+data class LocalAiCapabilities(
+    val bundledModelDownloads: Boolean = true,
+    val httpInferenceEndpoint: Boolean = false,
+    val httpEmbeddingEndpoint: Boolean = false,
+)
+
 interface LoomaPlatformBindings {
     val appScope: CoroutineScope
     val vaults: VaultProvider
     val appPaths: AppPaths?
         get() = null
+    val localAiCapabilities: LocalAiCapabilities
+        get() = LocalAiCapabilities()
 
     fun createIndexStore(noteFiles: NoteFiles): IndexStorePort
 
@@ -149,7 +157,15 @@ class LoomaGraph(
             )
         }
     }
-    val localModelRepository: LocalModelRepository? by lazy { bindings.createLocalModelRepository() }
+    val localAiCapabilities: LocalAiCapabilities
+        get() = bindings.localAiCapabilities
+    val localModelRepository: LocalModelRepository? by lazy {
+        if (bindings.localAiCapabilities.bundledModelDownloads) {
+            bindings.createLocalModelRepository()
+        } else {
+            null
+        }
+    }
 
     private val agentRuntimeLazy = lazy {
         bindings.createAgentRuntime(

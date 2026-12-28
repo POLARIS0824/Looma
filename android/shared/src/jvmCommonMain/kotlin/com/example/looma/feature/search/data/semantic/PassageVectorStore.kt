@@ -57,6 +57,9 @@ class PassageVectorStore(
     private var cachedVault: VaultVectorIndex? = null
     private var cacheGeneration: Long = 0L
 
+    val databaseFile: File
+        get() = file
+
     @Volatile
     var lastRankBlobReads: Int = 0
         private set
@@ -404,6 +407,17 @@ class PassageVectorStore(
                 group.filterTo(this) { it.path.relativePath in absent }
             }
         }
+    }
+
+    fun clearVault(vault: VaultId) {
+        if (file.isFile) {
+            transaction { conn ->
+                for (table in listOf("passages", "vectors", "documents", "dirty", "skipped", "vault_state")) {
+                    conn.exec("DELETE FROM $table WHERE vault=?", vault.value)
+                }
+            }
+        }
+        evictCache()
     }
 
     fun remove(id: NoteId) {
