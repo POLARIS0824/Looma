@@ -1,8 +1,8 @@
 package com.example.looma.core.localmodel
 
+import com.example.looma.core.http.createLoomaHttpClient
 import com.example.looma.core.note.moveAtomicallyWithRetry
 import io.ktor.client.HttpClient
-import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.request.header
 import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.bodyAsChannel
@@ -17,7 +17,6 @@ import java.nio.file.CopyOption
 import java.nio.file.Files
 import java.nio.file.Path
 import java.security.MessageDigest
-import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -183,15 +182,10 @@ class ModelFileDownloader(private val directory: File) {
                 throw IOException("Insufficient storage: $remainingBytes bytes needed, $availableBytes bytes available")
             }
             onProgress(resumeOffset.toProgress(spec.bytes))
-            HttpClient(OkHttp) {
-                engine {
-                    config {
-                        callTimeout(0, TimeUnit.MILLISECONDS)
-                        connectTimeout(15_000, TimeUnit.MILLISECONDS)
-                        readTimeout(30_000, TimeUnit.MILLISECONDS)
-                    }
-                }
-            }.use { client ->
+            createLoomaHttpClient(
+                followRedirects = true,
+                readTimeoutSeconds = 30L,
+            ).use { client ->
                 try {
                     downloadWithReconnects(client, spec, pending, resumeOffset, onProgress)
                 } catch (e: IOException) {

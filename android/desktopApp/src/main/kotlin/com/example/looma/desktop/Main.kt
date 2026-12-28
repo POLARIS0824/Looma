@@ -100,7 +100,14 @@ private class LoomaTrayIconPainter : Painter() {
     }
 }
 
+internal fun ensureSystemProxiesEnabled() {
+    if (System.getProperty("java.net.useSystemProxies").isNullOrBlank()) {
+        System.setProperty("java.net.useSystemProxies", "true")
+    }
+}
+
 fun main(args: Array<String>) {
+    ensureSystemProxiesEnabled()
     val smokeTestOptions = parseSmokeTestOptions(args)
     if (smokeTestOptions.enabled) {
         val exitCode = runDesktopSmokeTest(logFile = smokeTestOptions.logFile)

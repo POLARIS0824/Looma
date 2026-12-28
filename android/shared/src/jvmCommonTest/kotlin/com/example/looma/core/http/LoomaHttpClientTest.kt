@@ -176,4 +176,46 @@ class LoomaHttpClientTest {
             client.close()
         }
     }
+
+    @Test
+    fun clientFollowsRedirectsWhenEnabled() = runBlocking {
+        val requestedPaths = CopyOnWriteArrayList<String>()
+        val server = ServerSocket(0, 16, InetAddress.getLoopbackAddress())
+        val serverThread = Thread {
+            repeat(2) {
+                server.accept().use { socket ->
+                    val reader = BufferedReader(InputStreamReader(socket.getInputStream()))
+                    val requestLine = reader.readLine().orEmpty()
+                    val path = requestLine.split(' ').getOrNull(1).orEmpty()
+                    requestedPaths += path
+                    while (true) {
+                        val header = reader.readLine()
+                        if (header.isNullOrEmpty()) break
+                    }
+                    val response = when (path) {
+                        "/redirect" -> "HTTP/1.1 302 Found\r\nLocation: /target\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        else -> "HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\npayload"
+                    }
+                    socket.getOutputStream().write(response.toByteArray(Charsets.UTF_8))
+                    socket.getOutputStream().flush()
+                }
+            }
+        }.apply {
+            isDaemon = true
+            start()
+        }
+
+        val client = createLoomaHttpClient(followRedirects = true, readTimeoutSeconds = 30L)
+        try {
+            val base = "http://127.0.0.1:${server.localPort}"
+            val response = client.get("$base/redirect")
+            assertEquals(HttpStatusCode.OK, response.status)
+            assertEquals("payload", response.bodyAsText())
+            assertEquals(listOf("/redirect", "/target"), requestedPaths.toList())
+        } finally {
+            client.close()
+            server.close()
+            serverThread.join(2_000)
+        }
+    }
 }

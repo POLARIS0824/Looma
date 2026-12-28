@@ -25,9 +25,32 @@ class DesktopSmokeTestTest {
     }
 
     @Test
+    fun ensureSystemProxiesEnabledSetsTrueOnlyWhenUnset() {
+        val original = System.getProperty("java.net.useSystemProxies")
+        try {
+            System.clearProperty("java.net.useSystemProxies")
+            ensureSystemProxiesEnabled()
+            assertEquals("true", System.getProperty("java.net.useSystemProxies"))
+
+            System.setProperty("java.net.useSystemProxies", "false")
+            ensureSystemProxiesEnabled()
+            assertEquals("false", System.getProperty("java.net.useSystemProxies"))
+        } finally {
+            if (original == null) {
+                System.clearProperty("java.net.useSystemProxies")
+            } else {
+                System.setProperty("java.net.useSystemProxies", original)
+            }
+        }
+    }
+
+    @Test
     fun runDesktopSmokeTestPassesAllChecksAndWritesLogFile() {
+        val original = System.getProperty("java.net.useSystemProxies")
         val tempDir = Files.createTempDirectory("looma-smoke-unit-test").toFile()
         try {
+            System.clearProperty("java.net.useSystemProxies")
+            ensureSystemProxiesEnabled()
             val logFile = tempDir.resolve("smoke.log")
             val exitCode = runDesktopSmokeTest(logFile = logFile)
             assertEquals(0, exitCode)
@@ -38,6 +61,32 @@ class DesktopSmokeTestTest {
             assertTrue("Expected CredentialCipher check in log:\n$content", content.contains("[PASS] credential-cipher"))
             assertTrue("Expected locale data check in log:\n$content", content.contains("[PASS] locale-data"))
         } finally {
+            if (original == null) {
+                System.clearProperty("java.net.useSystemProxies")
+            } else {
+                System.setProperty("java.net.useSystemProxies", original)
+            }
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun runDesktopSmokeTestFailsTlsCheckWhenSystemProxiesDisabled() {
+        val original = System.getProperty("java.net.useSystemProxies")
+        val tempDir = Files.createTempDirectory("looma-smoke-proxy-fail-test").toFile()
+        try {
+            System.setProperty("java.net.useSystemProxies", "false")
+            val logFile = tempDir.resolve("smoke.log")
+            val exitCode = runDesktopSmokeTest(logFile = logFile)
+            assertEquals(1, exitCode)
+            val content = logFile.readText()
+            assertTrue("Expected TLS/EC check failure in log:\n$content", content.contains("[FAIL] tls-and-ec"))
+        } finally {
+            if (original == null) {
+                System.clearProperty("java.net.useSystemProxies")
+            } else {
+                System.setProperty("java.net.useSystemProxies", original)
+            }
             tempDir.deleteRecursively()
         }
     }
