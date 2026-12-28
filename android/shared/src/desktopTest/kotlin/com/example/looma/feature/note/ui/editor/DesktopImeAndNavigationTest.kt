@@ -194,4 +194,21 @@ class DesktopImeAndNavigationTest {
         assertFalse(host.selectAll())
         assertFalse(host.escape())
     }
+
+    @Test
+    fun pieceTableTextEngineNormalizesCrlfAndLoneCrOnInitAndReplace() {
+        val engine = PieceTableTextEngine(initialText = "a\r\nb\rc")
+        assertEquals("a\nb\nc", engine.snapshot())
+        assertEquals(5, engine.length)
+
+        engine.replace(1, 2, "\r\nX\rY\n", isolateUndo = true)
+        assertEquals("a\nX\nY\nb\nc", engine.snapshot())
+        assertFalse('\r' in engine.snapshot())
+        assertEquals(TextRange(6, 6), engine.readSelection())
+
+        assertTrue(engine.undo())
+        assertEquals("a\nb\nc", engine.snapshot())
+        assertTrue(engine.redo())
+        assertEquals("a\nX\nY\nb\nc", engine.snapshot())
+    }
 }

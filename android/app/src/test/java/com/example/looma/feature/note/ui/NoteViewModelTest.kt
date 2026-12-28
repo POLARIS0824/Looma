@@ -7,6 +7,7 @@ import com.example.looma.core.model.NotePath
 import com.example.looma.core.model.NoteRevision
 import com.example.looma.core.model.PassageAnchor
 import com.example.looma.core.model.VaultId
+import com.example.looma.core.note.LineEnding
 import com.example.looma.core.note.Note
 import com.example.looma.core.note.NoteChangedExternallyException
 import com.example.looma.core.note.NoteWriteMode
@@ -759,9 +760,14 @@ class NoteViewModelTest {
         store.seed(noteA, "Init")
         val saveGate = CompletableDeferred<Unit>()
         val gatedStore = object : NoteStoragePort by store {
-            override suspend fun save(id: NoteId, content: String, mode: NoteWriteMode): Note {
+            override suspend fun save(
+                id: NoteId,
+                content: String,
+                mode: NoteWriteMode,
+                lineEnding: LineEnding,
+            ): Note {
                 saveGate.await()
-                return store.save(id, content, mode)
+                return store.save(id, content, mode, lineEnding)
             }
         }
         val vm1 = createViewModel(notes = gatedStore)

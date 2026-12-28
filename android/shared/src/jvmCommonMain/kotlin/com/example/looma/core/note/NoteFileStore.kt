@@ -28,6 +28,7 @@ internal data class StoredMarkdown(
     val modifiedAt: Instant,
     val revision: NoteRevision,
     val fingerprint: FileFingerprint?,
+    val lineEnding: LineEnding = LineEnding.LF,
 )
 
 internal class NoteFileStore(private val vault: Vault) {
@@ -42,16 +43,40 @@ internal class NoteFileStore(private val vault: Vault) {
         val rules = requireVault(id)
         val file = rules.noteFile(id.path)
         val bytes = readMarkdownBytes(file)
-        val content = if (requireUtf8) editableText(bytes) else bytes.toString(Charsets.UTF_8)
-        storedMarkdown(rules.rootDir, file, bytes, content = content)
+        val decoded = if (requireUtf8) {
+            editableText(bytes)
+        } else {
+            val raw = bytes.toString(Charsets.UTF_8)
+            DecodedMarkdown(normalizeLineEndings(raw), detectLineEnding(raw))
+        }
+        storedMarkdown(
+            root = rules.rootDir,
+            file = file,
+            bytes = bytes,
+            content = decoded.content,
+            lineEnding = decoded.lineEnding,
+        )
     }
 
-    suspend fun create(title: String, folder: FolderPath, content: String): StoredMarkdown = withContext(Dispatchers.IO) {
+    suspend fun create(
+        title: String,
+        folder: FolderPath,
+        content: String,
+        lineEnding: LineEnding = LineEnding.LF,
+    ): StoredMarkdown = withContext(Dispatchers.IO) {
         if (content.isEmpty()) {
             val file = rules.newNoteFile(folder, title, fallbackName = UNTITLED_FALLBACK)
-            return@withContext storedMarkdown(rules.rootDir, file, byteArrayOf(), FileFingerprint(0L, file.lastModified()))
+            return@withContext storedMarkdown(
+                root = rules.rootDir,
+                file = file,
+                bytes = byteArrayOf(),
+                fingerprint = FileFingerprint(0L, file.lastModified()),
+                content = "",
+                lineEnding = lineEnding,
+            )
         }
-        val bytes = markdownBytes(content)
+        val normalized = normalizeLineEndings(content)
+        val bytes = markdownBytes(encodeLineEndings(normalized, lineEnding))
         val staged = File.createTempFile(".looma-", ".tmp", rules.rootDir)
         try {
             staged.outputStream().use {
@@ -59,55 +84,77 @@ internal class NoteFileStore(private val vault: Vault) {
                 it.fd.sync()
             }
             val file = rules.newNoteFile(folder, title, UNTITLED_FALLBACK, staged)
-            storedMarkdown(rules.rootDir, file, bytes, file.fingerprint(), content)
+            storedMarkdown(rules.rootDir, file, bytes, file.fingerprint(), normalized, lineEnding)
         } finally {
             staged.delete()
         }
     }
 
-    suspend fun save(id: NoteId, content: String, mode: NoteWriteMode): StoredMarkdown = withContext(Dispatchers.IO) {
+    suspend fun save(
+        id: NoteId,
+        content: String,
+        mode: NoteWriteMode,
+        lineEnding: LineEnding = LineEnding.LF,
+    ): StoredMarkdown = withContext(Dispatchers.IO) {
         val rules = requireVault(id)
         val file = rules.noteFile(id.path)
         val before = file.fingerprint()
         val current = readMarkdownBytes(file)
         val actualRevision = NoteRevision.of(current)
         if (actualRevision != mode.revision) throw NoteChangedExternallyException(actualRevision)
-        val bytes = markdownBytes(content)
-        if (mode is NoteWriteMode.Checked && content == editableText(current)) {
-            return@withContext storedMarkdown(rules.rootDir, file, current, verifiedFingerprint(file, before, current))
+        val normalized = normalizeLineEndings(content)
+        val bytes = markdownBytes(encodeLineEndings(normalized, lineEnding))
+        if (mode is NoteWriteMode.Checked) {
+            val existing = editableText(current)
+            if (normalized == existing.content && lineEnding == existing.lineEnding) {
+                return@withContext storedMarkdown(
+                    root = rules.rootDir,
+                    file = file,
+                    bytes = current,
+                    fingerprint = verifiedFingerprint(file, before, current),
+                    content = normalized,
+                    lineEnding = existing.lineEnding,
+                )
+            }
         }
         if (mode is NoteWriteMode.Overwrite) backupConflictBytes(rules.rootDir, id.path, current)
         val fingerprint = writeBytesAtomically(file, bytes) {
             val observed = if (file.isFile) NoteRevision.of(readMarkdownBytes(file)) else NoteRevision.Unknown
             if (observed != actualRevision) throw NoteChangedExternallyException(observed)
         }
-        storedMarkdown(rules.rootDir, file, bytes, fingerprint, content)
+        storedMarkdown(rules.rootDir, file, bytes, fingerprint, normalized, lineEnding)
     }
 
-    suspend fun saveConflictCopy(id: NoteId, content: String, previous: ConflictCopy?): StoredMarkdown =
+    suspend fun saveConflictCopy(
+        id: NoteId,
+        content: String,
+        previous: ConflictCopy?,
+        lineEnding: LineEnding = LineEnding.LF,
+    ): StoredMarkdown =
         withContext(Dispatchers.IO) {
             val rules = requireVault(id)
             val root = rules.rootDir
-            val bytes = markdownBytes(content)
+            val normalized = normalizeLineEndings(content)
+            val bytes = markdownBytes(encodeLineEndings(normalized, lineEnding))
             val folder = conflictCopyDirectory(id, rules)
             val target = previous?.let { conflictCopyFile(id, it, root, folder) }
             val current = target?.let(::readConflictCopy)
             if (previous != null && target != null && current == previous.revision) {
                 if (NoteRevision.of(bytes) == current) {
-                    return@withContext storedMarkdown(root, target, bytes, target.fingerprint(), content)
+                    return@withContext storedMarkdown(root, target, bytes, target.fingerprint(), normalized, lineEnding)
                 }
                 try {
                     val fingerprint = writeBytesAtomically(target, bytes) {
                         val observed = readConflictCopy(target) ?: NoteRevision.Unknown
                         if (observed != previous.revision) throw NoteChangedExternallyException(observed)
                     }
-                    return@withContext storedMarkdown(root, target, bytes, fingerprint, content)
+                    return@withContext storedMarkdown(root, target, bytes, fingerprint, normalized, lineEnding)
                 } catch (_: NoteChangedExternallyException) {
                 }
             }
             val noteName = File(id.path.relativePath).nameWithoutExtension
             val file = createConflictFile(folder, noteName, bytes, avoid = target)
-            storedMarkdown(root, file, bytes, file.fingerprint(), content)
+            storedMarkdown(root, file, bytes, file.fingerprint(), normalized, lineEnding)
         }
 
     suspend fun discardConflictCopy(id: NoteId, copy: ConflictCopy): Boolean = withContext(Dispatchers.IO) {
@@ -286,7 +333,8 @@ internal class NoteFileStore(private val vault: Vault) {
         file: File,
         bytes: ByteArray,
         fingerprint: FileFingerprint? = null,
-        content: String = bytes.toString(Charsets.UTF_8),
+        content: String = normalizeLineEndings(bytes.toString(Charsets.UTF_8)),
+        lineEnding: LineEnding = LineEnding.LF,
     ): StoredMarkdown = StoredMarkdown(
         id = NoteId(vault.id, NotePath(file.relativeTo(root).invariantSeparatorsPath)),
         content = content,
@@ -294,6 +342,7 @@ internal class NoteFileStore(private val vault: Vault) {
         modifiedAt = Instant.ofEpochMilli(fingerprint?.modifiedAtMillis ?: file.lastModified()),
         revision = NoteRevision.of(bytes),
         fingerprint = fingerprint,
+        lineEnding = lineEnding,
     )
 
     private fun ensureDirectory(directory: File) {
@@ -313,8 +362,14 @@ internal class NoteFileStore(private val vault: Vault) {
     }
 }
 
-private fun editableText(bytes: ByteArray): String = try {
-    Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()
+private data class DecodedMarkdown(
+    val content: String,
+    val lineEnding: LineEnding,
+)
+
+private fun editableText(bytes: ByteArray): DecodedMarkdown = try {
+    val raw = Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()
+    DecodedMarkdown(normalizeLineEndings(raw), detectLineEnding(raw))
 } catch (_: CharacterCodingException) {
     throw UnsupportedNoteEncoding(bytes.toString(Charsets.UTF_8))
 }

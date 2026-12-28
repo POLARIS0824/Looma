@@ -67,7 +67,8 @@ fun preserveDisplayMathParagraphs(body: String, tree: ASTNode): String {
         var lineStart = range.first
         for (index in range) {
             if (chars[index] != '\n') continue
-            val blank = (lineStart until index).all { chars[it] == ' ' || chars[it] == '\t' }
+            val lineEnd = if (index > lineStart && chars[index - 1] == '\r') index - 1 else index
+            val blank = (lineStart until lineEnd).all { chars[it] == ' ' || chars[it] == '\t' }
             if (blank) {
                 if (index > lineStart) {
                     chars[lineStart] = PRESERVED_BREAK

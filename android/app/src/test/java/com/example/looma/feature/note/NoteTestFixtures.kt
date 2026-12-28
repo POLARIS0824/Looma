@@ -10,6 +10,7 @@ import com.example.looma.core.model.NoteRevision
 import com.example.looma.core.model.parentFolder
 import com.example.looma.core.model.wiki.WikiContext
 import com.example.looma.core.note.ConflictCopy
+import com.example.looma.core.note.LineEnding
 import com.example.looma.core.note.MAX_MARKDOWN_BYTES
 import com.example.looma.core.note.Note
 import com.example.looma.core.note.NoteChangedExternallyException
@@ -122,7 +123,12 @@ class FakeNoteStore : NoteStoragePort {
         )
     }
 
-    override suspend fun save(id: NoteId, content: String, mode: NoteWriteMode): Note {
+    override suspend fun save(
+        id: NoteId,
+        content: String,
+        mode: NoteWriteMode,
+        lineEnding: LineEnding,
+    ): Note {
         saveCalls += SaveCall(id = id, content = content, mode = mode)
         saveError?.let { throw it }
         val existing = notes[id]
@@ -142,6 +148,7 @@ class FakeNoteStore : NoteStoragePort {
             modifiedAt = modifiedAt,
             tags = emptySet(),
             revision = newRevision,
+            lineEnding = lineEnding,
         )
     }
 
@@ -149,6 +156,7 @@ class FakeNoteStore : NoteStoragePort {
         id: NoteId,
         content: String,
         previous: ConflictCopy?,
+        lineEnding: LineEnding,
     ): ConflictCopy {
         conflictCopyError?.let { throw it }
         val copyId = previous?.id ?: NoteId(

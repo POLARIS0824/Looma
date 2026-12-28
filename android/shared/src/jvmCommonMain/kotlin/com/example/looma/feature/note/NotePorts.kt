@@ -7,6 +7,7 @@ import com.example.looma.core.model.NoteId
 import com.example.looma.core.model.NoteRevision
 import com.example.looma.core.model.wiki.WikiContext
 import com.example.looma.core.note.ConflictCopy
+import com.example.looma.core.note.LineEnding
 import com.example.looma.core.note.Note
 import com.example.looma.core.note.NoteDocument
 import com.example.looma.core.note.NoteStore
@@ -16,8 +17,18 @@ import kotlinx.coroutines.flow.Flow
 
 interface NoteStoragePort {
     suspend fun document(id: NoteId, requireUtf8: Boolean = true): NoteDocument
-    suspend fun save(id: NoteId, content: String, mode: NoteWriteMode): Note
-    suspend fun saveConflictCopy(id: NoteId, content: String, previous: ConflictCopy?): ConflictCopy
+    suspend fun save(
+        id: NoteId,
+        content: String,
+        mode: NoteWriteMode,
+        lineEnding: LineEnding = LineEnding.LF,
+    ): Note
+    suspend fun saveConflictCopy(
+        id: NoteId,
+        content: String,
+        previous: ConflictCopy?,
+        lineEnding: LineEnding = LineEnding.LF,
+    ): ConflictCopy
     suspend fun discardConflictCopy(id: NoteId, copy: ConflictCopy)
     suspend fun discardNote(id: NoteId, expectedRevision: NoteRevision)
     suspend fun renameNote(id: NoteId, newName: String): RelocationOutcome
@@ -33,14 +44,19 @@ fun NoteStore.asStoragePort(): NoteStoragePort = object : NoteStoragePort {
     override suspend fun document(id: NoteId, requireUtf8: Boolean): NoteDocument =
         this@asStoragePort.document(id, requireUtf8)
 
-    override suspend fun save(id: NoteId, content: String, mode: NoteWriteMode): Note =
-        this@asStoragePort.save(id, content, mode)
+    override suspend fun save(
+        id: NoteId,
+        content: String,
+        mode: NoteWriteMode,
+        lineEnding: LineEnding,
+    ): Note = this@asStoragePort.save(id, content, mode, lineEnding)
 
     override suspend fun saveConflictCopy(
         id: NoteId,
         content: String,
         previous: ConflictCopy?,
-    ): ConflictCopy = this@asStoragePort.saveConflictCopy(id, content, previous)
+        lineEnding: LineEnding,
+    ): ConflictCopy = this@asStoragePort.saveConflictCopy(id, content, previous, lineEnding)
 
     override suspend fun discardConflictCopy(id: NoteId, copy: ConflictCopy) =
         this@asStoragePort.discardConflictCopy(id, copy)

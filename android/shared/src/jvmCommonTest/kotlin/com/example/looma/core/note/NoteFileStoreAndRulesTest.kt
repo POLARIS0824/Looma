@@ -347,6 +347,62 @@ class NoteFileStoreAndRulesTest {
         )
     }
 
+    @Test
+    fun crlfReadNormalizesToLfCheckedNoOpSkipsRewriteAndEditedSaveRestoresCrlf() = runTest {
+        val (root, vault) = newVault()
+        val store = NoteFileStore(vault)
+        val rawCrlf = "# Title\r\n\r\nLine 1\r\nLine 2\r\n"
+        val rawBytes = rawCrlf.toByteArray(Charsets.UTF_8)
+        val file = File(root, "windows.md").apply { writeBytes(rawBytes) }
+        val id = NoteId(vault.id, NotePath("windows.md"))
+
+        val loaded = store.read(id, requireUtf8 = true)
+        assertEquals("# Title\n\nLine 1\nLine 2\n", loaded.content)
+        assertFalse('\r' in loaded.content)
+        assertEquals(LineEnding.CRLF, loaded.lineEnding)
+        assertEquals(NoteRevision.of(rawBytes), loaded.revision)
+        assertEquals(rawBytes.size.toLong(), loaded.sizeBytes)
+
+        val noOp = store.save(id, loaded.content, NoteWriteMode.Checked(loaded.revision), loaded.lineEnding)
+        assertEquals(loaded.revision, noOp.revision)
+        assertEquals(LineEnding.CRLF, noOp.lineEnding)
+        assertEquals(rawCrlf, file.readBytes().toString(Charsets.UTF_8))
+
+        val edited = store.save(
+            id,
+            "# Title\n\nLine 1\nLine 2 edited\nLine 3\n",
+            NoteWriteMode.Checked(noOp.revision),
+            noOp.lineEnding,
+        )
+        val expectedDisk = "# Title\r\n\r\nLine 1\r\nLine 2 edited\r\nLine 3\r\n"
+        val diskBytes = file.readBytes()
+        assertEquals(expectedDisk, diskBytes.toString(Charsets.UTF_8))
+        assertEquals(NoteRevision.of(diskBytes), edited.revision)
+        assertEquals("# Title\n\nLine 1\nLine 2 edited\nLine 3\n", edited.content)
+        assertEquals(LineEnding.CRLF, edited.lineEnding)
+    }
+
+    @Test
+    fun createDefaultsToLfSupportsExplicitCrlfAndReadNormalizesLoneCr() = runTest {
+        val (root, vault) = newVault()
+        val store = NoteFileStore(vault)
+
+        val defaultNote = store.create("DefaultLf", FolderPath.Root, "a\r\nb\rc")
+        assertEquals(LineEnding.LF, defaultNote.lineEnding)
+        assertEquals("a\nb\nc", defaultNote.content)
+        assertEquals("a\nb\nc", File(root, defaultNote.id.path.relativePath).readBytes().toString(Charsets.UTF_8))
+
+        val crlfNote = store.create("ExplicitCrlf", FolderPath.Root, "a\nb", LineEnding.CRLF)
+        assertEquals(LineEnding.CRLF, crlfNote.lineEnding)
+        assertEquals("a\nb", crlfNote.content)
+        assertEquals("a\r\nb", File(root, crlfNote.id.path.relativePath).readBytes().toString(Charsets.UTF_8))
+
+        val loneCrFile = File(root, "legacy-mac.md").apply { writeBytes("one\rtwo\rthree".toByteArray(Charsets.UTF_8)) }
+        val loneCr = store.read(NoteId(vault.id, NotePath(loneCrFile.name)), requireUtf8 = true)
+        assertEquals("one\ntwo\nthree", loneCr.content)
+        assertEquals(LineEnding.LF, loneCr.lineEnding)
+    }
+
     private fun createSymlinkOrSkip(link: Path, target: Path) {
         try {
             Files.createSymbolicLink(link, target)

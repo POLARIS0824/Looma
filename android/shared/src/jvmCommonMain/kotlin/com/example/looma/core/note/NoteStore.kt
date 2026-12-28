@@ -61,21 +61,32 @@ class NoteStore(
         folder: FolderPath = FolderPath.Root,
         content: String = "",
         expected: VaultId? = null,
+        lineEnding: LineEnding = LineEnding.LF,
     ): Note = write(expected) { vault, store ->
-        val created = store.create(title, folder, content)
+        val created = store.create(title, folder, content, lineEnding)
         index.apply(NoteChange(vault, changed = listOf(created.toChangedNote())))
         created.toNote()
     }
 
-    suspend fun save(id: NoteId, content: String, mode: NoteWriteMode): Note = write(id.vaultId) { vault, store ->
-        val saved = store.save(id, content, mode)
+    suspend fun save(
+        id: NoteId,
+        content: String,
+        mode: NoteWriteMode,
+        lineEnding: LineEnding = LineEnding.LF,
+    ): Note = write(id.vaultId) { vault, store ->
+        val saved = store.save(id, content, mode, lineEnding)
         index.apply(NoteChange(vault, changed = listOf(saved.toChangedNote())))
         saved.toNote()
     }
 
-    suspend fun saveConflictCopy(id: NoteId, content: String, previous: ConflictCopy?): ConflictCopy =
+    suspend fun saveConflictCopy(
+        id: NoteId,
+        content: String,
+        previous: ConflictCopy?,
+        lineEnding: LineEnding = LineEnding.LF,
+    ): ConflictCopy =
         write(id.vaultId) { vault, store ->
-            val saved = store.saveConflictCopy(id, content, previous)
+            val saved = store.saveConflictCopy(id, content, previous, lineEnding)
             index.apply(NoteChange(vault, changed = listOf(saved.toChangedNote())))
             ConflictCopy(saved.id, saved.revision)
         }
@@ -333,7 +344,13 @@ class NoteStore(
         ChangedNote(id.path, fingerprint?.let { WrittenContent(content, it) })
 
     private fun StoredMarkdown.toDocument(): NoteDocument =
-        NoteDocument(id = id, content = content, revision = revision, modifiedAt = modifiedAt)
+        NoteDocument(
+            id = id,
+            content = content,
+            revision = revision,
+            modifiedAt = modifiedAt,
+            lineEnding = lineEnding,
+        )
 
     private fun StoredMarkdown.toNote(): Note {
         val fallback = id.path.relativePath.substringAfterLast('/').removeMarkdownSuffix()
@@ -346,6 +363,7 @@ class NoteStore(
             modifiedAt = modifiedAt,
             tags = ast.tags,
             revision = revision,
+            lineEnding = lineEnding,
         )
     }
 }

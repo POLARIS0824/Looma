@@ -14,6 +14,7 @@ data class Note(
     val modifiedAt: Instant,
     val tags: Set<String>,
     val revision: NoteRevision,
+    val lineEnding: LineEnding = LineEnding.LF,
 )
 
 data class NoteDocument(
@@ -21,6 +22,7 @@ data class NoteDocument(
     val content: String,
     val revision: NoteRevision,
     val modifiedAt: Instant,
+    val lineEnding: LineEnding = LineEnding.LF,
 )
 
 data class ConflictCopy(

@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.TextRange
+import com.example.looma.core.note.normalizeLineEndings
 import com.example.looma.feature.note.domain.MarkdownCommand
 import com.example.looma.feature.note.domain.MarkdownEditing
 import com.example.looma.feature.note.domain.TextSelection
@@ -21,7 +22,7 @@ interface EditorBinding {
 class NoteBuffer(
     initialText: String = "",
     initialSelection: TextRange = TextRange.Zero,
-    val engine: NoteTextEngine = createNoteTextEngine(initialText),
+    val engine: NoteTextEngine = createNoteTextEngine(normalizeLineEndings(initialText)),
 ) {
     var binding: EditorBinding? = null
 
@@ -45,7 +46,7 @@ class NoteBuffer(
     val length: Int get() = engine.length
 
     private var cachedVersion: Long = 0L
-    private var cachedText: String = initialText
+    private var cachedText: String = normalizeLineEndings(initialText)
 
     init {
         engine.applySelection(selection)
@@ -67,11 +68,12 @@ class NoteBuffer(
         newSelection: TextRange? = null,
         isolateUndo: Boolean = false,
     ) {
+        val normalized = normalizeLineEndings(replacement)
         binding?.beforeExternalEdit()
         val from = minOf(start, end).coerceIn(0, engine.length)
         val to = maxOf(start, end).coerceIn(0, engine.length)
-        engine.replace(from, to, replacement, isolateUndo = isolateUndo)
-        setSelection(newSelection ?: TextRange(from + replacement.length))
+        engine.replace(from, to, normalized, isolateUndo = isolateUndo)
+        setSelection(newSelection ?: TextRange(from + normalized.length))
     }
 
     fun insertAtSelection(text: String, isolateUndo: Boolean = false) {
