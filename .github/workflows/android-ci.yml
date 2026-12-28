@@ -148,17 +148,28 @@ jobs:
           $exePath = Resolve-Path "desktopApp\build\compose\binaries\main\app\Looma\Looma.exe"
           $logPath = Join-Path $env:RUNNER_TEMP "looma-smoke-test.log"
           if (Test-Path $logPath) { Remove-Item $logPath -Force }
-          $proc = Start-Process -FilePath $exePath -ArgumentList @("--smoke-test", "--smoke-test-log=$logPath") -NoNewWindow -Wait -PassThru
+          try {
+            $proc = Start-Process -FilePath $exePath -ArgumentList @("--smoke-test", "--smoke-test-log=$logPath") -NoNewWindow -Wait -PassThru
+          } catch {
+            Write-Host "::error::Failed to launch Looma.exe: $($_.Exception.Message)"
+            throw
+          }
           if (-not (Test-Path $logPath)) {
-            throw "Expected smoke-test log at $logPath"
+            $msg = "Expected smoke-test log at $logPath (exit code $($proc.ExitCode))"
+            Write-Host "::error::$msg"
+            throw $msg
           }
           $logContent = Get-Content -Path $logPath -Raw
           Write-Host $logContent
           if ($proc.ExitCode -ne 0) {
-            throw "Packaged Looma.exe --smoke-test failed with exit code $($proc.ExitCode)"
+            $msg = "Packaged Looma.exe --smoke-test failed with exit code $($proc.ExitCode): $($logContent -replace '\r?\n', ' | ')"
+            Write-Host "::error::$msg"
+            throw $msg
           }
           if ($logContent -notmatch '\[PASS\] locale-data') {
-            throw "Smoke-test log did not record [PASS] locale-data"
+            $msg = "Smoke-test log did not record [PASS] locale-data"
+            Write-Host "::error::$msg"
+            throw $msg
           }
 
       - name: Verify Windows MSI and EXE packaging
