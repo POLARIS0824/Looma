@@ -9,6 +9,7 @@ import com.example.looma.core.storage.AppPaths
 import java.io.File
 import java.nio.file.Files
 import java.security.KeyPairGenerator
+import java.security.KeyStore
 import java.security.Signature
 import java.security.spec.ECGenParameterSpec
 import java.time.Instant
@@ -116,6 +117,17 @@ private fun verifyTlsAndEllipticCurve() {
         update(payload)
     }.verify(signature)
     check(verified) { "ECDSA SHA256withECDSA signature verification failed" }
+
+    val useSystemProxies = System.getProperty("java.net.useSystemProxies")
+    check(useSystemProxies.equals("true", ignoreCase = true)) {
+        "Expected java.net.useSystemProxies=true, got: $useSystemProxies"
+    }
+
+    val isWindows = System.getProperty("os.name").orEmpty().lowercase().contains("win")
+    if (isWindows) {
+        val windowsRoot = KeyStore.getInstance("Windows-ROOT")
+        windowsRoot.load(null, null)
+    }
 
     // Ensure Ktor OkHttp client initializes its TLS stack cleanly in the packaged runtime.
     createLoomaHttpClient().use { client ->
