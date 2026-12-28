@@ -15,7 +15,6 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -115,9 +114,17 @@ class DesktopSingleInstanceAndShutdownTest {
                 val secondary = DesktopSingleInstanceGuard.tryAcquireOrActivate(baseDir)
                 assertEquals(SingleInstanceResult.Secondary(activated = true), secondary)
 
-                val activated = AtomicBoolean(false)
-                primary.setOnActivate { activated.set(true) }
-                assertTrue("Expected buffered activation to fire on callback registration", activated.get())
+                val latch = CountDownLatch(1)
+                val activationCount = AtomicInteger(0)
+                primary.setOnActivate {
+                    activationCount.incrementAndGet()
+                    latch.countDown()
+                }
+                assertTrue(
+                    "Expected buffered activation to fire on callback registration",
+                    latch.await(2, TimeUnit.SECONDS),
+                )
+                assertEquals(1, activationCount.get())
             } finally {
                 primary.close()
             }

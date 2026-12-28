@@ -58,9 +58,7 @@ class DesktopSingleInstanceGuard private constructor(
 
     fun setOnActivate(callback: (() -> Unit)?) {
         onActivateRef.set(callback)
-        if (callback != null && pendingActivation.compareAndSet(true, false)) {
-            runCatching { callback() }
-        }
+        flushPendingActivation()
     }
 
     private fun acceptLoop() {
@@ -81,12 +79,15 @@ class DesktopSingleInstanceGuard private constructor(
                 val line = readBoundedLine(socket.getInputStream(), MAX_REQUEST_BYTES) ?: return
                 val valid = isValidActivateRequest(line, endpoint.token)
                 if (valid) {
-                    dispatchActivation()
+                    pendingActivation.set(true)
                 }
                 val response = if (valid) "$RESPONSE_OK\n" else "$RESPONSE_ERR\n"
                 runCatching {
                     socket.getOutputStream().write(response.toByteArray(StandardCharsets.UTF_8))
                     socket.getOutputStream().flush()
+                }
+                if (valid) {
+                    flushPendingActivation()
                 }
             }
         } catch (_: IOException) {
@@ -94,16 +95,10 @@ class DesktopSingleInstanceGuard private constructor(
         }
     }
 
-    private fun dispatchActivation() {
-        val callback = onActivateRef.get()
-        if (callback != null) {
+    private fun flushPendingActivation() {
+        val callback = onActivateRef.get() ?: return
+        if (pendingActivation.compareAndSet(true, false)) {
             runCatching { callback() }
-        } else {
-            pendingActivation.set(true)
-            val lateCallback = onActivateRef.get()
-            if (lateCallback != null && pendingActivation.compareAndSet(true, false)) {
-                runCatching { lateCallback() }
-            }
         }
     }
 
