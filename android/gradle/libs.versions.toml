@@ -26,6 +26,7 @@ serialization = "1.10.0"
 markdownRenderer = "0.46.0"
 liteRtLm = "0.19.1"
 ratex = "0.1.14"
+jlatexmath = "1.0.7"
 coil = "3.6.3"
 ktor = "3.6.0"
 orgJson = "20240303"
@@ -85,6 +86,7 @@ litertlm-android = { group = "com.google.ai.edge.litertlm", name = "litertlm-and
 kotlinx-coroutines-core = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-core", version.ref = "coroutines" }
 kotlinx-coroutines-swing = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-swing", version.ref = "coroutines" }
 ratex-compose = { group = "io.github.darriousliu", name = "ratex", version.ref = "ratex" }
+jlatexmath = { group = "org.scilab.forge", name = "jlatexmath", version.ref = "jlatexmath" }
 coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }
 coil-network-okhttp = { group = "io.coil-kt.coil3", name = "coil-network-okhttp", version.ref = "coil" }
 coil-gif = { group = "io.coil-kt.coil3", name = "coil-gif", version.ref = "coil" }

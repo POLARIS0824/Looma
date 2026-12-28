@@ -10,6 +10,7 @@ import io.ratex.DisplayList
 import io.ratex.RaTeXEngine
 import io.ratex.RaTeXFontLoader
 import io.ratex.compose.RaTeX
+import io.ratex.measure
 import kotlinx.coroutines.CancellationException
 
 actual object MathRenderer {
@@ -27,7 +28,20 @@ actual object MathRenderer {
     ): MathRenderContent = runCatching {
         MathRenderContent.Native(RaTeXEngine.parseBlocking(latex, displayMode, color))
     }.getOrElse {
+        if (it is CancellationException) throw it
         MathRenderContent.FallbackText(latex, displayMode)
+    }
+
+    actual fun measure(
+        content: MathRenderContent,
+        fontSizePx: Float,
+    ): MathMetrics? {
+        val display = (content as? MathRenderContent.Native)?.payload as? DisplayList ?: return null
+        val measured = display.measure(fontSizePx)
+        return MathMetrics(
+            widthPx = measured.widthPx,
+            totalHeightPx = measured.totalHeightPx,
+        )
     }
 
     @Composable
