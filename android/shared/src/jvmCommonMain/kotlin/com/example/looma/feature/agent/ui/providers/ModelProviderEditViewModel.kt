@@ -27,7 +27,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 @Immutable
-internal data class ModelProviderEditUiState(
+data class ModelProviderEditUiState(
     val saved: Boolean = false,
     val preset: ProviderPreset = ProviderPreset.OPENAI,
     val protocol: ProviderProtocol = ProviderProtocol.OPENAI_CHAT,
@@ -37,7 +37,7 @@ internal data class ModelProviderEditUiState(
     val error: AgentConfigError? = null,
 )
 
-internal class ModelProviderEditViewModel(
+class ModelProviderEditViewModel(
     private val repository: AgentProviderRepository,
     connectionId: String?,
 ) : ViewModel() {

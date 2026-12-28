@@ -20,9 +20,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
-internal enum class WeaveMatchSource { Semantic, Lexical, Hybrid }
+enum class WeaveMatchSource { Semantic, Lexical, Hybrid }
 
-internal enum class WeaveSemanticStatus {
+enum class WeaveSemanticStatus {
     Ready,
     Partial,
     ModelMissing,
@@ -33,7 +33,7 @@ internal enum class WeaveSemanticStatus {
     Failed,
 }
 
-internal data class WeaveSuggestion(
+data class WeaveSuggestion(
     val targetId: NoteId,
     val title: String,
     val reference: String,
@@ -49,18 +49,18 @@ internal data class WeaveSuggestion(
     val pinned: Boolean = false,
 )
 
-internal data class WeaveSuggestions(
+data class WeaveSuggestions(
     val items: List<WeaveSuggestion>,
     val semanticStatus: WeaveSemanticStatus,
     val hiddenCount: Int = 0,
 )
 
-internal data class ScoredWeaveSuggestion(
+data class ScoredWeaveSuggestion(
     val score: Double,
     val suggestion: WeaveSuggestion,
 )
 
-internal data class WeaveSuggestionPool(
+data class WeaveSuggestionPool(
     val scored: List<ScoredWeaveSuggestion>,
     val candidatePaths: Set<NotePath>,
     val semanticStatus: WeaveSemanticStatus,
@@ -99,7 +99,7 @@ internal data class WeaveSuggestionPool(
     }
 }
 
-internal suspend fun computeWeaveSuggestions(
+suspend fun computeWeaveSuggestions(
     sourceId: NoteId,
     sourceContent: String,
     semantic: SemanticSearchPort,
@@ -219,7 +219,7 @@ internal suspend fun computeWeaveSuggestions(
     }
 }
 
-internal suspend fun applyWeaveInsertion(
+suspend fun applyWeaveInsertion(
     host: NoteWeaveHost,
     noteIndex: NoteIndex,
     proposal: WeaveSuggestion,
@@ -237,14 +237,14 @@ internal suspend fun applyWeaveInsertion(
     return host.commit(snapshot, insertion) == WeaveResult.Applied
 }
 
-internal fun linkedIdsOf(sourceContent: String, wiki: WikiContext): Set<NoteId> {
+fun linkedIdsOf(sourceContent: String, wiki: WikiContext): Set<NoteId> {
     val outgoing = MarkdownIndex.wikiLinks(sourceContent)
         .mapNotNull { wiki.resolve(it.target) }
     val incoming = wiki.backlinks.map { it.id }
     return (outgoing + incoming).toSet()
 }
 
-internal fun extractTerms(text: String): List<String> = WORDS
+fun extractTerms(text: String): List<String> = WORDS
     .findAll(text)
     .flatMap { match ->
         val word = match.value
@@ -259,7 +259,7 @@ internal fun extractTerms(text: String): List<String> = WORDS
     .take(32)
     .toList()
 
-internal fun trimExcerpt(text: String, limit: Int): String {
+fun trimExcerpt(text: String, limit: Int): String {
     val trimmed = text.trim()
     if (trimmed.length <= limit) return trimmed
     var end = limit

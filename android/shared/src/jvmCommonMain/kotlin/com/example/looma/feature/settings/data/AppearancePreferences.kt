@@ -1,6 +1,5 @@
 package com.example.looma.feature.settings.data
 
-import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -23,9 +22,7 @@ data class AppearanceSettings(
 )
 
 class AppearancePreferences(appPaths: AppPaths) {
-    constructor(context: Context) : this(AppPaths(context))
-
-    internal val dataStore: DataStore<Preferences> = LoomaPreferencesDataStore.getOrCreate(appPaths, STORE_NAME)
+    val dataStore: DataStore<Preferences> = LoomaPreferencesDataStore.getOrCreate(appPaths, STORE_NAME)
 
     val appearance: Flow<AppearanceSettings> = dataStore.data
         .catch { if (it is IOException) emit(emptyPreferences()) else throw it }

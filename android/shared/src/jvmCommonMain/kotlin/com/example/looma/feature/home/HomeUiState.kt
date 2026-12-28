@@ -11,17 +11,17 @@ import com.example.looma.core.model.removeMarkdownSuffix
 import com.example.looma.core.note.NoteProperties
 import com.example.looma.core.note.StalledRelocation
 
-internal enum class HomeTopBarMode { Root, Folder, Selection }
+enum class HomeTopBarMode { Root, Folder, Selection }
 
-internal enum class HomeBusy { Idle, CreatingNote, RunningAction }
+enum class HomeBusy { Idle, CreatingNote, RunningAction }
 
-internal sealed interface HomeError {
+sealed interface HomeError {
     data class UnreadableNotes(val count: Int) : HomeError
     data object LoadFailed : HomeError
     data object CreateFailed : HomeError
 }
 
-internal enum class HomeFileError {
+enum class HomeFileError {
     EMPTY_NAME,
     INVALID_NAME,
     NAME_TAKEN,
@@ -29,7 +29,7 @@ internal enum class HomeFileError {
     GENERIC,
 }
 
-internal sealed interface HomeFileDialog {
+sealed interface HomeFileDialog {
     data class Rename(
         val noteId: NoteId,
         val initialName: String,
@@ -68,7 +68,7 @@ internal sealed interface HomeFileDialog {
     ) : HomeFileDialog
 }
 
-internal val HomeFileDialog.instanceId: Long?
+val HomeFileDialog.instanceId: Long?
     get() = when (this) {
         is HomeFileDialog.Rename -> id
         is HomeFileDialog.NewFolder -> id
@@ -80,7 +80,7 @@ internal val HomeFileDialog.instanceId: Long?
         -> null
     }
 
-internal fun HomeFileDialog.withError(error: HomeFileError?): HomeFileDialog = when (this) {
+fun HomeFileDialog.withError(error: HomeFileError?): HomeFileDialog = when (this) {
     is HomeFileDialog.Rename -> copy(error = error)
     is HomeFileDialog.NewFolder -> copy(error = error)
     is HomeFileDialog.RenameFolder -> copy(error = error)
@@ -91,14 +91,14 @@ internal fun HomeFileDialog.withError(error: HomeFileError?): HomeFileDialog = w
     -> this
 }
 
-internal data class RecentReveal(val generation: Long, val noteId: NoteId)
+data class RecentReveal(val generation: Long, val noteId: NoteId)
 
-internal val NoteId.fileName: String
+val NoteId.fileName: String
     get() = path.relativePath
         .substringAfterLast('/')
         .removeMarkdownSuffix()
 
-internal data class HomeUiState(
+data class HomeUiState(
     val vault: Vault? = null,
     val files: HomeFilesState = HomeFilesState(),
     val isGridMode: Boolean = true,

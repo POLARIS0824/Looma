@@ -1,11 +1,10 @@
 package com.example.looma.feature.note.ui
 
-import android.content.Context
-import android.widget.Toast
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.rememberUpdatedState
 import com.example.looma.core.ui.picker.SaveDocumentResult
 import com.example.looma.core.ui.picker.rememberDocumentSaver
 import com.example.looma.shared.resources.Res
@@ -15,13 +14,19 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
 
 @Composable
-internal fun rememberDraftExport(): (String, String) -> Unit {
-    val context = LocalContext.current.applicationContext
+fun rememberDraftExport(
+    onResult: (message: String, success: Boolean) -> Unit,
+): (String, String) -> Unit {
+    val currentOnResult by rememberUpdatedState(onResult)
     val scope = rememberCoroutineScope()
     val saver = rememberDocumentSaver(mimeType = "text/markdown") { result ->
         when (result) {
-            SaveDocumentResult.Saved -> scope.launch { reportExportResult(context, true) }
-            is SaveDocumentResult.Failed -> scope.launch { reportExportResult(context, false) }
+            SaveDocumentResult.Saved -> scope.launch {
+                currentOnResult(getString(Res.string.editor_exported), true)
+            }
+            is SaveDocumentResult.Failed -> scope.launch {
+                currentOnResult(getString(Res.string.editor_export_failed), false)
+            }
             SaveDocumentResult.Cancelled -> Unit
         }
     }
@@ -30,13 +35,4 @@ internal fun rememberDraftExport(): (String, String) -> Unit {
             saver("$title (copy).md", text)
         }
     }
-}
-
-private suspend fun reportExportResult(context: Context, success: Boolean) {
-    val message = getString(if (success) Res.string.editor_exported else Res.string.editor_export_failed)
-    Toast.makeText(
-        context,
-        message,
-        Toast.LENGTH_LONG,
-    ).show()
 }

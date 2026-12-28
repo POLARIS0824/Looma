@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-class NoteEditorSettingsViewModel internal constructor(
+class NoteEditorSettingsViewModel(
     private val prefs: NoteEditorPreferences,
 ) : ViewModel() {
     val uiState: StateFlow<NoteEditorPrefs> = prefs.prefs.stateIn(
@@ -35,7 +35,7 @@ class NoteEditorSettingsViewModel internal constructor(
     }
 
     companion object {
-        internal fun factory(prefs: NoteEditorPreferences): ViewModelProvider.Factory =
+        fun factory(prefs: NoteEditorPreferences): ViewModelProvider.Factory =
             viewModelFactory {
                 initializer { NoteEditorSettingsViewModel(prefs) }
             }

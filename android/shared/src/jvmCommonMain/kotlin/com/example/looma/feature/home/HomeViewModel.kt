@@ -48,7 +48,7 @@ private data class HomeLocalState(
     val message: HomeMessage? = null,
 )
 
-class HomeViewModel internal constructor(
+class HomeViewModel(
     private val notes: NoteStore,
     private val index: NoteIndex,
 ) : ViewModel() {
@@ -65,7 +65,7 @@ class HomeViewModel internal constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeTree.Empty)
 
-    internal val uiState: StateFlow<HomeUiState> = combine(
+    val uiState: StateFlow<HomeUiState> = combine(
         index.listing,
         tree,
         notes.stalledRelocation,
@@ -144,7 +144,7 @@ class HomeViewModel internal constructor(
         }
     }
 
-    internal fun onRecentRevealed(request: RecentReveal) = local.update {
+    fun onRecentRevealed(request: RecentReveal) = local.update {
         if (it.recentReveal == request) it.copy(recentReveal = null) else it
     }
 
@@ -307,7 +307,7 @@ class HomeViewModel internal constructor(
 
     fun dismissDialog() = local.update { it.copy(dialog = null) }
 
-    internal fun confirmRename(dialog: HomeFileDialog.Rename, name: String) {
+    fun confirmRename(dialog: HomeFileDialog.Rename, name: String) {
         val active = currentState().dialog as? HomeFileDialog.Rename ?: return
         if (active.id != dialog.id) return
         val trimmed = trimmedNameOrError(active, name) ?: return
@@ -442,7 +442,7 @@ class HomeViewModel internal constructor(
         }
     }
 
-    internal fun undo(action: HomeUndo) {
+    fun undo(action: HomeUndo) {
         val needsRefresh = action is HomeUndo.RenameFolder ||
             action is HomeUndo.MoveFolder ||
             action is HomeUndo.DeleteFolder ||

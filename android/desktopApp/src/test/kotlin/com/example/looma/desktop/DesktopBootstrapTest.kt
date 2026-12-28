@@ -7,8 +7,10 @@ import com.example.looma.core.locale.applyPlatformLocale
 import com.example.looma.core.locale.createDesktopLocaleDataStore
 import com.example.looma.core.locale.openDesktopLocaleDataStore
 import com.example.looma.core.storage.AppPaths
+import com.example.looma.core.ui.theme.ThemePreset
 import com.example.looma.core.vault.VaultProblem
 import com.example.looma.core.vault.VaultStatus
+import com.example.looma.feature.search.data.weave.WeaveFeedbackState
 import java.io.File
 import java.nio.file.Files
 import java.util.Locale
@@ -17,6 +19,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -122,6 +125,50 @@ class DesktopBootstrapTest {
             applyPlatformLocale(AppLanguage.System)
             Locale.setDefault(previousLocale)
             rootDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun desktopGraphWiresAppearancePreferencesAndSearchStores() = runTest {
+        val tempDir = Files.createTempDirectory("looma-desktop-graph-vault").toFile()
+        val appDataDir = Files.createTempDirectory("looma-desktop-graph-appdata").toFile()
+        val appPaths = AppPaths(baseDir = appDataDir)
+        try {
+            val (graph, _) = createDesktopGraph(
+                vaultDirectory = tempDir,
+                appPaths = appPaths,
+            )
+            try {
+                val appearancePreferences = requireNotNull(graph.appearancePreferences)
+                assertNotNull(graph.searchDatabase)
+                val searchHistory = requireNotNull(graph.searchHistoryRepository)
+                val weaveFeedback = requireNotNull(graph.weaveFeedbackStore)
+
+                appearancePreferences.setDynamicColor(false)
+                appearancePreferences.setThemePreset(ThemePreset.Teal)
+                val savedAppearance = appearancePreferences.appearance.first()
+                assertFalse(savedAppearance.dynamicColor)
+                assertEquals(ThemePreset.Teal, savedAppearance.themePreset)
+                assertTrue(savedAppearance.isLoaded)
+                assertTrue(File(appPaths.dataStorePath("looma_appearance")).isFile)
+
+                searchHistory.record("KMP Search")
+                assertEquals(listOf("KMP Search"), searchHistory.recent())
+
+                val sourceNote = graph.notes.create(title = "Source", content = "# Source")
+                val targetNote = graph.notes.create(title = "Target", content = "# Target")
+                assertTrue(weaveFeedback.togglePin(sourceNote.id, targetNote.id.path))
+                assertEquals(
+                    mapOf(targetNote.id.path to WeaveFeedbackState.Pinned),
+                    weaveFeedback.feedbackFor(sourceNote.id),
+                )
+            } finally {
+                graph.close()
+                graph.appScope.cancel()
+            }
+        } finally {
+            tempDir.deleteRecursively()
+            appDataDir.deleteRecursively()
         }
     }
 }

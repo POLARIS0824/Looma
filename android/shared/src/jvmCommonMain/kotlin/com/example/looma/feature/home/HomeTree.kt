@@ -11,12 +11,12 @@ import com.example.looma.core.model.VaultFolder
 import com.example.looma.core.model.parentFolder
 import java.util.Locale
 
-internal const val RECENT_LIMIT = 10
+const val RECENT_LIMIT = 10
 
 @Immutable
-internal data class HomeCrumb(val path: FolderPath, val label: String?)
+data class HomeCrumb(val path: FolderPath, val label: String?)
 
-internal data class HomeFilesState(
+data class HomeFilesState(
     val path: FolderPath = FolderPath.Root,
     val crumbs: List<HomeCrumb> = emptyList(),
     val recents: List<NoteEntry> = emptyList(),
@@ -27,7 +27,7 @@ internal data class HomeFilesState(
     val isEmpty: Boolean get() = folders.isEmpty() && notes.isEmpty()
 }
 
-internal class HomeTree private constructor(
+class HomeTree private constructor(
     private val foldersByParent: Map<FolderPath, List<VaultFolder>>,
     private val ordered: Map<NoteSort, List<NoteEntry>>,
     private val notesByParent: Map<NoteSort, Map<FolderPath, List<NoteEntry>>>,

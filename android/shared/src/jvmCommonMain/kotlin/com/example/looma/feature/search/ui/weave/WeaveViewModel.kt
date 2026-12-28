@@ -28,7 +28,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal sealed interface WeaveSheetState {
+sealed interface WeaveSheetState {
     data object Loading : WeaveSheetState
     data class Ready(val suggestions: WeaveSuggestions, val actionError: Boolean = false) : WeaveSheetState
     data class Preview(
@@ -42,7 +42,7 @@ internal sealed interface WeaveSheetState {
 }
 
 @Immutable
-internal data class WeaveUiState(
+data class WeaveUiState(
     val visible: Boolean = false,
     val sheet: WeaveSheetState = WeaveSheetState.Loading,
     val excludeLinked: Boolean = true,
@@ -54,7 +54,7 @@ internal data class WeaveUiState(
         get() = (sheet as? WeaveSheetState.Preview)?.applying == true
 }
 
-internal class WeaveViewModel(
+class WeaveViewModel(
     private val noteId: NoteId,
     private val semantic: SemanticSearchPort,
     private val feedback: WeaveFeedbackStore,
