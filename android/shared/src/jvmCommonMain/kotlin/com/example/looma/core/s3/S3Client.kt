@@ -1,5 +1,6 @@
 package com.example.looma.core.s3
 
+import com.example.looma.core.note.moveAtomicallyWithRetry
 import io.ktor.client.HttpClient
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.header
@@ -22,9 +23,9 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
-import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.CopyOption
 import java.nio.file.Files
-import java.nio.file.StandardCopyOption
+import java.nio.file.Path
 import java.security.MessageDigest
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -92,6 +93,10 @@ data class S3DownloadResult(
 class S3Client(
     private val httpClient: HttpClient,
 ) {
+    internal var fileMover: (Path, Path, Array<out CopyOption>) -> Path = { s, t, opts ->
+        Files.move(s, t, *opts)
+    }
+    internal var retrySleeper: (Long) -> Unit = Thread::sleep
     suspend fun testConnection(
         config: S3EndpointConfig,
         prefix: String,
@@ -255,20 +260,13 @@ class S3Client(
                     )
                 }
                 coroutineContext.ensureActive()
-                try {
-                    Files.move(
-                        tempPath,
-                        destinationPath,
-                        StandardCopyOption.ATOMIC_MOVE,
-                        StandardCopyOption.REPLACE_EXISTING,
-                    )
-                } catch (_: AtomicMoveNotSupportedException) {
-                    Files.move(
-                        tempPath,
-                        destinationPath,
-                        StandardCopyOption.REPLACE_EXISTING,
-                    )
-                }
+                moveAtomicallyWithRetry(
+                    source = tempPath,
+                    target = destinationPath,
+                    replaceExisting = true,
+                    sleeper = retrySleeper,
+                    mover = fileMover,
+                )
                 S3DownloadResult(
                     objectKey = objectKey,
                     etag = etag,

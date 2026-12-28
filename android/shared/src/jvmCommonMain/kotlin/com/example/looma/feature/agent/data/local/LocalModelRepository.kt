@@ -3,12 +3,16 @@ package com.example.looma.feature.agent.data.local
 import com.example.looma.core.localmodel.ModelDownloadWorkPort
 import com.example.looma.core.localmodel.ModelDownloadWorkState
 import com.example.looma.core.localmodel.ModelFileDownloader
+import com.example.looma.core.note.moveAtomicallyWithRetry
 import com.example.looma.core.storage.AppPaths
 import com.example.looma.feature.agent.domain.LocalModelEntry
 import com.example.looma.feature.agent.domain.LocalModelState
 import java.io.File
+import java.nio.file.CopyOption
+import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
-import java.nio.file.StandardCopyOption
+import java.nio.file.Path
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -62,8 +66,13 @@ class LocalModelRepository(
     private val version = MutableStateFlow(0)
     private val migrationLock = Any()
 
+    internal var fileMover: (Path, Path, Array<out CopyOption>) -> Path = { s, t, opts ->
+        Files.move(s, t, *opts)
+    }
+    internal var retrySleeper: (Long) -> Unit = Thread::sleep
+
     @Volatile
-    private var legacyMigrated = false
+    internal var legacyMigrated = false
 
     val entries: StateFlow<List<LocalModelEntry>> = entriesFlow()
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
@@ -121,16 +130,31 @@ class LocalModelRepository(
 
     private fun specFor(id: String): GenerationModelSpec? = catalog.spec(id.removePrefix(CATALOG_PREFIX))
 
-    private fun ensureLegacyMigrated() {
+    internal fun ensureLegacyMigrated() {
         if (legacyMigrated) return
         synchronized(migrationLock) {
             if (legacyMigrated) return
             val legacy = legacyFileProvider()
-            if (legacy.isFile && !importedFile.exists()) {
-                directory.mkdirs()
-                runCatching { Files.move(legacy.toPath(), importedFile.toPath(), StandardCopyOption.ATOMIC_MOVE) }
+            if (!legacy.isFile || importedFile.exists()) {
+                legacyMigrated = true
+                return
             }
-            legacyMigrated = true
+            directory.mkdirs()
+            try {
+                moveAtomicallyWithRetry(
+                    source = legacy.toPath(),
+                    target = importedFile.toPath(),
+                    replaceExisting = false,
+                    sleeper = retrySleeper,
+                    mover = fileMover,
+                )
+                legacyMigrated = true
+            } catch (_: FileAlreadyExistsException) {
+                legacyMigrated = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -149,47 +173,50 @@ class LocalModelRepository(
         emitAll(combine(works, version) { states, _ -> currentEntries(states) })
     }.flowOn(ioDispatcher)
 
-    private fun currentEntries(works: Map<String, ModelDownloadWorkState>): List<LocalModelEntry> = buildList {
-        if (importedFile.isFile) {
-            add(
-                LocalModelEntry(
-                    id = IMPORTED_MODEL_ID,
-                    name = "",
-                    sizeBytes = importedFile.length(),
-                    description = null,
-                    recommended = false,
-                    fitsDevice = true,
-                    state = LocalModelState.Ready,
-                ),
-            )
-        }
-        for (spec in catalog.models) {
-            val workState = works[spec.id] ?: ModelDownloadWorkState.Idle
-            val state = when (workState) {
-                is ModelDownloadWorkState.Running -> LocalModelState.Downloading(
-                    workState.progress / 100f,
+    private fun currentEntries(works: Map<String, ModelDownloadWorkState>): List<LocalModelEntry> {
+        ensureLegacyMigrated()
+        return buildList {
+            if (importedFile.isFile) {
+                add(
+                    LocalModelEntry(
+                        id = IMPORTED_MODEL_ID,
+                        name = "",
+                        sizeBytes = importedFile.length(),
+                        description = null,
+                        recommended = false,
+                        fitsDevice = true,
+                        state = LocalModelState.Ready,
+                    ),
                 )
-                ModelDownloadWorkState.Queued -> LocalModelState.Downloading(
-                    downloader.partialProgress(spec.file) / 100f,
-                )
-                else -> when {
-                    downloader.exists(spec.file) -> LocalModelState.Ready
-                    workState == ModelDownloadWorkState.Failed -> LocalModelState.Failed
-                    else -> LocalModelState.NotDownloaded
-                }
             }
-            val fits = catalog.fitsDevice(spec)
-            add(
-                LocalModelEntry(
-                    id = "$CATALOG_PREFIX${spec.id}",
-                    name = spec.name,
-                    sizeBytes = spec.bytes,
-                    description = spec.localizedDescription(),
-                    recommended = spec.recommended && fits,
-                    fitsDevice = fits,
-                    state = state,
-                ),
-            )
+            for (spec in catalog.models) {
+                val workState = works[spec.id] ?: ModelDownloadWorkState.Idle
+                val state = when (workState) {
+                    is ModelDownloadWorkState.Running -> LocalModelState.Downloading(
+                        workState.progress / 100f,
+                    )
+                    ModelDownloadWorkState.Queued -> LocalModelState.Downloading(
+                        downloader.partialProgress(spec.file) / 100f,
+                    )
+                    else -> when {
+                        downloader.exists(spec.file) -> LocalModelState.Ready
+                        workState == ModelDownloadWorkState.Failed -> LocalModelState.Failed
+                        else -> LocalModelState.NotDownloaded
+                    }
+                }
+                val fits = catalog.fitsDevice(spec)
+                add(
+                    LocalModelEntry(
+                        id = "$CATALOG_PREFIX${spec.id}",
+                        name = spec.name,
+                        sizeBytes = spec.bytes,
+                        description = spec.localizedDescription(),
+                        recommended = spec.recommended && fits,
+                        fitsDevice = fits,
+                        state = state,
+                    ),
+                )
+            }
         }
     }
 
