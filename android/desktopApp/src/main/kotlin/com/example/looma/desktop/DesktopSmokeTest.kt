@@ -11,6 +11,11 @@ import java.nio.file.Files
 import java.security.KeyPairGenerator
 import java.security.Signature
 import java.security.spec.ECGenParameterSpec
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.util.Locale
 import javax.net.ssl.SSLContext
 import kotlinx.coroutines.runBlocking
 
@@ -61,6 +66,7 @@ internal fun runDesktopSmokeTest(logFile: File? = null): Int {
         "system-memory-monitor" to ::verifySystemMemoryMonitor,
         "room-sqlite-index-db" to ::verifyBundledRoomSqlite,
         "credential-cipher" to ::verifyCredentialCipherRoundTrip,
+        "locale-data" to ::verifyLocaleData,
     )
 
     var allPassed = true
@@ -169,5 +175,18 @@ private fun verifyCredentialCipherRoundTrip() {
     val decrypted = CredentialCipher.decrypt(encrypted, alias)
     check(decrypted == plaintext) {
         "CredentialCipher.decrypt round-trip mismatch"
+    }
+}
+
+private fun verifyLocaleData() {
+    val availableLocales = Locale.getAvailableLocales()
+    check(availableLocales.size > 50) {
+        "Expected full CLDR locale data (jdk.localedata), found only ${availableLocales.size} available locales"
+    }
+    val formatted = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+        .withLocale(Locale.SIMPLIFIED_CHINESE)
+        .format(Instant.ofEpochMilli(1_700_000_000_000L).atZone(ZoneOffset.UTC))
+    check(formatted.contains('年') && formatted.contains('月') && formatted.contains('日')) {
+        "Expected Simplified Chinese localized date formatting (jdk.localedata), got: $formatted"
     }
 }

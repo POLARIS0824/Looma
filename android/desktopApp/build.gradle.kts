@@ -1,8 +1,17 @@
 import java.io.File
 import java.nio.file.Files
+import javax.xml.parsers.DocumentBuilderFactory
+import javax.xml.transform.OutputKeys
+import javax.xml.transform.TransformerFactory
+import javax.xml.transform.dom.DOMSource
+import javax.xml.transform.stream.StreamResult
 import org.gradle.api.GradleException
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import org.jetbrains.compose.desktop.application.tasks.AbstractCreateDistributableTask
+import org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.w3c.dom.Element
+import org.w3c.dom.Node
 
 plugins {
     alias(libs.plugins.kotlin.jvm)
@@ -58,6 +67,7 @@ compose.desktop {
                 "java.sql",
                 "java.xml",
                 "jdk.crypto.ec",
+                "jdk.localedata",
                 "jdk.management",
                 "jdk.unsupported",
             )
@@ -93,16 +103,51 @@ class EmbedWindowsManifestAction(
                 "Could not locate Windows SDK mt.exe to embed ${manifestFile.name} into ${exeFile.name}. " +
                     "Install the Windows 10/11 SDK or add mt.exe to PATH.",
             )
+        val tempDir = Files.createTempDirectory("looma-manifest-merge").toFile()
+        try {
+            val mergedManifest = File(tempDir, "Looma.merged.manifest")
+            val normalizedManifest = File(tempDir, "Looma.normalized.manifest")
+            runMtWithRetry(
+                task = task,
+                mtExe = mtExe,
+                args = listOf(
+                    mtExe.absolutePath,
+                    "-nologo",
+                    "-inputresource:${exeFile.absolutePath};#1",
+                    "-manifest",
+                    manifestFile.absolutePath,
+                    "-out:${mergedManifest.absolutePath}",
+                ),
+                description = "merging ${manifestFile.absolutePath} with ${exeFile.absolutePath}",
+            )
+            normalizeMergedManifest(mergedManifest, normalizedManifest)
+            runMtWithRetry(
+                task = task,
+                mtExe = mtExe,
+                args = listOf(
+                    mtExe.absolutePath,
+                    "-nologo",
+                    "-manifest",
+                    normalizedManifest.absolutePath,
+                    "-outputresource:${exeFile.absolutePath};#1",
+                ),
+                description = "embedding ${normalizedManifest.absolutePath} into ${exeFile.absolutePath}",
+            )
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    private fun runMtWithRetry(
+        task: Task,
+        mtExe: File,
+        args: List<String>,
+        description: String,
+    ) {
         val maxAttempts = 5
         for (attempt in 1..maxAttempts) {
             ensureWritable(exeFile)
-            val process = ProcessBuilder(
-                mtExe.absolutePath,
-                "-nologo",
-                "-manifest",
-                manifestFile.absolutePath,
-                "-outputresource:${exeFile.absolutePath};#1",
-            )
+            val process = ProcessBuilder(args)
                 .redirectErrorStream(true)
                 .start()
             val output = process.inputStream.bufferedReader().use { it.readText() }
@@ -120,10 +165,104 @@ class EmbedWindowsManifestAction(
             }
 
             throw GradleException(
-                "mt.exe failed (exit code $exitCode, attempt $attempt/$maxAttempts) while embedding " +
-                    "${manifestFile.absolutePath} into ${exeFile.absolutePath}:\n$output",
+                "mt.exe (${mtExe.name}) failed (exit code $exitCode, attempt $attempt/$maxAttempts) while $description:\n$output",
             )
         }
+    }
+
+    private fun normalizeMergedManifest(source: File, target: File) {
+        val asmV3 = "urn:schemas-microsoft-com:asm.v3"
+        val compatV1 = "urn:schemas-microsoft-com:compatibility.v1"
+        val factory = DocumentBuilderFactory.newInstance().apply {
+            isNamespaceAware = true
+        }
+        val doc = factory.newDocumentBuilder().parse(source)
+        val root = doc.documentElement
+
+        val directChildren = buildList {
+            var node: Node? = root.firstChild
+            while (node != null) {
+                if (node is Element) add(node)
+                node = node.nextSibling
+            }
+        }
+
+        val trustInfos = directChildren.filter { it.localName == "trustInfo" }
+        if (trustInfos.size > 1) {
+            trustInfos.dropLast(1).forEach { root.removeChild(it) }
+        }
+
+        val compatibilities = directChildren.filter { it.localName == "compatibility" }
+        if (compatibilities.isNotEmpty()) {
+            val supportedIds = linkedMapOf<String, String>()
+            for (compat in compatibilities) {
+                val nodes = compat.getElementsByTagNameNS("*", "supportedOS")
+                for (i in 0 until nodes.length) {
+                    val el = nodes.item(i) as? Element ?: continue
+                    val id = el.getAttribute("Id").trim()
+                    if (id.isNotEmpty()) {
+                        supportedIds.putIfAbsent(id.lowercase(), id)
+                    }
+                }
+                root.removeChild(compat)
+            }
+            if (supportedIds.isNotEmpty()) {
+                val compatEl = doc.createElementNS(compatV1, "compatibility")
+                val appEl = doc.createElementNS(compatV1, "application")
+                for (id in supportedIds.values) {
+                    val osEl = doc.createElementNS(compatV1, "supportedOS")
+                    osEl.setAttribute("Id", id)
+                    appEl.appendChild(osEl)
+                }
+                compatEl.appendChild(appEl)
+                root.appendChild(compatEl)
+            }
+        }
+
+        val asmV3Apps = directChildren.filter { it.localName == "application" && it.namespaceURI == asmV3 }
+        if (asmV3Apps.isNotEmpty()) {
+            val mergedSettings = linkedMapOf<Pair<String, String>, Triple<String, String, String>>()
+            for (app in asmV3Apps) {
+                val settingsNodes = app.getElementsByTagNameNS("*", "windowsSettings")
+                for (i in 0 until settingsNodes.length) {
+                    val settingsEl = settingsNodes.item(i) as? Element ?: continue
+                    var child: Node? = settingsEl.firstChild
+                    while (child != null) {
+                        if (child is Element) {
+                            val ns = child.namespaceURI.orEmpty()
+                            val local = child.localName
+                            val text = child.textContent.trim()
+                            mergedSettings[ns to local] = Triple(ns, local, text)
+                        }
+                        child = child.nextSibling
+                    }
+                }
+                root.removeChild(app)
+            }
+            if (mergedSettings.isNotEmpty()) {
+                val appEl = doc.createElementNS(asmV3, "application")
+                val settingsEl = doc.createElementNS(asmV3, "windowsSettings")
+                for ((ns, local, text) in mergedSettings.values) {
+                    val settingEl = if (ns.isNotEmpty()) {
+                        doc.createElementNS(ns, local)
+                    } else {
+                        doc.createElement(local)
+                    }
+                    settingEl.textContent = text
+                    settingsEl.appendChild(settingEl)
+                }
+                appEl.appendChild(settingsEl)
+                root.appendChild(appEl)
+            }
+        }
+
+        doc.xmlStandalone = true
+        val transformer = TransformerFactory.newInstance().newTransformer().apply {
+            setOutputProperty(OutputKeys.ENCODING, "UTF-8")
+            setOutputProperty(OutputKeys.INDENT, "yes")
+            setOutputProperty(OutputKeys.STANDALONE, "yes")
+        }
+        transformer.transform(DOMSource(doc), StreamResult(target))
     }
 
     private fun ensureWritable(file: File) {
@@ -203,6 +342,22 @@ fun configureWindowsManifestEmbedding(taskName: String, binaryVariantDir: String
 
 configureWindowsManifestEmbedding("createDistributable", "main")
 configureWindowsManifestEmbedding("createReleaseDistributable", "main-release")
+
+fun configureWindowsInstallerAppImage(
+    distributableTaskName: String,
+    installerTaskNames: Set<String>,
+) {
+    tasks.withType(AbstractJPackageTask::class.java)
+        .matching { it.name in installerTaskNames }
+        .configureEach {
+            val distributableTask = tasks.named(distributableTaskName, AbstractCreateDistributableTask::class.java)
+            dependsOn(distributableTask)
+            appImage.set(distributableTask.flatMap { it.destinationDir })
+        }
+}
+
+configureWindowsInstallerAppImage("createDistributable", setOf("packageMsi", "packageExe"))
+configureWindowsInstallerAppImage("createReleaseDistributable", setOf("packageReleaseMsi", "packageReleaseExe"))
 
 tasks.matching { it.name == "check" }.configureEach {
     dependsOn(rootProject.tasks.named("verifyTypography"))

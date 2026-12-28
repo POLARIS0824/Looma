@@ -114,7 +114,7 @@ jobs:
         shell: pwsh
         run: .\gradlew.bat :desktopApp:createDistributable --stacktrace
 
-      - name: Verify embedded longPathAware PE manifest in Looma.exe
+      - name: Verify embedded PE manifest in Looma.exe (longPathAware, PerMonitorV2)
         shell: pwsh
         run: |
           $exePath = Resolve-Path "desktopApp\build\compose\binaries\main\app\Looma\Looma.exe"
@@ -135,22 +135,41 @@ jobs:
           }
           $manifestContent = Get-Content -Path $extracted -Raw
           Write-Host $manifestContent
-          if ($manifestContent -notmatch '<ws2:longPathAware>true</ws2:longPathAware>') {
-            throw "Embedded manifest in $exePath does not contain <ws2:longPathAware>true</ws2:longPathAware>"
+          if ($manifestContent -notmatch '<(?:[\w-]+:)?longPathAware\b[^>]*>\s*true\s*</(?:[\w-]+:)?longPathAware>') {
+            throw "Embedded manifest in $exePath does not declare longPathAware=true"
+          }
+          if ($manifestContent -notmatch '<(?:[\w-]+:)?dpiAwareness\b[^>]*>[^<]*PerMonitorV2[^<]*</(?:[\w-]+:)?dpiAwareness>') {
+            throw "Embedded manifest in $exePath does not declare PerMonitorV2 dpiAwareness"
           }
 
-      - name: Smoke-test packaged Looma.exe (TLS, memory monitor, SQLite, DPAPI)
+      - name: Smoke-test packaged Looma.exe (TLS, memory monitor, SQLite, DPAPI, locale data)
         shell: pwsh
         run: |
           $exePath = Resolve-Path "desktopApp\build\compose\binaries\main\app\Looma\Looma.exe"
           $logPath = Join-Path $env:RUNNER_TEMP "looma-smoke-test.log"
           if (Test-Path $logPath) { Remove-Item $logPath -Force }
-          $proc = Start-Process -FilePath $exePath -ArgumentList @("--smoke-test", "--smoke-test-log=$logPath") -NoNewWindow -Wait -PassThru
-          if (Test-Path $logPath) {
-            Get-Content -Path $logPath | ForEach-Object { Write-Host $_ }
+          try {
+            $proc = Start-Process -FilePath $exePath -ArgumentList @("--smoke-test", "--smoke-test-log=$logPath") -NoNewWindow -Wait -PassThru
+          } catch {
+            Write-Host "::error::Failed to launch Looma.exe: $($_.Exception.Message)"
+            throw
           }
+          if (-not (Test-Path $logPath)) {
+            $msg = "Expected smoke-test log at $logPath (exit code $($proc.ExitCode))"
+            Write-Host "::error::$msg"
+            throw $msg
+          }
+          $logContent = Get-Content -Path $logPath -Raw
+          Write-Host $logContent
           if ($proc.ExitCode -ne 0) {
-            throw "Packaged Looma.exe --smoke-test failed with exit code $($proc.ExitCode)"
+            $msg = "Packaged Looma.exe --smoke-test failed with exit code $($proc.ExitCode): $($logContent -replace '\r?\n', ' | ')"
+            Write-Host "::error::$msg"
+            throw $msg
+          }
+          if ($logContent -notmatch '\[PASS\] locale-data') {
+            $msg = "Smoke-test log did not record [PASS] locale-data"
+            Write-Host "::error::$msg"
+            throw $msg
           }
 
       - name: Verify Windows MSI and EXE packaging

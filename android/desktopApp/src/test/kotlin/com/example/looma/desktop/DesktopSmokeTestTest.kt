@@ -36,6 +36,7 @@ class DesktopSmokeTestTest {
             assertTrue("Expected memory monitor check in log:\n$content", content.contains("[PASS] system-memory-monitor"))
             assertTrue("Expected Room SQLite check in log:\n$content", content.contains("[PASS] room-sqlite-index-db"))
             assertTrue("Expected CredentialCipher check in log:\n$content", content.contains("[PASS] credential-cipher"))
+            assertTrue("Expected locale data check in log:\n$content", content.contains("[PASS] locale-data"))
         } finally {
             tempDir.deleteRecursively()
         }
