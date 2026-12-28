@@ -67,4 +67,28 @@ class VaultStorageAccessDesktopTest {
         assertFalse(filter.accept(File(tempDir, "notes.md")))
         assertFalse(filter.accept(File(tempDir, "readme.txt")))
     }
+
+    @Test
+    fun browseInfoFallbackFlagsIncludeReturnOnlyFsDirsNewDialogStyleAndEditBox() {
+        val flags = VaultStorageAccess.BROWSE_INFO_FLAGS
+        assertTrue((flags and VaultStorageAccess.BIF_RETURNONLYFSDIRS) != 0)
+        assertTrue((flags and VaultStorageAccess.BIF_NEWDIALOGSTYLE) != 0)
+        assertTrue((flags and VaultStorageAccess.BIF_EDITBOX) != 0)
+        assertEquals(
+            VaultStorageAccess.BIF_RETURNONLYFSDIRS or
+                VaultStorageAccess.BIF_NEWDIALOGSTYLE or
+                VaultStorageAccess.BIF_EDITBOX,
+            flags,
+        )
+    }
+
+    @Test
+    fun detectsUserCancelledHResultOnlyForErrorCancelled() {
+        assertTrue(VaultStorageAccess.isUserCancelledHResult(0x800704C7.toInt()))
+        assertTrue(VaultStorageAccess.isUserCancelledHResult(VaultStorageAccess.HRESULT_ERROR_CANCELLED))
+        assertFalse(VaultStorageAccess.isUserCancelledHResult(0))
+        assertFalse(VaultStorageAccess.isUserCancelledHResult(1))
+        assertFalse(VaultStorageAccess.isUserCancelledHResult(0x80004005.toInt()))
+        assertFalse(VaultStorageAccess.isUserCancelledHResult(0x80040154.toInt()))
+    }
 }
