@@ -63,6 +63,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
+import com.example.looma.core.note.normalizeLineEndings
 import com.example.looma.core.ui.theme.LoomaTokens
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.StringSelection
@@ -596,10 +597,11 @@ internal fun handleDesktopKeyEvent(
                 navigationState.preferredX = null
                 requestPasteText { pasted ->
                     if (!pasted.isNullOrEmpty()) {
+                        val normalized = normalizeLineEndings(pasted)
                         val currentSel = buffer.selection
                         val pasteStart = minOf(currentSel.start, currentSel.end)
                         val pasteEnd = maxOf(currentSel.start, currentSel.end)
-                        buffer.replaceRange(pasteStart, pasteEnd, pasted, isolateUndo = true)
+                        buffer.replaceRange(pasteStart, pasteEnd, normalized, isolateUndo = true)
                         viewport.syncLayout()
                         viewport.ensureOffsetVisible(buffer.selection.end)
                     }

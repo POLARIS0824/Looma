@@ -360,7 +360,7 @@ object MarkdownEditing {
     private fun applyCodeBlock(text: CharSequence, from: Int, to: Int): MarkdownReplacement {
         val leading = if (from > 0 && text[from - 1] != '\n') "\n" else ""
         if (from == to) {
-            val trailing = if (to < text.length && text[to] != '\n') "\n" else ""
+            val trailing = if (to < text.length && text[to] != '\n' && text[to] != '\r') "\n" else ""
             val block = "$leading```\n\n```$trailing"
             val caret = from + leading.length + 4
             return MarkdownReplacement(
@@ -370,7 +370,7 @@ object MarkdownEditing {
                 selection = TextSelection(caret, caret),
             )
         }
-        val trailing = if (to < text.length && text[to] != '\n') "\n" else ""
+        val trailing = if (to < text.length && text[to] != '\n' && text[to] != '\r') "\n" else ""
         val block = "$leading```\n" + text.substring(from, to) + "\n```$trailing"
         return MarkdownReplacement(
             from,
@@ -382,7 +382,7 @@ object MarkdownEditing {
 
     private fun applyTable(text: CharSequence, from: Int, to: Int): MarkdownReplacement {
         val leading = if (from > 0 && text[from - 1] != '\n') "\n" else ""
-        val trailing = if (to < text.length && text[to] != '\n') "\n" else ""
+        val trailing = if (to < text.length && text[to] != '\n' && text[to] != '\r') "\n" else ""
         val table = "|  |  |\n| --- | --- |\n|  |  |$trailing"
         val caret = from + leading.length + 2
         return MarkdownReplacement(
@@ -399,7 +399,7 @@ object MarkdownEditing {
             text[from - 1] != '\n' -> "\n\n"
             else -> ""
         }
-        val trailing = if (to < text.length && text[to] != '\n') "\n" else ""
+        val trailing = if (to < text.length && text[to] != '\n' && text[to] != '\r') "\n" else ""
         val block = "${leading}---\n$trailing"
         val caret = from + block.length
         return MarkdownReplacement(
@@ -474,11 +474,12 @@ object MarkdownEditing {
         val result = mutableListOf<String>()
         var start = firstStart
         while (start <= lastStart) {
-            val end = text.indexOf('\n', start).let { if (it < 0) text.length else it }
+            val rawEnd = text.indexOf('\n', start).let { if (it < 0) text.length else it }
+            val end = if (rawEnd > start && text[rawEnd - 1] == '\r') rawEnd - 1 else rawEnd
             val line = text.subSequence(start, end)
             if (line.isNotBlank()) result += line.toString()
-            if (end >= text.length) break
-            start = end + 1
+            if (rawEnd >= text.length) break
+            start = rawEnd + 1
         }
         return result
     }
@@ -492,10 +493,11 @@ object MarkdownEditing {
         val lastStart = if (lastPosition <= 0) 0 else text.lastIndexOf('\n', lastPosition - 1) + 1
         var start = firstStart
         while (start <= lastStart) {
-            val end = text.indexOf('\n', start).let { if (it < 0) text.length else it }
+            val rawEnd = text.indexOf('\n', start).let { if (it < 0) text.length else it }
+            val end = if (rawEnd > start && text[rawEnd - 1] == '\r') rawEnd - 1 else rawEnd
             yield(LineSlice(start, end, text.substring(start, end)))
-            if (end >= text.length) break
-            start = end + 1
+            if (rawEnd >= text.length) break
+            start = rawEnd + 1
         }
     }
 

@@ -32,7 +32,9 @@ import com.example.looma.core.ui.input.desktopShortcuts
 import com.example.looma.core.ui.theme.LoomaTheme
 import com.example.looma.feature.note.domain.MarkdownCommand
 import java.awt.datatransfer.DataFlavor
+import java.awt.datatransfer.StringSelection
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -402,5 +404,78 @@ class DesktopNoteBodyEditorUiTest {
         }
         composeRule.waitForIdle()
         assertTrue(buffer.selection.end >= 20)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun ctrlVPasteNormalizesCrlfAndLoneCrAndSupportsCleanNavigationAndUndo() {
+        val clipboard = FakeClipboard()
+        val buffer = NoteBuffer(initialText = "Start ", initialSelection = TextRange(6, 6))
+        val controller = NoteEditorController(buffer)
+
+        composeRule.setContent {
+            CompositionLocalProvider(LocalClipboard provides clipboard) {
+                LoomaTheme {
+                    NoteBodyEditor(
+                        controller = controller,
+                        active = true,
+                        onScrollChanged = {},
+                        modifier = Modifier.size(width = 360.dp, height = 200.dp),
+                    )
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.runOnUiThread {
+            kotlinx.coroutines.runBlocking {
+                clipboard.setClipEntry(ClipEntry(StringSelection("Line1\r\nLine2\rLine3")))
+            }
+        }
+
+        val surface = composeRule.onNodeWithTag("desktop_editor_surface")
+        surface.performClick()
+        composeRule.waitForIdle()
+        composeRule.runOnUiThread {
+            buffer.setSelection(TextRange(6, 6))
+        }
+        composeRule.waitForIdle()
+
+        surface.performKeyInput {
+            withKeyDown(Key.CtrlLeft) {
+                pressKey(Key.V)
+            }
+        }
+        composeRule.waitForIdle()
+
+        assertEquals("Start Line1\nLine2\nLine3", buffer.snapshot())
+        assertFalse('\r' in buffer.snapshot())
+
+        composeRule.runOnUiThread {
+            buffer.setSelection(TextRange(0, 0))
+        }
+        composeRule.waitForIdle()
+
+        surface.performKeyInput {
+            pressKey(Key.MoveEnd)
+        }
+        composeRule.waitForIdle()
+        assertEquals(TextRange(11, 11), buffer.selection)
+
+        surface.performKeyInput {
+            pressKey(Key.DirectionRight)
+            pressKey(Key.Backspace)
+        }
+        composeRule.waitForIdle()
+        assertEquals("Start Line1Line2\nLine3", buffer.snapshot())
+        assertFalse('\r' in buffer.snapshot())
+
+        surface.performKeyInput {
+            withKeyDown(Key.CtrlLeft) {
+                pressKey(Key.Z)
+            }
+        }
+        composeRule.waitForIdle()
+        assertEquals("Start Line1\nLine2\nLine3", buffer.snapshot())
     }
 }

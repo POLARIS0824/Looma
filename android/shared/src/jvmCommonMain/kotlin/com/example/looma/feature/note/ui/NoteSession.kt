@@ -6,6 +6,7 @@ import com.example.looma.core.model.NoteId
 import com.example.looma.core.model.PassageAnchor
 import com.example.looma.core.model.wiki.WikiContext
 import com.example.looma.core.note.ConflictCopy
+import com.example.looma.core.note.LineEnding
 import com.example.looma.core.note.NoteChangedExternallyException
 import com.example.looma.core.note.NoteTooLargeException
 import com.example.looma.core.note.NoteWriteMode
@@ -71,7 +72,11 @@ class NoteSession(
         )
     }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), _state.value)
 
-    private data class SaveRequest(val content: String, val mode: NoteWriteMode)
+    private data class SaveRequest(
+        val content: String,
+        val mode: NoteWriteMode,
+        val lineEnding: LineEnding,
+    )
 
     private enum class TitleCommitResult { Accepted, Rejected, SaveBlocked }
 
@@ -132,7 +137,7 @@ class NoteSession(
                 val selection = restoredSelection?.let { saved ->
                     TextRange(saved.start.coerceIn(0, doc.content.length), saved.end.coerceIn(0, doc.content.length))
                 } ?: TextRange.Zero
-                draft.replaceFromDisk(doc.content, doc.revision, selection)
+                draft.replaceFromDisk(doc.content, doc.revision, selection, doc.lineEnding)
                 restoredSelection = null
                 val anchor = pendingPassage
                 pendingPassage = null
@@ -203,7 +208,7 @@ class NoteSession(
                 if (canRefreshDraft()) {
                     val disk = notes.document(currentId, requireUtf8 = true)
                     if (disk.revision != draft.revision && canRefreshDraft()) {
-                        draft.replaceFromDisk(disk.content, disk.revision)
+                        draft.replaceFromDisk(disk.content, disk.revision, lineEnding = disk.lineEnding)
                         _state.update { it.copy(noteId = currentId, persist = NotePersist.Clean) }
                     }
                 }
@@ -485,7 +490,7 @@ class NoteSession(
                 if (epoch != writeQueue.epoch) return@enqueue
                 val copy = lastConflictCopy
                 lastConflictCopy = null
-                draft.replaceFromDisk(doc.content, doc.revision)
+                draft.replaceFromDisk(doc.content, doc.revision, lineEnding = doc.lineEnding)
                 if (copy != null) {
                     runCatching { notes.discardConflictCopy(currentId, copy) }
                         .onFailure { if (it is CancellationException) throw it }
@@ -643,6 +648,7 @@ class NoteSession(
         return SaveRequest(
             draft.content,
             NoteWriteMode.Overwrite(conflict?.actualRevision ?: draft.revision),
+            draft.lineEnding,
         )
     }
 
@@ -672,7 +678,7 @@ class NoteSession(
             val state = _state.value
             if (state.isConflict) return false
             if (!draft.isDirty && state.saveProblem == null) return true
-            if (!persistOnce(SaveRequest(draft.content, NoteWriteMode.Checked(draft.revision)))) return false
+            if (!persistOnce(SaveRequest(draft.content, NoteWriteMode.Checked(draft.revision), draft.lineEnding))) return false
         }
         return false
     }
@@ -680,10 +686,10 @@ class NoteSession(
     private suspend fun persistOnce(request: SaveRequest): Boolean {
         _state.update { it.whenSaveStarts() }
         try {
-            val updated = notes.save(currentId, request.content, request.mode)
+            val updated = notes.save(currentId, request.content, request.mode, request.lineEnding)
             val copy = lastConflictCopy
             lastConflictCopy = null
-            draft.markWritten(request.content, updated.revision)
+            draft.markWritten(request.content, updated.revision, updated.lineEnding)
             if (copy != null) {
                 try {
                     notes.discardConflictCopy(currentId, copy)
@@ -715,7 +721,7 @@ class NoteSession(
         if (!draft.isDirty) return
         val content = draft.content
         try {
-            val copy = notes.saveConflictCopy(currentId, content, lastConflictCopy)
+            val copy = notes.saveConflictCopy(currentId, content, lastConflictCopy, draft.lineEnding)
             lastConflictCopy = copy
             _state.update { it.copy(conflictCopy = copy.id.path) }
         } catch (e: CancellationException) {

@@ -134,4 +134,23 @@ class MarkdownMathTest {
         assertEquals(1, render.count { it == '\u200B' })
         assertTrue(spansOf(render).single().block)
     }
+
+    @Test
+    fun `crlf blank line inside display math keeps block intact and preserves offsets`() {
+        val body = "\$\$\r\na &= b \\\\\r\n\r\n  \t\r\nc &= d\r\n\$\$"
+        val render = preserve(body)
+        assertEquals(body.length, render.length)
+        assertEquals(2, render.count { it == '\u200B' })
+        val span = spansOf(render).single()
+        assertTrue(span.block)
+        assertFalse('\u200B' in span.latex)
+        assertTrue("a &= b" in span.latex)
+        assertTrue("c &= d" in span.latex)
+
+        val prefixed = "- [ ] task\n\n\$\$\r\na\r\n\r\nb\r\n\$\$"
+        val prefixedRender = preserve(prefixed)
+        assertEquals(prefixed.length, prefixedRender.length)
+        assertEquals(prefixed.indexOf("[ ]"), prefixedRender.indexOf("[ ]"))
+        assertTrue(spansOf(prefixedRender).single().block)
+    }
 }

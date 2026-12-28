@@ -1,6 +1,7 @@
 package com.example.looma.feature.note.ui.editor
 
 import androidx.compose.ui.text.TextRange
+import com.example.looma.core.note.normalizeLineEndings
 
 class PieceTableTextEngine(
     initialText: String = "",
@@ -25,19 +26,19 @@ class PieceTableTextEngine(
         val coalesceable: Boolean,
     )
 
-    private val original: String = initialText
+    private val original: String = normalizeLineEndings(initialText)
     private val addBuffer = StringBuilder()
     private val pieces = mutableListOf<Piece>()
     private val undoStack = mutableListOf<UndoEntry>()
     private val redoStack = mutableListOf<UndoEntry>()
 
-    private var currentLength: Int = initialText.length
+    private var currentLength: Int = original.length
     private var selection: TextRange = TextRange.Zero
     private var onMutated: (() -> Unit)? = null
 
     init {
-        if (initialText.isNotEmpty()) {
-            pieces.add(Piece(BufferKind.Original, 0, initialText.length))
+        if (original.isNotEmpty()) {
+            pieces.add(Piece(BufferKind.Original, 0, original.length))
         }
     }
 
@@ -74,20 +75,21 @@ class PieceTableTextEngine(
     }
 
     override fun replace(start: Int, end: Int, replacement: String, isolateUndo: Boolean) {
+        val normalized = normalizeLineEndings(replacement)
         val from = minOf(start, end).coerceIn(0, currentLength)
         val to = maxOf(start, end).coerceIn(0, currentLength)
-        if (from == to && replacement.isEmpty()) return
+        if (from == to && normalized.isEmpty()) return
 
         val deleted = substring(from, to)
         val beforeSelection = selection
-        applyRawReplace(from, to, replacement)
-        val afterSelection = TextRange(from + replacement.length)
+        applyRawReplace(from, to, normalized)
+        val afterSelection = TextRange(from + normalized.length)
         selection = afterSelection
 
         val now = nowMs()
-        val coalesceable = !isolateUndo && isSingleTypingStep(deleted, replacement)
+        val coalesceable = !isolateUndo && isSingleTypingStep(deleted, normalized)
         val merged = if (coalesceable && undoStack.isNotEmpty()) {
-            tryMerge(undoStack.last(), from, deleted, replacement, afterSelection, now)
+            tryMerge(undoStack.last(), from, deleted, normalized, afterSelection, now)
         } else {
             null
         }
@@ -99,7 +101,7 @@ class PieceTableTextEngine(
                 UndoEntry(
                     start = from,
                     deleted = deleted,
-                    inserted = replacement,
+                    inserted = normalized,
                     beforeSelection = beforeSelection,
                     afterSelection = afterSelection,
                     timestampMs = now,

@@ -2,13 +2,16 @@ package com.example.looma.feature.note.ui.editor
 
 import androidx.compose.ui.text.TextRange
 import com.example.looma.core.index.IndexChange
+import com.example.looma.core.markdown.MarkdownOutline
 import com.example.looma.core.model.ImageContext
 import com.example.looma.core.model.NoteId
 import com.example.looma.core.model.NotePath
 import com.example.looma.core.model.NoteRevision
+import com.example.looma.core.model.PassageAnchor
 import com.example.looma.core.model.VaultId
 import com.example.looma.core.model.wiki.WikiContext
 import com.example.looma.core.note.ConflictCopy
+import com.example.looma.core.note.LineEnding
 import com.example.looma.core.note.Note
 import com.example.looma.core.note.NoteDocument
 import com.example.looma.core.note.NoteWriteMode
@@ -63,9 +66,12 @@ private class RecordingEditorBinding(private val buffer: NoteBuffer) : EditorBin
 private class FakeNoteStoragePort(
     initialContent: String,
     var failNextSave: Boolean = false,
+    initialLineEnding: LineEnding = LineEnding.LF,
 ) : NoteStoragePort {
     private var content = initialContent
     private var revision: NoteRevision = NoteRevision.Known("rev1")
+    private var lineEnding: LineEnding = initialLineEnding
+    val savedLineEndings = mutableListOf<LineEnding>()
 
     override suspend fun document(id: NoteId, requireUtf8: Boolean): NoteDocument =
         NoteDocument(
@@ -73,13 +79,21 @@ private class FakeNoteStoragePort(
             content = content,
             revision = revision,
             modifiedAt = Instant.ofEpochMilli(1000L),
+            lineEnding = lineEnding,
         )
 
-    override suspend fun save(id: NoteId, content: String, mode: NoteWriteMode): Note {
+    override suspend fun save(
+        id: NoteId,
+        content: String,
+        mode: NoteWriteMode,
+        lineEnding: LineEnding,
+    ): Note {
         if (failNextSave) {
             throw IOException("Simulated save failure")
         }
+        savedLineEndings += lineEnding
         this.content = content
+        this.lineEnding = lineEnding
         revision = NoteRevision.Known("rev2")
         return Note(
             id = id,
@@ -88,6 +102,7 @@ private class FakeNoteStoragePort(
             modifiedAt = Instant.ofEpochMilli(2000L),
             tags = emptySet(),
             revision = revision,
+            lineEnding = lineEnding,
         )
     }
 
@@ -99,13 +114,19 @@ private class FakeNoteStoragePort(
             modifiedAt = Instant.ofEpochMilli(2000L),
             tags = emptySet(),
             revision = revision,
+            lineEnding = lineEnding,
         )
         return RelocationOutcome(note = renamed, linksUpdated = 0, linksFailed = 0)
     }
 
     override suspend fun discardNote(id: NoteId, expectedRevision: NoteRevision) = Unit
 
-    override suspend fun saveConflictCopy(id: NoteId, content: String, previous: ConflictCopy?): ConflictCopy =
+    override suspend fun saveConflictCopy(
+        id: NoteId,
+        content: String,
+        previous: ConflictCopy?,
+        lineEnding: LineEnding,
+    ): ConflictCopy =
         ConflictCopy(id = NoteId(id.vaultId, NotePath("conflict.md")), revision = revision)
 
     override suspend fun discardConflictCopy(id: NoteId, copy: ConflictCopy) = Unit
@@ -268,6 +289,75 @@ class NoteBufferContractTest {
             assertEquals(WeaveResult.SaveFailed, result)
             assertEquals("Base user", session.buffer.snapshot())
             assertEquals(TextRange(2, 6), session.buffer.selection)
+        } finally {
+            sessionScope.cancel()
+        }
+    }
+
+    @Test
+    fun noteBufferNormalizesCrlfAndLoneCrOnInitAndReplaceRange() {
+        val buffer = NoteBuffer(initialText = "first\r\nsecond\rthird")
+        assertEquals("first\nsecond\nthird", buffer.snapshot())
+        assertFalse('\r' in buffer.snapshot())
+
+        buffer.setSelection(TextRange(5, 5))
+        buffer.replaceRange(5, 5, "\r\npasted\rline", isolateUndo = true)
+        assertEquals("first\npasted\nline\nsecond\nthird", buffer.snapshot())
+        assertEquals(TextRange(17, 17), buffer.selection)
+        assertFalse('\r' in buffer.snapshot())
+
+        buffer.undo()
+        assertEquals("first\nsecond\nthird", buffer.snapshot())
+        buffer.redo()
+        assertEquals("first\npasted\nline\nsecond\nthird", buffer.snapshot())
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun noteSessionLoadsCrlfCleanlyPreservesLineEndingOnSaveAndResolvesAnchorsAndOutline() = runTest {
+        val noteId = NoteId(VaultId("vault"), NotePath("crlf.md"))
+        val normalized = "# Heading\n\nBody paragraph\n## Subheading\nMore text"
+        val storage = FakeNoteStoragePort(
+            initialContent = normalized,
+            initialLineEnding = LineEnding.CRLF,
+        )
+        val wiki = FakeNoteWikiPort()
+        val prefs = MutableStateFlow(NoteEditorPrefs())
+        val anchor = PassageAnchor(revision = "rev1", start = 11, end = 25)
+
+        val sessionScope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher(testScheduler))
+        try {
+            val session = NoteSession(
+                scope = sessionScope,
+                notes = storage,
+                index = wiki,
+                prefs = prefs,
+                initialId = noteId,
+                isNewNote = false,
+                passage = anchor,
+            )
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { session.uiState.collect {} }
+            advanceUntilIdle()
+
+            assertEquals(NoteLoad.Ready, session.uiState.value.load)
+            assertEquals(NotePersist.Clean, session.uiState.value.persist)
+            assertEquals(11, session.uiState.value.passageStart)
+            assertEquals(normalized, session.buffer.snapshot())
+            assertEquals(
+                listOf("Heading", "Subheading"),
+                MarkdownOutline.headings(session.buffer.snapshot()).map { it.title },
+            )
+
+            session.buffer.replaceRange(normalized.length, normalized.length, "\r\nExtra")
+            runCurrent()
+            assertEquals(NotePersist.Dirty, session.uiState.value.persist)
+            assertFalse('\r' in session.buffer.snapshot())
+
+            session.retrySave()
+            advanceUntilIdle()
+
+            assertEquals(NotePersist.Clean, session.uiState.value.persist)
+            assertEquals(listOf(LineEnding.CRLF), storage.savedLineEndings)
         } finally {
             sessionScope.cancel()
         }
