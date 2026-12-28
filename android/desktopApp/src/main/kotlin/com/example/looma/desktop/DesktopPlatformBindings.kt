@@ -76,6 +76,7 @@ class DesktopPlatformBindings(
     },
     val localInferenceDelegate: LocalInferenceRuntime? = null,
     val localEmbeddingDelegate: EmbeddingRuntime? = null,
+    val systemMemoryMonitor: SystemMemoryMonitor = DesktopSystemMemoryMonitor(),
 ) : LoomaPlatformBindings {
     override val vaults: VaultProvider
         get() = vaultProvider
@@ -85,8 +86,6 @@ class DesktopPlatformBindings(
         httpInferenceEndpoint = true,
         httpEmbeddingEndpoint = true,
     )
-
-    val systemMemoryMonitor: SystemMemoryMonitor = DesktopSystemMemoryMonitor()
 
     val localModelSession: LocalModelSession = LocalModelSession(systemMemoryMonitor)
 
@@ -249,6 +248,7 @@ class DesktopPlatformBindings(
         }
         runCatching { embeddingRuntime.close() }
         runCatching { httpClient.close() }
+        runCatching { systemMemoryMonitor.close() }
     }
 }
 

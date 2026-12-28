@@ -154,6 +154,7 @@ class LoomaGraph(
             AgentProviderRepository(
                 store = store,
                 client = providerCatalogClient,
+                scope = appScope,
             )
         }
     }
