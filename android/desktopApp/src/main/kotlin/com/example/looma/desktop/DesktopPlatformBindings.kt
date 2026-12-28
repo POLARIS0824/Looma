@@ -1,5 +1,6 @@
 package com.example.looma.desktop
 
+import com.example.looma.LocalAiCapabilities
 import com.example.looma.LoomaGraph
 import com.example.looma.LoomaPlatformBindings
 import com.example.looma.core.http.createLoomaHttpClient
@@ -9,7 +10,6 @@ import com.example.looma.core.index.NoteIndex
 import com.example.looma.core.index.db.IndexDatabase
 import com.example.looma.core.localmodel.DesktopEmbeddingConfig
 import com.example.looma.core.localmodel.DesktopEmbeddingRuntime
-import com.example.looma.core.localmodel.DesktopModelDownloadWorkPort
 import com.example.looma.core.localmodel.DesktopSystemMemoryMonitor
 import com.example.looma.core.localmodel.EmbeddingRuntime
 import com.example.looma.core.localmodel.LocalModelSession
@@ -27,9 +27,7 @@ import com.example.looma.feature.agent.data.AgentRuntime
 import com.example.looma.feature.agent.data.createBundledSkillSource
 import com.example.looma.feature.agent.data.local.DesktopLocalInferenceConfig
 import com.example.looma.feature.agent.data.local.DesktopLocalInferenceRuntime
-import com.example.looma.feature.agent.data.local.GenerationModelCatalog
 import com.example.looma.feature.agent.data.local.LocalInferenceRuntime
-import com.example.looma.feature.agent.data.local.LocalModelRepository
 import com.example.looma.feature.agent.data.memory.SqliteMemoryService
 import com.example.looma.feature.agent.data.provider.AgentModelFactory
 import com.example.looma.feature.agent.data.session.AgentSessionDatabase
@@ -37,6 +35,7 @@ import com.example.looma.feature.agent.data.session.KmpRoomSessionService
 import com.example.looma.feature.search.api.NoteSearch
 import com.example.looma.feature.search.data.semantic.DesktopSemanticWorkPort
 import com.example.looma.feature.search.data.semantic.SemanticSearchRepository
+import com.example.looma.feature.search.data.semantic.VectorSpaceKey
 import com.example.looma.feature.sync.data.DesktopSyncWorkPort
 import com.example.looma.feature.sync.data.SyncDatabase
 import com.example.looma.feature.sync.data.SyncPreferences
@@ -78,11 +77,15 @@ class DesktopPlatformBindings(
     override val vaults: VaultProvider
         get() = vaultProvider
 
+    override val localAiCapabilities: LocalAiCapabilities = LocalAiCapabilities(
+        bundledModelDownloads = false,
+        httpInferenceEndpoint = true,
+        httpEmbeddingEndpoint = true,
+    )
+
     val systemMemoryMonitor: SystemMemoryMonitor = DesktopSystemMemoryMonitor()
 
     val localModelSession: LocalModelSession = LocalModelSession(systemMemoryMonitor)
-
-    val generationModelCatalog: GenerationModelCatalog = GenerationModelCatalog(systemMemoryMonitor)
 
     val builtInSkills: SkillSource by lazy { createBundledSkillSource(appPaths) }
 
@@ -148,14 +151,14 @@ class DesktopPlatformBindings(
             files = noteFiles,
             session = localModelSession,
             scope = appScope,
-            workFactory = { _, store ->
+            workFactory = { _, _ ->
                 DesktopSemanticWorkPort(
                     runner = workRunner,
                     currentVault = vaultProvider.currentVault,
                     requireCurrentVault = { vaultProvider.requireCurrentVault() },
-                    store = store,
+                    storeProvider = { repository.store },
                     modelIsReady = { embeddingRuntime.isReady },
-                    downloadModel = { _ -> },
+                    downloadModel = null,
                     rebuildIndex = { target, incremental, onProgress ->
                         repository.rebuildIndex(target, incremental, onProgress)
                     },
@@ -164,7 +167,18 @@ class DesktopPlatformBindings(
             },
             embedderFactory = { embeddingRuntime },
             modelAvailable = { embeddingRuntime.isReady },
+            vectorSpaceId = {
+                val config = localEmbeddingConfig()
+                if (config == null) {
+                    VectorSpaceKey("unconfigured", EmbeddingRuntime.DIMENSIONS).fileKey()
+                } else {
+                    VectorSpaceKey(config.modelId, config.dimensions).fileKey()
+                }
+            },
         )
+        localAiPreferences.addOnEmbeddingSettingsChangedListener {
+            repository.notifyModelChanged()
+        }
         return repository
     }
 
@@ -186,26 +200,6 @@ class DesktopPlatformBindings(
             notes = notes,
             syncStateDao = syncDatabaseLazy.value.syncStateDao(),
             s3Client = s3Client,
-        )
-        return repository
-    }
-
-    override fun createLocalModelRepository(): LocalModelRepository {
-        lateinit var repository: LocalModelRepository
-        val workPort = DesktopModelDownloadWorkPort(
-            runner = workRunner,
-            runDownload = { specId, onProgress ->
-                repository.runDownload(specId, onProgress)
-            },
-            titleForModel = { specId ->
-                generationModelCatalog.spec(specId)?.name ?: specId
-            },
-        )
-        repository = LocalModelRepository(
-            appPaths = appPaths,
-            scope = appScope,
-            catalog = generationModelCatalog,
-            workPort = workPort,
         )
         return repository
     }

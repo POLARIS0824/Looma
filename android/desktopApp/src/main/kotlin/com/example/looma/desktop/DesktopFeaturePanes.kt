@@ -31,16 +31,20 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.looma.LoomaGraph
+import com.example.looma.core.localmodel.DesktopEmbeddingConfig
 import com.example.looma.core.localmodel.EmbeddingRuntime
 import com.example.looma.core.vault.VaultStatus
 import com.example.looma.feature.agent.data.AgentRunUpdate
+import com.example.looma.feature.agent.data.local.DesktopLocalAiConnectionTester
+import com.example.looma.feature.agent.data.local.DesktopLocalInferenceConfig
 import com.example.looma.feature.agent.domain.AgentMessage
 import com.example.looma.feature.agent.domain.AgentMessageRole
 import com.example.looma.feature.agent.domain.AgentModelChoice
 import com.example.looma.feature.agent.domain.AgentSessionSummary
-import com.example.looma.feature.agent.domain.LocalModelState
 import com.example.looma.feature.agent.domain.ON_DEVICE_CONNECTION_ID
 import com.example.looma.feature.agent.domain.ProviderConnection
 import com.example.looma.feature.agent.domain.ProviderModel
@@ -66,13 +70,11 @@ internal fun DesktopAgentPane(
     val scope = rememberCoroutineScope()
     val agentRuntime = graph.agentRuntime
     val providerRepo = graph.agentProviderRepository
-    val localModelRepo = graph.localModelRepository
     val vaultStatus by vaultProvider.status.collectAsState()
     val currentVault = (vaultStatus as? VaultStatus.Ready)?.vault
 
     val connections by (providerRepo?.connections?.collectAsState() ?: remember { mutableStateOf(emptyList()) })
     val selection by (providerRepo?.selection?.collectAsState() ?: remember { mutableStateOf(null) })
-    val localEntries by (localModelRepo?.entries?.collectAsState() ?: remember { mutableStateOf(emptyList()) })
     val localAiSettings by (localAiPreferences?.settings?.collectAsState()
         ?: remember { mutableStateOf(DesktopLocalAiSettings()) })
 
@@ -324,11 +326,10 @@ internal fun DesktopAgentPane(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    OutlinedTextField(
+                    DesktopSecretTextField(
                         value = apiKey,
                         onValueChange = { apiKey = it },
-                        label = { Text("API Key") },
-                        singleLine = true,
+                        label = "API Key",
                         modifier = Modifier.fillMaxWidth(),
                     )
                     OutlinedTextField(
@@ -444,6 +445,10 @@ internal fun DesktopAgentPane(
                 var embDim by remember(localAiSettings) {
                     mutableStateOf(localAiSettings.embeddingDimensions.toString())
                 }
+                var testingInference by remember { mutableStateOf(false) }
+                var testingEmbedding by remember { mutableStateOf(false) }
+                var inferenceTestResult by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+                var embeddingTestResult by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
 
                 Column(
                     modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
@@ -464,11 +469,10 @@ internal fun DesktopAgentPane(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    OutlinedTextField(
+                    DesktopSecretTextField(
                         value = infKey,
                         onValueChange = { infKey = it },
-                        label = { Text("Inference API Key (optional)") },
-                        singleLine = true,
+                        label = "Inference API Key (optional)",
                         modifier = Modifier.fillMaxWidth(),
                     )
                     OutlinedTextField(
@@ -478,6 +482,51 @@ internal fun DesktopAgentPane(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedButton(
+                            enabled = !testingInference && infUrl.isNotBlank(),
+                            onClick = {
+                                testingInference = true
+                                inferenceTestResult = null
+                                onError(null)
+                                scope.launch {
+                                    val result = DesktopLocalAiConnectionTester.testInference(
+                                        httpClient = graph.httpClient,
+                                        config = DesktopLocalInferenceConfig(
+                                            baseUrl = infUrl.trim(),
+                                            apiKey = infKey.trim(),
+                                            modelIdOverride = infModel.trim().ifEmpty { null },
+                                        ),
+                                    )
+                                    result.onSuccess { message ->
+                                        inferenceTestResult = true to message
+                                        onStatus(message)
+                                    }.onFailure { err ->
+                                        val message = err.message ?: "Inference endpoint test failed"
+                                        inferenceTestResult = false to message
+                                        onError(message)
+                                    }
+                                    testingInference = false
+                                }
+                            },
+                        ) {
+                            Text(if (testingInference) "Testing..." else "Test Inference Endpoint")
+                        }
+                        inferenceTestResult?.let { (ok, message) ->
+                            Text(
+                                text = message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (ok) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.error
+                                },
+                            )
+                        }
+                    }
 
                     HorizontalDivider()
                     Text("Local Embedding Endpoint (Semantic Search & Memory)", style = MaterialTheme.typography.titleMedium)
@@ -495,11 +544,10 @@ internal fun DesktopAgentPane(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    OutlinedTextField(
+                    DesktopSecretTextField(
                         value = embKey,
                         onValueChange = { embKey = it },
-                        label = { Text("Embedding API Key (optional)") },
-                        singleLine = true,
+                        label = "Embedding API Key (optional)",
                         modifier = Modifier.fillMaxWidth(),
                     )
                     OutlinedTextField(
@@ -509,6 +557,55 @@ internal fun DesktopAgentPane(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedButton(
+                            enabled = !testingEmbedding && embUrl.isNotBlank() && embModel.isNotBlank(),
+                            onClick = {
+                                testingEmbedding = true
+                                embeddingTestResult = null
+                                onError(null)
+                                scope.launch {
+                                    val configuredDimensions = embDim.toIntOrNull()
+                                        ?.takeIf { it > 0 }
+                                        ?: EmbeddingRuntime.DIMENSIONS
+                                    val result = DesktopLocalAiConnectionTester.testEmbedding(
+                                        httpClient = graph.httpClient,
+                                        config = DesktopEmbeddingConfig(
+                                            baseUrl = embUrl.trim(),
+                                            modelId = embModel.trim(),
+                                            apiKey = embKey.trim(),
+                                            dimensions = configuredDimensions,
+                                        ),
+                                    )
+                                    result.onSuccess { check ->
+                                        embeddingTestResult = true to check.message
+                                        onStatus(check.message)
+                                    }.onFailure { err ->
+                                        val message = err.message ?: "Embedding endpoint test failed"
+                                        embeddingTestResult = false to message
+                                        onError(message)
+                                    }
+                                    testingEmbedding = false
+                                }
+                            },
+                        ) {
+                            Text(if (testingEmbedding) "Testing..." else "Test Embedding Endpoint")
+                        }
+                        embeddingTestResult?.let { (ok, message) ->
+                            Text(
+                                text = message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (ok) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.error
+                                },
+                            )
+                        }
+                    }
 
                     Button(
                         enabled = localAiPreferences != null,
@@ -536,58 +633,6 @@ internal fun DesktopAgentPane(
                         },
                     ) {
                         Text("Save Local AI Settings")
-                    }
-
-                    if (localEntries.isNotEmpty()) {
-                        HorizontalDivider()
-                        Text("Downloadable Local Models", style = MaterialTheme.typography.titleMedium)
-                        localEntries.forEach { entry ->
-                            Card(modifier = Modifier.fillMaxWidth()) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(12.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(entry.name, style = MaterialTheme.typography.titleSmall)
-                                        Text(
-                                            text = entry.state.toString(),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                    when (entry.state) {
-                                        is LocalModelState.Downloading -> {
-                                            OutlinedButton(
-                                                onClick = {
-                                                    scope.launch { localModelRepo?.cancelDownload(entry.id) }
-                                                },
-                                            ) {
-                                                Text("Cancel")
-                                            }
-                                        }
-                                        LocalModelState.Ready -> {
-                                            OutlinedButton(
-                                                onClick = {
-                                                    scope.launch { localModelRepo?.delete(entry.id) }
-                                                },
-                                            ) {
-                                                Text("Delete")
-                                            }
-                                        }
-                                        else -> {
-                                            Button(
-                                                onClick = {
-                                                    scope.launch { localModelRepo?.download(entry.id) }
-                                                },
-                                            ) {
-                                                Text("Download")
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
                     }
                 }
             }
@@ -724,11 +769,10 @@ internal fun DesktopSyncPane(
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
-        OutlinedTextField(
+        DesktopSecretTextField(
             value = secretKey,
             onValueChange = { secretKey = it },
-            label = { Text("Secret Key") },
-            singleLine = true,
+            label = "Secret Key",
             modifier = Modifier.fillMaxWidth(),
         )
         OutlinedTextField(
@@ -900,11 +944,10 @@ internal fun DesktopImageBedPane(
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
-        OutlinedTextField(
+        DesktopSecretTextField(
             value = secretKey,
             onValueChange = { secretKey = it },
-            label = { Text("Secret Key") },
-            singleLine = true,
+            label = "Secret Key",
             modifier = Modifier.fillMaxWidth(),
         )
         OutlinedTextField(
@@ -978,4 +1021,27 @@ internal fun DesktopImageBedPane(
             }
         }
     }
+}
+
+@Composable
+internal fun DesktopSecretTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+) {
+    var visible by remember { mutableStateOf(false) }
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        singleLine = true,
+        visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+        trailingIcon = {
+            TextButton(onClick = { visible = !visible }) {
+                Text(if (visible) "Hide" else "Show")
+            }
+        },
+        modifier = modifier,
+    )
 }

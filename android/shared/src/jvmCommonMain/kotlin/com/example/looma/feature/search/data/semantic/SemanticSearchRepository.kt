@@ -25,7 +25,10 @@ import com.example.looma.feature.search.domain.semanticChunks
 import java.io.Closeable
 import java.io.File
 import java.security.MessageDigest
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -40,6 +43,27 @@ import kotlinx.coroutines.withContext
 
 typealias SemanticEmbedder = EmbeddingRuntime
 
+data class VectorSpaceKey(
+    val modelId: String,
+    val dimensions: Int,
+) {
+    fun fileKey(): String {
+        val normalizedModel = modelId.trim()
+        val safeDimensions = dimensions.coerceAtLeast(1)
+        val safePrefix = normalizedModel
+            .lowercase()
+            .replace(Regex("[^a-z0-9._-]+"), "_")
+            .trim('_', '.', '-')
+            .take(32)
+            .ifEmpty { "model" }
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest("$normalizedModel|$safeDimensions".toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            .take(16)
+        return "$safePrefix-d$safeDimensions-$digest"
+    }
+}
+
 class SemanticSearchRepository(
     appPaths: AppPaths,
     private val vaults: VaultProvider,
@@ -50,14 +74,18 @@ class SemanticSearchRepository(
     workFactory: (ModelFileDownloader, PassageVectorStore) -> SemanticWorkPort,
     embedderFactory: suspend (ModelFileDownloader) -> EmbeddingRuntime,
     modelAvailable: (ModelFileDownloader) -> Boolean = { it.exists(EmbeddingModelCatalog.MODEL) },
+    private val vectorSpaceId: () -> String = { EmbeddingModelCatalog.VECTOR_SPACE_ID },
 ) : SemanticSearchPort, Closeable {
     private val directory = File(appPaths.noBackupSubdirPath("semantic-search"))
     private val modelFiles = ModelFileDownloader(directory)
+    private val storeLock = ReentrantLock()
+    private var currentSpaceId: String = resolveSpaceId()
+    private var currentStore: PassageVectorStore = openStoreForSpace(currentSpaceId)
 
-    val store = PassageVectorStore(
-        directory.resolve("passages-" + EmbeddingModelCatalog.VECTOR_SPACE_ID + ".db"),
-    )
-    private val work: SemanticWorkPort = workFactory(modelFiles, store)
+    val store: PassageVectorStore
+        get() = activeStore()
+
+    private val work: SemanticWorkPort = workFactory(modelFiles, currentStore)
     private val indexMutex = Mutex()
     private var model: SemanticEmbedder? = null
     var modelAvailable: () -> Boolean = { modelAvailable(modelFiles) }
@@ -79,7 +107,7 @@ class SemanticSearchRepository(
             vaults.currentVault.collect { vault ->
                 val nextId = vault?.id
                 if (lastVaultId != null && lastVaultId != nextId) {
-                    store.evictCache()
+                    evictCache()
                 }
                 lastVaultId = nextId
             }
@@ -88,10 +116,45 @@ class SemanticSearchRepository(
 
     override fun close() {
         closeModel()
-        store.close()
+        val closing = storeLock.withLock { currentStore }
+        closing.close()
     }
 
-    fun evictCache() = store.evictCache()
+    fun evictCache() {
+        val active = storeLock.withLock { currentStore }
+        active.evictCache()
+    }
+
+    suspend fun notifyModelChanged() {
+        withContext(Dispatchers.IO) { activeStore() }
+        releaseModel()
+        work.notifyModelChanged()
+    }
+
+    private fun resolveSpaceId(): String =
+        vectorSpaceId().trim().ifEmpty { EmbeddingModelCatalog.VECTOR_SPACE_ID }
+
+    private fun openStoreForSpace(spaceId: String): PassageVectorStore =
+        PassageVectorStore(directory.resolve("passages-$spaceId.db"))
+
+    private fun activeStore(): PassageVectorStore {
+        val targetSpaceId = resolveSpaceId()
+        val (active, previous) = storeLock.withLock {
+            if (currentSpaceId == targetSpaceId) {
+                currentStore to null
+            } else {
+                val old = currentStore
+                val next = openStoreForSpace(targetSpaceId)
+                currentSpaceId = targetSpaceId
+                currentStore = next
+                next to old
+            }
+        }
+        if (previous != null) {
+            runCatching { previous.close() }
+        }
+        return active
+    }
 
     suspend fun enqueueModelDownload() = work.enqueueDownload()
 
@@ -132,9 +195,10 @@ class SemanticSearchRepository(
         val paths = (change.removed + change.upserts.map { it.id.path }).distinct()
         if (paths.isEmpty()) return
         val shouldEnqueue = withContext(Dispatchers.IO) {
-            if (!store.enabled(change.vault.id)) return@withContext false
-            store.mark(change.vault.id, paths)
-            store.hasPending(change.vault.id)
+            val activeStore = activeStore()
+            if (!activeStore.enabled(change.vault.id)) return@withContext false
+            activeStore.mark(change.vault.id, paths)
+            activeStore.hasPending(change.vault.id)
         }
         if (!shouldEnqueue) return
         if (!modelAvailable()) return
@@ -156,11 +220,12 @@ class SemanticSearchRepository(
                     val vault = vaults.currentVault.first()?.takeIf(target::matches)
                         ?: throw SemanticVaultChangedException()
                     val rootDir = File(vault.rootPath).canonicalFile
+                    val activeStore = activeStore()
                     try {
-                        if (incremental && store.initialized(vault.id)) {
-                            updatePending(vault, rootDir, onProgress)
+                        if (incremental && activeStore.initialized(vault.id)) {
+                            updatePending(activeStore, vault, rootDir, onProgress)
                         } else {
-                            rebuildIndex(vault, rootDir, onProgress)
+                            rebuildIndex(activeStore, vault, rootDir, onProgress)
                         }
                     } finally {
                         withContext(NonCancellable) { session.release(LocalModelSession.Model.Embedding) }
@@ -172,21 +237,26 @@ class SemanticSearchRepository(
         }
     }
 
-    private suspend fun rebuildIndex(vault: Vault, rootDir: File, onProgress: suspend (Int, Int) -> Unit) {
+    private suspend fun rebuildIndex(
+        activeStore: PassageVectorStore,
+        vault: Vault,
+        rootDir: File,
+        onProgress: suspend (Int, Int) -> Unit,
+    ) {
         if (!modelAvailable()) throw SemanticModelMissingException()
         val tree = files.scan(vault)
         val candidates = tree.notes.entries.map { (path, fingerprint) -> NoteId(vault.id, path) to fingerprint }
-        val existingFingerprints = store.fingerprints(vault.id)
+        val existingFingerprints = activeStore.fingerprints(vault.id)
         val checkActive = coroutineContext::ensureActive
         onProgress(0, candidates.size)
         for ((index, entry) in candidates.withIndex()) {
             checkActive()
             val (id, fingerprint) = entry
-            if (existingFingerprints[id.path] != fingerprint || store.isSkipped(id)) {
+            if (existingFingerprints[id.path] != fingerprint || activeStore.isSkipped(id)) {
                 try {
-                    updateNote(id, vault, rootDir, fingerprint, checkActive)
+                    updateNote(activeStore, id, vault, rootDir, fingerprint, checkActive)
                 } catch (_: SemanticIndexIncompleteException) {
-                    store.mark(vault.id, listOf(id.path))
+                    activeStore.mark(vault.id, listOf(id.path))
                 }
             }
             onProgress(index + 1, candidates.size)
@@ -194,31 +264,37 @@ class SemanticSearchRepository(
         if (!SemanticVaultTarget(vault).matches(vaults.currentVault.first())) throw SemanticVaultChangedException()
         checkActive()
         if (tree.complete) {
-            store.prune(vault.id, candidates.map { it.first }.toSet(), checkActive)
+            activeStore.prune(vault.id, candidates.map { it.first }.toSet(), checkActive)
         }
-        store.setPartial(vault.id, !tree.complete)
-        updatePending(vault, rootDir, onProgress)
-        store.complete(vault.id)
-        store.markInitialized(vault.id)
+        activeStore.setPartial(vault.id, !tree.complete)
+        updatePending(activeStore, vault, rootDir, onProgress)
+        activeStore.complete(vault.id)
+        activeStore.markInitialized(vault.id)
     }
 
-    private suspend fun updatePending(vault: Vault, rootDir: File, onProgress: suspend (Int, Int) -> Unit) {
+    private suspend fun updatePending(
+        activeStore: PassageVectorStore,
+        vault: Vault,
+        rootDir: File,
+        onProgress: suspend (Int, Int) -> Unit,
+    ) {
         val checkActive = coroutineContext::ensureActive
-        val dirty = store.dirty(vault.id)
+        val dirty = activeStore.dirty(vault.id)
         for ((index, entry) in dirty.entries.withIndex()) {
             checkActive()
             val id = NoteId(vault.id, entry.key)
             try {
-                updateNote(id, vault, rootDir, expected = null, checkActive = checkActive)
-                store.clearDirty(id, entry.value)
+                updateNote(activeStore, id, vault, rootDir, expected = null, checkActive = checkActive)
+                activeStore.clearDirty(id, entry.value)
             } catch (_: SemanticIndexIncompleteException) {
-                store.mark(vault.id, listOf(id.path))
+                activeStore.mark(vault.id, listOf(id.path))
             }
             onProgress(index + 1, dirty.size)
         }
     }
 
     private suspend fun updateNote(
+        activeStore: PassageVectorStore,
         id: NoteId,
         vault: Vault,
         rootDir: File,
@@ -230,17 +306,17 @@ class SemanticSearchRepository(
                 if (!SemanticVaultTarget(vault).matches(vaults.currentVault.first())) {
                     throw SemanticVaultChangedException()
                 }
-                store.remove(id)
-                store.markSkipped(id, false)
+                activeStore.remove(id)
+                activeStore.markSkipped(id, false)
             }
             ReadOutcome.Unreadable -> {
-                store.remove(id)
-                store.markSkipped(id, File(rootDir, id.path.relativePath).exists())
+                activeStore.remove(id)
+                activeStore.markSkipped(id, File(rootDir, id.path.relativePath).exists())
             }
             ReadOutcome.Changed -> throw SemanticIndexIncompleteException()
             is ReadOutcome.Loaded -> {
                 val note = outcome.note
-                if (!store.current(id, note.revision)) {
+                if (!activeStore.current(id, note.revision)) {
                     val chunks = semanticChunks(note.content, checkActive)
                     val title = id.path.relativePath.substringAfterLast('/').removeMarkdownSuffix().cappedForModel(128)
                     fun prompt(chunk: SemanticChunk): String {
@@ -253,7 +329,7 @@ class SemanticSearchRepository(
                     } else {
                         withModel { it.dimensions }
                     }
-                    store.replace(
+                    activeStore.replace(
                         id = id,
                         revision = note.revision,
                         fingerprint = note.fingerprint,
@@ -278,7 +354,7 @@ class SemanticSearchRepository(
                         dimensions = dimensions,
                     )
                 }
-                store.markSkipped(id, false)
+                activeStore.markSkipped(id, false)
             }
         }
     }
@@ -292,7 +368,8 @@ class SemanticSearchRepository(
             if (candidates.isEmpty()) return@withContext emptyList()
             val effectiveLimit = limit.coerceIn(1, SemanticSearchPort.MAX_RESULTS)
             val vault = vaults.requireCurrentVault()
-            if (!store.hasDocuments(vault.id)) throw SemanticIndexMissingException()
+            val activeStore = activeStore()
+            if (!activeStore.hasDocuments(vault.id)) throw SemanticIndexMissingException()
             val ids = candidates.asSequence().map { it.id }.filter { it.vaultId == vault.id }.toSet()
             if (ids.isEmpty()) return@withContext emptyList()
             val (queryVector, expectedDimensions) = withModel(releaseWhenIdle = true) { embedder ->
@@ -311,17 +388,30 @@ class SemanticSearchRepository(
                 checkActive()
                 val needed = effectiveLimit - results.size
                 val rankLimit = minOf(remainingIds.size, maxOf(needed * 2, needed + OVERFETCH_BUFFER))
-                val ranked = store.rank(
-                    vaultId = vault.id,
-                    query = queryVector,
-                    ids = remainingIds,
-                    limit = rankLimit,
-                    checkActive = checkActive,
-                )
+                val ranked = try {
+                    activeStore.rank(
+                        vaultId = vault.id,
+                        query = queryVector,
+                        ids = remainingIds,
+                        limit = rankLimit,
+                        checkActive = checkActive,
+                    )
+                } catch (_: VectorDimensionMismatchException) {
+                    activeStore.clearVault(vault.id)
+                    if (supported && modelAvailable()) {
+                        try {
+                            work.enqueueIndex()
+                        } catch (cancel: CancellationException) {
+                            throw cancel
+                        } catch (_: Exception) {
+                        }
+                    }
+                    throw SemanticIndexMissingException()
+                }
                 if (!checkedMissing) {
                     checkedMissing = true
-                    if (store.initialized(vault.id)) {
-                        stale += store.missing(vault.id, ids, checkActive).filterNot(store::isSkipped)
+                    if (activeStore.initialized(vault.id)) {
+                        stale += activeStore.missing(vault.id, ids, checkActive).filterNot(activeStore::isSkipped)
                     }
                 }
                 if (ranked.isEmpty()) break
@@ -348,7 +438,7 @@ class SemanticSearchRepository(
             }
             if (!SemanticVaultTarget(vault).matches(vaults.currentVault.first())) return@withContext emptyList()
             if (stale.isNotEmpty()) {
-                store.mark(vault.id, stale.map { it.path }, replaceTicket = false)
+                activeStore.mark(vault.id, stale.map { it.path }, replaceTicket = false)
                 work.enqueueUpdates(vault)
             }
             results

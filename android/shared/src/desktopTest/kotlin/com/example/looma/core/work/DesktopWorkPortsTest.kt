@@ -170,4 +170,64 @@ class DesktopWorkPortsTest {
             tempDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun desktopSemanticWorkPortUsesEndpointReadinessAndReactsToStoreSwitch() = runBlocking {
+        val tempDir = Files.createTempDirectory("looma-desktop-semantic-endpoint-").toFile()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val runner = DesktopWorkRunner(parentScope = scope, delayFn = {})
+        val storeA = PassageVectorStore(File(tempDir, "passages-a.db"))
+        val storeB = PassageVectorStore(File(tempDir, "passages-b.db"))
+        var activeStore = storeA
+        var configured = false
+        val vault = Vault(VaultId("v-ep"), tempDir.absolutePath)
+        val vaultFlow = MutableStateFlow<Vault?>(vault)
+        try {
+            val port = DesktopSemanticWorkPort(
+                runner = runner,
+                currentVault = vaultFlow,
+                requireCurrentVault = { vault },
+                storeProvider = { activeStore },
+                modelIsReady = { configured },
+                downloadModel = null,
+                rebuildIndex = { _, _, _ -> },
+            )
+
+            assertEquals(SemanticWorkState.Idle, withTimeout(5_000) { port.modelState.first() })
+            var threwMissing = false
+            try {
+                port.enqueueDownload()
+            } catch (_: com.example.looma.feature.search.data.semantic.SemanticModelMissingException) {
+                threwMissing = true
+            }
+            assertTrue(threwMissing)
+
+            configured = true
+            storeA.complete(vault.id)
+            storeA.markInitialized(vault.id)
+            port.notifyModelChanged()
+            assertEquals(
+                SemanticWorkState.Ready,
+                withTimeout(5_000) { port.modelState.first { it == SemanticWorkState.Ready } },
+            )
+            assertEquals(
+                SemanticWorkState.Ready,
+                withTimeout(5_000) { port.indexState.first { it == SemanticWorkState.Ready } },
+            )
+
+            activeStore = storeB
+            port.notifyModelChanged()
+            assertEquals(
+                SemanticWorkState.Idle,
+                withTimeout(5_000) { port.indexState.first { it == SemanticWorkState.Idle } },
+            )
+            assertFalse(withTimeout(5_000) { port.hasIndex.first { !it } })
+        } finally {
+            runner.close()
+            storeA.close()
+            storeB.close()
+            scope.cancel()
+            tempDir.deleteRecursively()
+        }
+    }
 }

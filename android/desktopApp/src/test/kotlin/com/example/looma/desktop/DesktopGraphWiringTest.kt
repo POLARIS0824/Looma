@@ -1,18 +1,26 @@
 package com.example.looma.desktop
 
+import com.example.looma.LocalAiCapabilities
 import com.example.looma.core.storage.AppPaths
 import com.example.looma.feature.imagebed.api.ImageInsertResult
 import com.example.looma.feature.imagebed.api.PickedMedia
 import com.example.looma.feature.search.api.NoteSearchOutcome
+import com.example.looma.feature.search.data.semantic.SemanticModelMissingException
+import com.example.looma.feature.search.data.semantic.SemanticWorkState
 import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -42,8 +50,28 @@ class DesktopGraphWiringTest {
             assertNotNull(graph.imageBedPreferences)
             assertNotNull(graph.imageInserter)
             assertNotNull(graph.agentProviderRepository)
-            assertNotNull(graph.localModelRepository)
+            assertNull(graph.localModelRepository)
+            assertEquals(
+                LocalAiCapabilities(
+                    bundledModelDownloads = false,
+                    httpInferenceEndpoint = true,
+                    httpEmbeddingEndpoint = true,
+                ),
+                graph.localAiCapabilities,
+            )
             assertNotNull(graph.agentRuntime)
+
+            val semantic = graph.semanticSearch!!
+            assertEquals(SemanticWorkState.Idle, withTimeout(5_000) { semantic.modelState.first() })
+            var threwMissing = false
+            try {
+                semantic.enqueueModelDownload()
+            } catch (_: SemanticModelMissingException) {
+                threwMissing = true
+            }
+            assertTrue(threwMissing)
+
+            val initialStoreFile = semantic.store.databaseFile
 
             bindings.localAiPreferences.save(
                 DesktopLocalAiSettings(
@@ -57,6 +85,30 @@ class DesktopGraphWiringTest {
                     embeddingDimensions = 768,
                 ),
             )
+            assertEquals(
+                SemanticWorkState.Ready,
+                withTimeout(5_000) { semantic.modelState.first { it == SemanticWorkState.Ready } },
+            )
+            val store768 = semantic.store.databaseFile
+            assertNotEquals(initialStoreFile, store768)
+
+            bindings.localAiPreferences.save(
+                bindings.localAiPreferences.currentSettings().copy(
+                    embeddingModelId = "mxbai-embed-large:latest",
+                    embeddingDimensions = 1024,
+                ),
+            )
+            val store1024 = semantic.store.databaseFile
+            assertNotEquals(store768, store1024)
+            assertFalse(store1024.name.contains(":"))
+
+            bindings.localAiPreferences.save(
+                bindings.localAiPreferences.currentSettings().copy(
+                    embeddingModelId = "nomic-embed-text",
+                    embeddingDimensions = 768,
+                ),
+            )
+            assertEquals(store768, semantic.store.databaseFile)
             val infConfig = bindings.localInferenceConfig()
             val embConfig = bindings.localEmbeddingConfig()
             assertNotNull(infConfig)
