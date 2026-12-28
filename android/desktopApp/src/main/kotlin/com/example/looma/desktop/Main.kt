@@ -39,6 +39,7 @@ import com.example.looma.core.storage.AppPaths
 import com.example.looma.core.storage.LoomaPreferencesDataStore
 import com.example.looma.core.ui.theme.LoomaTheme
 import com.example.looma.feature.note.data.NoteEditorPreferences
+import com.example.looma.feature.settings.data.AppearanceSettings
 import com.example.looma.shared.resources.Res
 import com.example.looma.shared.resources.app_name
 import com.example.looma.shared.resources.desktop_menu_clear_selection
@@ -75,6 +76,7 @@ import kotlin.system.exitProcess
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.compose.resources.stringResource
@@ -157,6 +159,9 @@ fun main(args: Array<String>) {
         )
     }
     val language by localePreferences.language.collectAsState(initial = AppLanguage.System)
+    val appearance by remember(graph) {
+        graph.appearancePreferences?.appearance ?: flowOf(AppearanceSettings(isLoaded = true))
+    }.collectAsState(initial = AppearanceSettings())
 
     var windowVisible by remember { mutableStateOf(true) }
     var zoomScale by remember { mutableFloatStateOf(initialWindowData.zoomScale) }
@@ -417,7 +422,10 @@ fun main(args: Array<String>) {
             }
 
             CompositionLocalProvider(LocalDensity provides scaledDensity) {
-                LoomaTheme {
+                LoomaTheme(
+                    dynamicColor = appearance.dynamicColor,
+                    preset = appearance.themePreset,
+                ) {
                     DesktopShell(
                         graph = graph,
                         vaultProvider = vaultProvider,

@@ -116,16 +116,23 @@ class LoomaApp : Application(), SingletonImageLoader.Factory {
 
     val home by lazy { HomeModule(notes, noteIndex, vaultStorage) }
     val note by lazy { NoteModule(this, notes, noteIndex, imageBed.inserter) }
-    val settings by lazy { SettingsModule(this, vaults, vaultStorage) }
+    val settings by lazy {
+        SettingsModule(
+            preferences = checkNotNull(graph.appearancePreferences),
+            vaults = vaults,
+            storage = vaultStorage,
+        )
+    }
 
     private val searchLazy = lazy {
         SearchModule(
-            context = this,
             vaults = vaults,
             noteIndex = noteIndex,
             keywordSearcher = graph.keywordSearcher,
             semantic = checkNotNull(graph.semanticSearch),
             noteSearch = graph.noteSearch,
+            history = checkNotNull(graph.searchHistoryRepository),
+            weaveFeedback = checkNotNull(graph.weaveFeedbackStore),
             evictSharedCaches = graph::evictSearchCaches,
         )
     }

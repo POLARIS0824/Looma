@@ -4,25 +4,25 @@ import com.example.looma.core.model.NoteId
 import com.example.looma.core.note.TrashBulkOutcome
 import java.time.Instant
 
-internal data class TrashEntry(
+data class TrashEntry(
     val trashId: String,
     val title: String,
     val originalPath: String,
     val deletedAt: Instant,
 )
 
-internal sealed interface TrashBusy {
+sealed interface TrashBusy {
     data object None : TrashBusy
     data class Row(val trashId: String) : TrashBusy
     data object Bulk : TrashBusy
 }
 
-internal sealed interface TrashConfirm {
+sealed interface TrashConfirm {
     data class DeleteOne(val entry: TrashEntry) : TrashConfirm
     data object EmptyTrash : TrashConfirm
 }
 
-internal sealed interface TrashNotice {
+sealed interface TrashNotice {
     data object Restored : TrashNotice
     data object RestoreFailed : TrashNotice
     data object Deleted : TrashNotice
@@ -33,13 +33,13 @@ internal sealed interface TrashNotice {
     data object UndoFailed : TrashNotice
 }
 
-internal data class TrashMessage(
+data class TrashMessage(
     val notice: TrashNotice,
     val undo: NoteId? = null,
     val generation: Long,
 )
 
-internal data class TrashUiState(
+data class TrashUiState(
     val items: List<TrashEntry> = emptyList(),
     val isLoading: Boolean = true,
     val loadFailed: Boolean = false,

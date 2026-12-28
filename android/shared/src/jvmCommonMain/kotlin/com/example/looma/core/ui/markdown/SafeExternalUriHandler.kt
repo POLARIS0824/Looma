@@ -1,6 +1,5 @@
 package com.example.looma.core.ui.markdown
 
-import android.content.ActivityNotFoundException
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalUriHandler
@@ -9,7 +8,9 @@ import java.net.URI
 import java.net.URISyntaxException
 import java.util.Locale
 
-internal fun safeExternalMarkdownUri(raw: String): String? {
+internal expect fun openExternalUriSafely(delegate: UriHandler, uri: String)
+
+fun safeExternalMarkdownUri(raw: String): String? {
     val trimmed = raw.trim()
     if (trimmed.isEmpty()) return null
     val parsed = try {
@@ -25,21 +26,17 @@ internal fun safeExternalMarkdownUri(raw: String): String? {
     }
 }
 
-internal class SafeExternalUriHandler(
+class SafeExternalUriHandler(
     private val delegate: UriHandler,
 ) : UriHandler {
     override fun openUri(uri: String) {
         val safeUri = safeExternalMarkdownUri(uri) ?: return
-        try {
-            delegate.openUri(safeUri)
-        } catch (_: IllegalArgumentException) {
-        } catch (_: ActivityNotFoundException) {
-        }
+        openExternalUriSafely(delegate, safeUri)
     }
 }
 
 @Composable
-internal fun rememberSafeExternalUriHandler(): UriHandler {
+fun rememberSafeExternalUriHandler(): UriHandler {
     val delegate = LocalUriHandler.current
     return remember(delegate) {
         if (delegate is SafeExternalUriHandler) delegate else SafeExternalUriHandler(delegate)

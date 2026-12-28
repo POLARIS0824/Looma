@@ -1,5 +1,6 @@
 package com.example.looma.feature.note.ui
 
+import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.fadeIn
@@ -49,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -149,7 +151,10 @@ fun NoteRoute(
             latestHandleNavigateUp()
         }
     }
-    val export = rememberDraftExport()
+    val appContext = LocalContext.current.applicationContext
+    val export = rememberDraftExport { message, _ ->
+        Toast.makeText(appContext, message, Toast.LENGTH_LONG).show()
+    }
     val titleBuffer = rememberSaveable(saver = TextFieldState.Saver) { TextFieldState() }
     val buffer = viewModel.buffer
     val controller = remember(buffer) { NoteEditorController(buffer) }

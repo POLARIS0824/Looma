@@ -5,7 +5,7 @@ import com.example.looma.core.model.NoteId
 import com.example.looma.core.model.NotePath
 import com.example.looma.core.model.VaultId
 
-internal sealed interface HomeUndo {
+sealed interface HomeUndo {
     data class RestoreNotes(val trashIds: List<String>, val vaultId: VaultId) : HomeUndo
     data class RenameNote(val id: NoteId, val name: String) : HomeUndo
     data class MoveNotes(val moves: List<MovedNote>) : HomeUndo
@@ -14,15 +14,15 @@ internal sealed interface HomeUndo {
     data class DeleteFolder(val path: FolderPath, val vaultId: VaultId) : HomeUndo
 }
 
-internal data class MovedNote(val id: NoteId, val originalPath: NotePath)
+data class MovedNote(val id: NoteId, val originalPath: NotePath)
 
-internal data class HomeMessage(
+data class HomeMessage(
     val notice: HomeNotice,
     val undo: HomeUndo? = null,
     val generation: Long = 0L,
 )
 
-internal sealed interface HomeNotice {
+sealed interface HomeNotice {
     data class Deleted(val count: Int) : HomeNotice
     data class Moved(val count: Int) : HomeNotice
     data class MovePartial(val succeeded: Int, val failed: Int) : HomeNotice

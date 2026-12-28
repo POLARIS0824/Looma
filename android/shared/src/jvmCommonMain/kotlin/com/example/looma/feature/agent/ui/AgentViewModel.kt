@@ -9,12 +9,11 @@ import com.example.looma.core.model.Vault
 import com.example.looma.core.model.VaultId
 import com.example.looma.core.note.NoteStore
 import com.example.looma.core.vault.VaultRepository
-import com.example.looma.feature.agent.data.AdkAgentRuntime
 import com.example.looma.feature.agent.data.AgentProviderRepository
 import com.example.looma.feature.agent.data.AgentRunUpdate
 import com.example.looma.feature.agent.data.AgentRuntime
 import com.example.looma.feature.agent.data.local.InstalledLocalModel
-import com.example.looma.feature.agent.data.local.LocalModelEngineManager
+import com.example.looma.feature.agent.data.local.LocalInferenceRuntime
 import com.example.looma.feature.agent.data.local.LocalModelRepository
 import com.example.looma.feature.agent.data.toAgentFailure
 import com.example.looma.feature.agent.domain.AgentFailure
@@ -45,10 +44,10 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal class AgentViewModel(
+class AgentViewModel(
     private val repository: AgentProviderRepository,
     private val localModels: LocalModelRepository,
-    private val localEngine: LocalModelEngineManager,
+    private val localEngine: LocalInferenceRuntime,
     private val runtime: AgentRuntime,
     private val vaults: VaultRepository,
     private val notes: NoteStore,
@@ -398,7 +397,7 @@ internal class AgentViewModel(
     private suspend fun applyModels(inputs: ModelInputs) {
         val localOptions = withContext(Dispatchers.IO) {
             inputs.installedLocal.map { installed ->
-                val efforts = if (localEngine.supportsThinking(installed)) {
+                val efforts = if (localEngine.supportsThinking(installed.id)) {
                     ThinkingEffort.entries
                 } else {
                     listOf(ThinkingEffort.OFF)
@@ -621,13 +620,13 @@ internal class AgentViewModel(
     )
 
     companion object {
-        internal const val STREAM_FLUSH_INTERVAL_MS = 50L
+        const val STREAM_FLUSH_INTERVAL_MS = 50L
 
         fun factory(
             repository: AgentProviderRepository,
             localModels: LocalModelRepository,
-            localEngine: LocalModelEngineManager,
-            runtimeFactory: () -> AdkAgentRuntime,
+            localEngine: LocalInferenceRuntime,
+            runtimeFactory: () -> AgentRuntime,
             vaults: VaultRepository,
             notes: NoteStore,
         ): ViewModelProvider.Factory = viewModelFactory {

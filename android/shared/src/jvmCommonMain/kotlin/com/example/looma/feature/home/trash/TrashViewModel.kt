@@ -16,15 +16,15 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-class TrashViewModel internal constructor(
+class TrashViewModel(
     private val notes: NoteStore,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(TrashUiState())
-    internal val uiState: StateFlow<TrashUiState> = _uiState.asStateFlow()
+    val uiState: StateFlow<TrashUiState> = _uiState.asStateFlow()
     private var loadJob: Job? = null
     private var nextGeneration: Long = 0L
 
-    internal fun load() {
+    fun load() {
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, loadFailed = false) }
@@ -41,7 +41,7 @@ class TrashViewModel internal constructor(
         }
     }
 
-    internal fun restore(trashId: String) {
+    fun restore(trashId: String) {
         runAction(TrashBusy.Row(trashId)) {
             try {
                 val restoredId = notes.restoreTrashed(listOf(trashId)).restored.singleOrNull()
@@ -58,7 +58,7 @@ class TrashViewModel internal constructor(
         }
     }
 
-    internal fun undo(id: NoteId) {
+    fun undo(id: NoteId) {
         runAction(TrashBusy.Row(id.path.relativePath)) {
             try {
                 notes.trash(id)
@@ -71,7 +71,7 @@ class TrashViewModel internal constructor(
         }
     }
 
-    internal fun askDelete(entry: TrashEntry) {
+    fun askDelete(entry: TrashEntry) {
         _uiState.update { state ->
             if (state.busy == TrashBusy.None) {
                 state.copy(confirm = TrashConfirm.DeleteOne(entry))
@@ -81,7 +81,7 @@ class TrashViewModel internal constructor(
         }
     }
 
-    internal fun confirmDelete() {
+    fun confirmDelete() {
         val entry = (_uiState.value.confirm as? TrashConfirm.DeleteOne)?.entry ?: return
         _uiState.update { it.copy(confirm = null) }
         runAction(TrashBusy.Row(entry.trashId)) {
@@ -97,7 +97,7 @@ class TrashViewModel internal constructor(
         }
     }
 
-    internal fun askEmpty() {
+    fun askEmpty() {
         _uiState.update { state ->
             if (state.canBulk) {
                 state.copy(confirm = TrashConfirm.EmptyTrash)
@@ -107,7 +107,7 @@ class TrashViewModel internal constructor(
         }
     }
 
-    internal fun confirmEmpty() {
+    fun confirmEmpty() {
         if (_uiState.value.confirm != TrashConfirm.EmptyTrash) return
         _uiState.update { it.copy(confirm = null) }
         val ids = _uiState.value.items.map { it.trashId }
@@ -124,11 +124,11 @@ class TrashViewModel internal constructor(
         }
     }
 
-    internal fun dismissConfirm() {
+    fun dismissConfirm() {
         _uiState.update { it.copy(confirm = null) }
     }
 
-    internal fun restoreAll() {
+    fun restoreAll() {
         val ids = _uiState.value.items.map { it.trashId }
         if (ids.isEmpty()) return
         runAction(TrashBusy.Bulk) {
@@ -143,7 +143,7 @@ class TrashViewModel internal constructor(
         }
     }
 
-    internal fun onMessageShown() {
+    fun onMessageShown() {
         _uiState.update { it.copy(message = null) }
     }
 
@@ -184,7 +184,7 @@ class TrashViewModel internal constructor(
     }
 
     companion object {
-        internal fun factory(notes: NoteStore): ViewModelProvider.Factory = viewModelFactory {
+        fun factory(notes: NoteStore): ViewModelProvider.Factory = viewModelFactory {
             initializer { TrashViewModel(notes) }
         }
     }

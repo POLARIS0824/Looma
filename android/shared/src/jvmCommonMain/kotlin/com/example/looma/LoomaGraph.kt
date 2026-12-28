@@ -23,7 +23,11 @@ import com.example.looma.feature.search.api.NoteSearch
 import com.example.looma.feature.search.data.KeywordFtsStore
 import com.example.looma.feature.search.data.KeywordSearcher
 import com.example.looma.feature.search.data.NoteSearchGateway
+import com.example.looma.feature.search.data.SearchDatabase
+import com.example.looma.feature.search.data.SearchHistoryRepository
 import com.example.looma.feature.search.data.semantic.SemanticSearchRepository
+import com.example.looma.feature.search.data.weave.WeaveFeedbackStore
+import com.example.looma.feature.settings.data.AppearancePreferences
 import com.example.looma.feature.sync.data.SyncRepository
 import io.ktor.client.HttpClient
 import java.io.File
@@ -66,6 +70,12 @@ interface LoomaPlatformBindings {
 
     fun createImageBedPreferences(): ImageBedPreferences? =
         appPaths?.let(::ImageBedPreferences)
+
+    fun createAppearancePreferences(): AppearancePreferences? =
+        appPaths?.let(::AppearancePreferences)
+
+    fun createSearchDatabase(): SearchDatabase? =
+        appPaths?.let(SearchDatabase::build)
 
     fun createImageCompressor(): ImageCompressor = ImageCompressor()
 
@@ -127,6 +137,17 @@ class LoomaGraph(
             keywordSearcher = keywordSearcher,
             semanticSearch = semanticSearch,
         )
+    }
+
+    val appearancePreferences: AppearancePreferences? by lazy { bindings.createAppearancePreferences() }
+
+    private val searchDatabaseLazy = lazy { bindings.createSearchDatabase() }
+    val searchDatabase: SearchDatabase? by searchDatabaseLazy
+    val searchHistoryRepository: SearchHistoryRepository? by lazy {
+        searchDatabase?.let { SearchHistoryRepository(bindings.vaults, it.history()) }
+    }
+    val weaveFeedbackStore: WeaveFeedbackStore? by lazy {
+        searchDatabase?.let { WeaveFeedbackStore(it.weaveFeedback()) }
     }
 
     val imageBedPreferences: ImageBedPreferences? by lazy { bindings.createImageBedPreferences() }
@@ -193,6 +214,9 @@ class LoomaGraph(
         }
         if (keywordFtsStoreLazy.isInitialized()) {
             runCatching { keywordFtsStoreLazy.value?.close() }
+        }
+        if (searchDatabaseLazy.isInitialized()) {
+            runCatching { searchDatabaseLazy.value?.close() }
         }
         if (httpClientLazy.isInitialized()) {
             runCatching { httpClientLazy.value.close() }

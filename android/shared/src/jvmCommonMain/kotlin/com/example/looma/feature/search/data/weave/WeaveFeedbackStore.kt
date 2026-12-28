@@ -5,9 +5,9 @@ import com.example.looma.core.model.NotePath
 import com.example.looma.feature.search.data.WeaveFeedbackDao
 import com.example.looma.feature.search.data.WeaveFeedbackEntity
 
-internal enum class WeaveFeedbackState { Pinned, Hidden }
+enum class WeaveFeedbackState { Pinned, Hidden }
 
-internal class WeaveFeedbackStore internal constructor(
+class WeaveFeedbackStore(
     private val dao: WeaveFeedbackDao,
 ) {
     suspend fun feedbackFor(source: NoteId): Map<NotePath, WeaveFeedbackState> = buildMap {
