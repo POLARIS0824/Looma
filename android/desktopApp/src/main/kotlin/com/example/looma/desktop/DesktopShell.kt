@@ -75,6 +75,7 @@ import com.example.looma.core.ui.navigation.ListDetailSceneStrategy
 import com.example.looma.core.ui.navigation.rememberListDetailSceneStrategy
 import com.example.looma.core.ui.picker.rememberImagePicker
 import com.example.looma.core.vault.VaultStatus
+import com.example.looma.core.vault.VaultWatcher
 import com.example.looma.core.work.ActiveBackgroundWork
 import com.example.looma.core.work.BackgroundWorkStatus
 import com.example.looma.feature.home.HomeSelection
@@ -217,12 +218,14 @@ class DesktopShellActions(
     val onNavigateBack: () -> Unit,
     val onShowShortcuts: () -> Unit,
     val onImportFiles: (List<File>) -> Unit,
+    val onWindowFocusGained: () -> Unit = {},
 )
 
 @Composable
 fun DesktopShell(
     graph: LoomaGraph,
     vaultProvider: DesktopVaultProvider,
+    vaultWatcher: VaultWatcher? = null,
     localAiPreferences: DesktopLocalAiPreferences? = null,
     noteEditorPrefs: Flow<NoteEditorPrefs> = remember { flowOf(NoteEditorPrefs()) },
     activeWorkFlow: StateFlow<List<ActiveBackgroundWork>> = remember { MutableStateFlow(emptyList()) },
@@ -255,18 +258,6 @@ fun DesktopShell(
             },
         )
     }
-    LaunchedEffect(vaultStatus) {
-        if (pathInput.isEmpty()) {
-            val resolved = when (val status = vaultStatus) {
-                is VaultStatus.Ready -> status.vault.rootPath
-                is VaultStatus.Unavailable -> status.vault.rootPath
-                else -> null
-            }
-            if (resolved != null) {
-                pathInput = resolved
-            }
-        }
-    }
     var searchQuery by remember { mutableStateOf("") }
     var semanticMode by remember { mutableStateOf(false) }
     var searchHits by remember { mutableStateOf<List<NoteSearchHit>?>(null) }
@@ -277,7 +268,40 @@ fun DesktopShell(
     var statusNotice by remember { mutableStateOf<String?>(null) }
     var showShortcutsDialog by remember { mutableStateOf(false) }
     var saveTrigger by remember { mutableStateOf(0) }
+    var noteReloadTrigger by remember { mutableStateOf(0) }
     val searchFocusRequester = remember { FocusRequester() }
+    val latestVaultStatus by rememberUpdatedState(vaultStatus)
+    val syncController = remember(graph, vaultWatcher) {
+        DesktopVaultSyncController(
+            graph = graph,
+            vaultWatcher = vaultWatcher,
+            onNotifyActiveNote = { noteReloadTrigger++ },
+            onError = { message ->
+                if (message != null) {
+                    errorMessage = message
+                }
+            },
+        )
+    }
+
+    LaunchedEffect(vaultStatus, syncController) {
+        val resolved = when (val status = vaultStatus) {
+            is VaultStatus.Ready -> status.vault.rootPath
+            is VaultStatus.Unavailable -> status.vault.rootPath
+            else -> null
+        }
+        if (resolved != null && (pathInput.isEmpty() || vaultStatus is VaultStatus.Ready)) {
+            pathInput = resolved
+        }
+        syncController.onVaultStatusChanged(vaultStatus)
+    }
+
+    LaunchedEffect(vaultWatcher, syncController) {
+        val watcher = vaultWatcher ?: return@LaunchedEffect
+        watcher.events.collect { event ->
+            syncController.onWatcherEvent(event, latestVaultStatus)
+        }
+    }
 
     val allNotes = listing?.items.orEmpty()
     val notesById = remember(allNotes) { allNotes.associateBy { it.id } }
@@ -418,12 +442,17 @@ fun DesktopShell(
     val refreshVault: () -> Unit = {
         scope.launch {
             errorMessage = null
-            runCatching {
-                graph.noteIndex.refresh(force = true)
+            if (syncController.onManualRefresh()) {
                 statusNotice = getString(Res.string.desktop_status_vault_refreshed)
-            }.onFailure { err ->
-                errorMessage = err.message ?: getString(Res.string.desktop_error_refresh_vault)
+            } else if (errorMessage == null) {
+                errorMessage = getString(Res.string.desktop_error_refresh_vault)
             }
+        }
+    }
+
+    val handleWindowFocusGained: () -> Unit = {
+        scope.launch {
+            syncController.onWindowFocusGained(latestVaultStatus)
         }
     }
 
@@ -493,6 +522,7 @@ fun DesktopShell(
             onNavigateBack = { navigateBack() },
             onShowShortcuts = { showShortcutsDialog = true },
             onImportFiles = importFiles,
+            onWindowFocusGained = handleWindowFocusGained,
         )
     }
 
@@ -603,6 +633,7 @@ fun DesktopShell(
                     noteEditorPrefs = noteEditorPrefs,
                     isEditing = isEditing,
                     saveTrigger = saveTrigger,
+                    reloadTrigger = noteReloadTrigger,
                     onToggleEdit = { isEditing = !isEditing },
                     onBack = {
                         if (backStack.size > 1) {
@@ -754,7 +785,6 @@ private fun connectVault(
         if (problem != null) {
             onError(problem.toString())
         } else {
-            graph.noteIndex.refresh(force = true)
             onConnected()
         }
     }
@@ -1091,6 +1121,7 @@ internal fun DesktopNoteDetailPane(
     noteEditorPrefs: Flow<NoteEditorPrefs> = remember { flowOf(NoteEditorPrefs()) },
     isEditing: Boolean,
     saveTrigger: Int,
+    reloadTrigger: Int = 0,
     onToggleEdit: () -> Unit,
     onBack: () -> Unit,
     onNoteMoved: (NoteId, NoteId) -> Unit = { _, _ -> },
@@ -1108,6 +1139,7 @@ internal fun DesktopNoteDetailPane(
         isNewNote = isNewNote,
         isEditing = isEditing,
         saveTrigger = saveTrigger,
+        reloadTrigger = reloadTrigger,
         onToggleEdit = onToggleEdit,
         onBack = onBack,
         onNoteMoved = onNoteMoved,
@@ -1131,6 +1163,7 @@ internal fun DesktopNoteDetailPaneContent(
     isNewNote: Boolean = false,
     isEditing: Boolean,
     saveTrigger: Int,
+    reloadTrigger: Int = 0,
     onToggleEdit: () -> Unit,
     onBack: () -> Unit,
     onNoteMoved: (NoteId, NoteId) -> Unit = { _, _ -> },
@@ -1199,6 +1232,14 @@ internal fun DesktopNoteDetailPaneContent(
                     MarkdownEditing.formatState(text, TextSelection(selection.start, selection.end), fences)
                 }
             }
+        }
+    }
+
+    var lastHandledReloadTrigger by remember(session) { mutableStateOf(reloadTrigger) }
+    LaunchedEffect(session, reloadTrigger) {
+        if (reloadTrigger != lastHandledReloadTrigger) {
+            lastHandledReloadTrigger = reloadTrigger
+            session.onStart()
         }
     }
 

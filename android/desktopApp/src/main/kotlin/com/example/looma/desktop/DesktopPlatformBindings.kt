@@ -18,8 +18,10 @@ import com.example.looma.core.note.NoteFiles
 import com.example.looma.core.note.NoteStore
 import com.example.looma.core.s3.S3Client
 import com.example.looma.core.storage.AppPaths
+import com.example.looma.core.vault.DesktopVaultWatcher
 import com.example.looma.core.vault.VaultProvider
 import com.example.looma.core.vault.VaultStorageAccess
+import com.example.looma.core.vault.VaultWatcher
 import com.example.looma.core.work.DesktopWorkRunner
 import com.example.looma.feature.agent.data.AdkAgentRuntime
 import com.example.looma.feature.agent.data.AgentProviderRepository
@@ -60,6 +62,7 @@ class DesktopPlatformBindings(
         scope = appScope,
     ),
     val workRunner: DesktopWorkRunner = DesktopWorkRunner(parentScope = appScope),
+    val vaultWatcher: VaultWatcher = DesktopVaultWatcher(scope = appScope),
     val localAiPreferences: DesktopLocalAiPreferences = DesktopLocalAiPreferences(
         appPaths = appPaths,
         scope = appScope,
@@ -229,6 +232,7 @@ class DesktopPlatformBindings(
     fun createAgentMemoryService(): MemoryService = sqliteMemoryServiceLazy.value
 
     override fun close() {
+        runCatching { vaultWatcher.close() }
         runCatching { workRunner.close() }
         if (sqliteMemoryServiceLazy.isInitialized()) {
             runCatching { sqliteMemoryServiceLazy.value.close() }
