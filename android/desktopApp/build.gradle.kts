@@ -41,10 +41,12 @@ dependencies {
 }
 
 val loomaVersionName = providers.gradleProperty("looma.versionName").get()
+val isWindowsHost = System.getProperty("os.name").orEmpty().lowercase().contains("win")
 
 compose.desktop {
     application {
         mainClass = "com.example.looma.desktop.MainKt"
+        jvmArgs("-Djava.net.useSystemProxies=true")
 
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Exe)
@@ -54,9 +56,7 @@ compose.desktop {
             vendor = "Looma"
             appResourcesRootDir.set(project.layout.projectDirectory.dir("resources"))
 
-            // Explicit jlink module allowlist verified with jdeps --print-module-deps
-            // and :desktopApp:suggestRuntimeModules (plus jdk.crypto.ec for TLS/EC).
-            modules(
+            val baseModules = listOf(
                 "java.desktop",
                 "java.instrument",
                 "java.logging",
@@ -71,6 +71,12 @@ compose.desktop {
                 "jdk.management",
                 "jdk.unsupported",
             )
+            val runtimeModules = if (isWindowsHost) {
+                baseModules + "jdk.crypto.mscapi"
+            } else {
+                baseModules
+            }
+            modules(*runtimeModules.toTypedArray())
 
             windows {
                 iconFile.set(project.layout.projectDirectory.file("resources/windows/Looma.ico"))
@@ -327,7 +333,6 @@ class EmbedWindowsManifestAction(
     }
 }
 
-val isWindowsHost = System.getProperty("os.name").orEmpty().lowercase().contains("win")
 val windowsManifestFile = project.layout.projectDirectory.file("resources/windows/Looma.manifest").asFile
 
 fun configureWindowsManifestEmbedding(taskName: String, binaryVariantDir: String) {

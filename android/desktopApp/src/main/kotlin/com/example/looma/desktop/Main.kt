@@ -65,8 +65,10 @@ import com.example.looma.shared.resources.desktop_tray_show
 import com.example.looma.shared.resources.dialog_save
 import com.example.looma.shared.resources.nav_back
 import java.awt.Frame
+import java.awt.GraphicsEnvironment
 import java.io.File
 import javax.swing.SwingUtilities
+import javax.swing.UIManager
 import kotlin.system.exitProcess
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -100,7 +102,14 @@ private class LoomaTrayIconPainter : Painter() {
     }
 }
 
+internal fun ensureSystemProxiesEnabled() {
+    if (System.getProperty("java.net.useSystemProxies").isNullOrBlank()) {
+        System.setProperty("java.net.useSystemProxies", "true")
+    }
+}
+
 fun main(args: Array<String>) {
+    ensureSystemProxiesEnabled()
     val smokeTestOptions = parseSmokeTestOptions(args)
     if (smokeTestOptions.enabled) {
         val exitCode = runDesktopSmokeTest(logFile = smokeTestOptions.logFile)
@@ -115,6 +124,11 @@ fun main(args: Array<String>) {
     ) {
         is SingleInstanceResult.Primary -> instanceResult.guard
         is SingleInstanceResult.Secondary -> return
+    }
+    if (!GraphicsEnvironment.isHeadless()) {
+        runCatching {
+            UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName())
+        }
     }
     try {
         application {

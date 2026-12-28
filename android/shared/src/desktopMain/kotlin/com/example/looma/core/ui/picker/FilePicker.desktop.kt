@@ -7,15 +7,19 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import com.example.looma.core.note.moveAtomicallyWithRetry
 import com.example.looma.core.vault.VaultStorageAccess
+import java.awt.Dialog
 import java.awt.FileDialog
 import java.awt.Frame
 import java.awt.GraphicsEnvironment
+import java.awt.KeyboardFocusManager
+import java.awt.Window
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FilenameFilter
 import java.nio.file.Files
 import java.util.Locale
 import javax.swing.JFileChooser
+import javax.swing.SwingUtilities
 import javax.swing.filechooser.FileNameExtensionFilter
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
@@ -121,13 +125,15 @@ actual fun rememberDocumentPicker(
     onPicked: (PickedDocumentHandle) -> Unit,
 ): () -> Unit {
     val scope = rememberCoroutineScope()
+    val currentMimeTypes by rememberUpdatedState(mimeTypes)
     val currentOnPicked by rememberUpdatedState(onPicked)
 
     return remember(scope) {
         {
             scope.launch {
+                val allowedExtensions = mimeTypesToAllowedExtensions(currentMimeTypes)
                 val file = withContext(Dispatchers.IO) {
-                    showOpenFileDialog(title = "Select File", allowedExtensions = null)
+                    showOpenFileDialog(title = "Select File", allowedExtensions = allowedExtensions)
                 } ?: return@launch
                 currentOnPicked(DesktopPickedDocumentHandle(file))
             }
@@ -158,6 +164,61 @@ actual fun rememberDirectoryPicker(
 
 internal val IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg", "webp", "gif", "bmp")
 
+internal fun mimeTypesToAllowedExtensions(mimeTypes: List<String>): Set<String>? {
+    if (mimeTypes.isEmpty()) return null
+    val extensions = linkedSetOf<String>()
+    for (raw in mimeTypes) {
+        val normalized = raw.substringBefore(';').trim().lowercase(Locale.ROOT)
+        if (normalized.isEmpty() || normalized == "*/*" || normalized == "*") {
+            return null
+        }
+        val mapped = when (normalized) {
+            "image/*" -> IMAGE_EXTENSIONS
+            "image/png" -> setOf("png")
+            "image/jpeg", "image/jpg" -> setOf("jpg", "jpeg")
+            "image/webp" -> setOf("webp")
+            "image/gif" -> setOf("gif")
+            "image/bmp", "image/x-ms-bmp" -> setOf("bmp")
+            "image/svg+xml" -> setOf("svg")
+            "text/markdown", "text/x-markdown" -> setOf("md", "markdown")
+            "text/plain" -> setOf("txt")
+            "text/html" -> setOf("html", "htm")
+            "text/csv" -> setOf("csv")
+            "text/yaml", "application/yaml", "application/x-yaml" -> setOf("yaml", "yml")
+            "text/xml", "application/xml" -> setOf("xml")
+            "application/json" -> setOf("json")
+            "application/pdf" -> setOf("pdf")
+            "application/zip" -> setOf("zip")
+            else -> return null
+        }
+        extensions.addAll(mapped)
+    }
+    return extensions.takeIf { it.isNotEmpty() }
+}
+
+internal fun <T> runOnSwingEdt(block: () -> T): T {
+    if (SwingUtilities.isEventDispatchThread()) {
+        return block()
+    }
+    var result: T? = null
+    var failure: Throwable? = null
+    SwingUtilities.invokeAndWait {
+        try {
+            result = block()
+        } catch (t: Throwable) {
+            failure = t
+        }
+    }
+    failure?.let { throw it }
+    @Suppress("UNCHECKED_CAST")
+    return result as T
+}
+
+internal fun resolveActiveOwnerWindow(): Window? = runCatching {
+    KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow
+        ?: Window.getWindows().firstOrNull { it.isShowing && it.isDisplayable }
+}.getOrNull()
+
 internal fun shouldUseSwingFileChooser(
     osName: String = System.getProperty("os.name").orEmpty(),
     allowedExtensions: Set<String>?,
@@ -169,43 +230,64 @@ internal fun createExtensionFilter(allowedExtensions: Set<String>): FileNameExte
     return FileNameExtensionFilter(description, *sorted.toTypedArray())
 }
 
+private fun createFileDialog(owner: Window?, title: String, mode: Int): FileDialog = when (owner) {
+    is Dialog -> FileDialog(owner, title, mode)
+    is Frame -> FileDialog(owner, title, mode)
+    else -> FileDialog(null as Frame?, title, mode)
+}
+
 private fun showOpenFileDialog(title: String, allowedExtensions: Set<String>?): File? {
     if (GraphicsEnvironment.isHeadless()) return null
-    if (shouldUseSwingFileChooser(allowedExtensions = allowedExtensions)) {
-        val extensions = allowedExtensions.orEmpty()
-        val chooser = JFileChooser().apply {
-            dialogTitle = title
-            fileSelectionMode = JFileChooser.FILES_ONLY
-            isAcceptAllFileFilterUsed = false
-            fileFilter = createExtensionFilter(extensions)
-        }
-        return if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
-            chooser.selectedFile
+    return runOnSwingEdt {
+        val owner = resolveActiveOwnerWindow()
+        if (shouldUseSwingFileChooser(allowedExtensions = allowedExtensions)) {
+            val extensions = allowedExtensions.orEmpty()
+            val chooser = JFileChooser().apply {
+                dialogTitle = title
+                fileSelectionMode = JFileChooser.FILES_ONLY
+                isAcceptAllFileFilterUsed = false
+                fileFilter = createExtensionFilter(extensions)
+            }
+            if (chooser.showOpenDialog(owner) == JFileChooser.APPROVE_OPTION) {
+                chooser.selectedFile
+            } else {
+                null
+            }
         } else {
-            null
+            val dialog = createFileDialog(owner, title, FileDialog.LOAD)
+            try {
+                if (allowedExtensions != null) {
+                    dialog.filenameFilter = FilenameFilter { _, name ->
+                        val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+                        ext in allowedExtensions
+                    }
+                }
+                dialog.isVisible = true
+                val dir = dialog.directory ?: return@runOnSwingEdt null
+                val file = dialog.file ?: return@runOnSwingEdt null
+                File(dir, file)
+            } finally {
+                dialog.dispose()
+            }
         }
     }
-    val dialog = FileDialog(null as Frame?, title, FileDialog.LOAD)
-    if (allowedExtensions != null) {
-        dialog.filenameFilter = FilenameFilter { _, name ->
-            val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
-            ext in allowedExtensions
-        }
-    }
-    dialog.isVisible = true
-    val dir = dialog.directory ?: return null
-    val file = dialog.file ?: return null
-    return File(dir, file)
 }
 
 private fun showSaveFileDialog(title: String, suggestedFileName: String): File? {
     if (GraphicsEnvironment.isHeadless()) return null
-    val dialog = FileDialog(null as Frame?, title, FileDialog.SAVE)
-    dialog.file = suggestedFileName
-    dialog.isVisible = true
-    val dir = dialog.directory ?: return null
-    val file = dialog.file ?: return null
-    return File(dir, file)
+    return runOnSwingEdt {
+        val owner = resolveActiveOwnerWindow()
+        val dialog = createFileDialog(owner, title, FileDialog.SAVE)
+        try {
+            dialog.file = suggestedFileName
+            dialog.isVisible = true
+            val dir = dialog.directory ?: return@runOnSwingEdt null
+            val file = dialog.file ?: return@runOnSwingEdt null
+            File(dir, file)
+        } finally {
+            dialog.dispose()
+        }
+    }
 }
 
 internal fun readBoundedFile(file: File, maxBytes: Int): PickedFileContent? {
