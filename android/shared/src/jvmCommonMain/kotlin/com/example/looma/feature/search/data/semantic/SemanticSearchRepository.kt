@@ -75,6 +75,7 @@ class SemanticSearchRepository(
     embedderFactory: suspend (ModelFileDownloader) -> EmbeddingRuntime,
     modelAvailable: (ModelFileDownloader) -> Boolean = { it.exists(EmbeddingModelCatalog.MODEL) },
     private val vectorSpaceId: () -> String = { EmbeddingModelCatalog.VECTOR_SPACE_ID },
+    private val recoverFromDimensionMismatch: Boolean = false,
 ) : SemanticSearchPort, Closeable {
     private val directory = File(appPaths.noBackupSubdirPath("semantic-search"))
     private val modelFiles = ModelFileDownloader(directory)
@@ -396,7 +397,8 @@ class SemanticSearchRepository(
                         limit = rankLimit,
                         checkActive = checkActive,
                     )
-                } catch (_: VectorDimensionMismatchException) {
+                } catch (e: VectorDimensionMismatchException) {
+                    if (!recoverFromDimensionMismatch) throw e
                     activeStore.clearVault(vault.id)
                     if (supported && modelAvailable()) {
                         try {

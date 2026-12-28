@@ -195,6 +195,7 @@ class SemanticVectorSpaceIsolationDesktopTest {
             embedderFactory = { embedder },
             modelAvailable = { true },
             vectorSpaceId = { VectorSpaceKey("shared-alias", 4).fileKey() },
+            recoverFromDimensionMismatch = true,
         )
 
         try {

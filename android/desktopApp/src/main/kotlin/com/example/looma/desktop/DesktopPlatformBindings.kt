@@ -175,6 +175,7 @@ class DesktopPlatformBindings(
                     VectorSpaceKey(config.modelId, config.dimensions).fileKey()
                 }
             },
+            recoverFromDimensionMismatch = true,
         )
         localAiPreferences.addOnEmbeddingSettingsChangedListener {
             repository.notifyModelChanged()

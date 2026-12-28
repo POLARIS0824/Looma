@@ -14,6 +14,7 @@ import com.example.looma.core.storage.LoomaPreferencesDataStore
 import com.example.looma.feature.agent.data.local.DesktopLocalInferenceConfig
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,7 +22,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -77,26 +77,12 @@ class DesktopLocalAiPreferences(
     private val dataStore: DataStore<Preferences> = LoomaPreferencesDataStore.getOrCreate(appPaths, STORE_NAME)
     private val mutableSettings = MutableStateFlow(DesktopLocalAiSettings())
     private val embeddingChangedListeners = CopyOnWriteArrayList<suspend () -> Unit>()
+    private val writeVersion = AtomicLong(0L)
     val settings: StateFlow<DesktopLocalAiSettings> = mutableSettings.asStateFlow()
 
     init {
         scope.launch(Dispatchers.IO) {
-            dataStore.data
-                .catch { exception ->
-                    if (exception is IOException) {
-                        emit(emptyPreferences())
-                    } else {
-                        throw exception
-                    }
-                }
-                .map(::readSettings)
-                .collect { loaded ->
-                    val previous = mutableSettings.value
-                    mutableSettings.value = loaded
-                    if (embeddingConfigChanged(previous, loaded)) {
-                        notifyEmbeddingSettingsChanged()
-                    }
-                }
+            loadInitial()
         }
     }
 
@@ -107,7 +93,7 @@ class DesktopLocalAiPreferences(
     fun currentSettings(): DesktopLocalAiSettings = mutableSettings.value
 
     suspend fun loadInitial(): DesktopLocalAiSettings = withContext(Dispatchers.IO) {
-        val previous = mutableSettings.value
+        val startVersion = writeVersion.get()
         val loaded = readSettings(
             dataStore.data
                 .catch { exception ->
@@ -115,6 +101,10 @@ class DesktopLocalAiPreferences(
                 }
                 .first(),
         )
+        if (writeVersion.get() != startVersion) {
+            return@withContext mutableSettings.value
+        }
+        val previous = mutableSettings.value
         mutableSettings.value = loaded
         if (embeddingConfigChanged(previous, loaded)) {
             notifyEmbeddingSettingsChanged()
@@ -123,6 +113,7 @@ class DesktopLocalAiPreferences(
     }
 
     suspend fun save(updated: DesktopLocalAiSettings): Unit = withContext(Dispatchers.IO) {
+        writeVersion.incrementAndGet()
         val previous = mutableSettings.value
         val sanitized = updated.copy(
             inferenceBaseUrl = updated.inferenceBaseUrl.trim(),
