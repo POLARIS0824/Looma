@@ -43,7 +43,7 @@ internal class LocalModelEngineManager(
     private val context: Context,
     private val session: LocalModelSession,
     private val repository: LocalModelRepository,
-) : LocalInferenceRuntime {
+) : LocalInferenceRuntime, LocalModelManagementPort {
     private val preferences by lazy { context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE) }
     private val thinkingSupport = ConcurrentHashMap<String, Boolean>()
 
@@ -57,7 +57,7 @@ internal class LocalModelEngineManager(
     @Volatile
     private var activeConversation: Conversation? = null
 
-    suspend fun importFromDocument(document: PickedDocumentHandle) = withContext(Dispatchers.IO) {
+    override suspend fun importFromDocument(document: PickedDocumentHandle) = withContext(Dispatchers.IO) {
         val stage = repository.stagingFile()
         try {
             document.copyTo(stage)
@@ -104,7 +104,7 @@ internal class LocalModelEngineManager(
         repository.changed()
     }
 
-    suspend fun releaseIfUsing(file: File?) {
+    override suspend fun releaseIfUsing(file: File?) {
         if (file != null && engineFile == file) {
             session.release(LocalModelSession.Model.Generation)
         }

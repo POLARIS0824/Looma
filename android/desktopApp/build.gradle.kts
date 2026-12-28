@@ -46,7 +46,10 @@ val isWindowsHost = System.getProperty("os.name").orEmpty().lowercase().contains
 compose.desktop {
     application {
         mainClass = "com.example.looma.desktop.MainKt"
-        jvmArgs("-Djava.net.useSystemProxies=true")
+        jvmArgs(
+            "-Djava.net.useSystemProxies=true",
+            "-Dlooma.versionName=$loomaVersionName",
+        )
 
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Exe)

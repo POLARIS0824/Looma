@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -46,7 +47,7 @@ import kotlinx.coroutines.withContext
 
 class AgentViewModel(
     private val repository: AgentProviderRepository,
-    private val localModels: LocalModelRepository,
+    private val localModels: LocalModelRepository?,
     private val localEngine: LocalInferenceRuntime,
     private val runtime: AgentRuntime,
     private val vaults: VaultRepository,
@@ -64,7 +65,7 @@ class AgentViewModel(
         viewModelScope.launch {
             combine(
                 repository.connections,
-                localModels.installed,
+                localModels?.installed ?: flowOf(emptyList()),
                 repository.selection,
                 repository.loaded,
             ) { connections, installedLocal, choice, loaded ->
@@ -624,7 +625,7 @@ class AgentViewModel(
 
         fun factory(
             repository: AgentProviderRepository,
-            localModels: LocalModelRepository,
+            localModels: LocalModelRepository?,
             localEngine: LocalInferenceRuntime,
             runtimeFactory: () -> AgentRuntime,
             vaults: VaultRepository,

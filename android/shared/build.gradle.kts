@@ -43,15 +43,22 @@ kotlin {
                 api("org.jetbrains.compose.foundation:foundation:${libs.versions.composeMultiplatform.get()}")
                 api("org.jetbrains.compose.material3:material3:${libs.versions.composeMultiplatform.get()}")
                 api("org.jetbrains.compose.ui:ui:${libs.versions.composeMultiplatform.get()}")
+                api("org.jetbrains.compose.ui:ui-tooling-preview:${libs.versions.composeMultiplatform.get()}")
                 api("org.jetbrains.compose.components:components-resources:${libs.versions.composeMultiplatform.get()}")
+                api(libs.androidx.lifecycle.runtime.compose)
                 api(libs.androidx.lifecycle.viewmodel)
+                api(libs.androidx.lifecycle.viewmodel.compose)
+                api(libs.androidx.lifecycle.viewmodel.navigation3)
                 api(libs.androidx.navigation3.runtime)
                 api(libs.androidx.navigation3.ui)
+                api(libs.androidx.navigationevent.compose)
                 api(libs.androidx.datastore.preferences.core)
                 api(libs.kotlinx.coroutines.core)
                 api(libs.kotlinx.serialization.core)
                 api(libs.kotlinx.serialization.json)
                 api(libs.markdown.renderer.core)
+                api(libs.markdown.renderer.m3)
+                api(libs.coil.compose)
                 api(libs.androidx.room.runtime)
                 api(libs.androidx.sqlite.bundled)
             }
@@ -66,6 +73,7 @@ kotlin {
         val jvmCommonMain by creating {
             dependsOn(commonMain)
             dependencies {
+                api(libs.coil.network.okhttp)
                 api(libs.ktor.client.core)
                 api(libs.ktor.client.okhttp)
                 api(libs.google.adk.kotlin.core.get().toString()) {

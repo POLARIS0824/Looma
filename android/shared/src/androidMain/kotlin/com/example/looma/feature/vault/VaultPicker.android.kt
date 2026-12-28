@@ -1,0 +1,67 @@
+package com.example.looma.feature.vault
+
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.platform.LocalContext
+import com.example.looma.core.ui.picker.rememberDirectoryPicker
+import com.example.looma.core.vault.VaultStorageAccess
+import java.io.File
+
+@Composable
+actual fun rememberVaultFolderChooser(
+    storage: VaultStorageAccess,
+    onPicked: (File) -> Unit,
+    onError: (VaultSetupError) -> Unit,
+): () -> Unit {
+    val context = LocalContext.current
+    val currentOnPicked by rememberUpdatedState(onPicked)
+    val currentOnError by rememberUpdatedState(onError)
+    val openDirectoryPicker = rememberDirectoryPicker(storage = storage) { directory ->
+        if (directory != null) currentOnPicked(directory) else currentOnError(VaultSetupError.INVALID_FOLDER)
+    }
+    val missingAccess = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        VaultSetupError.PERMISSION_ALL_FILES
+    } else {
+        VaultSetupError.PERMISSION_STORAGE
+    }
+    val afterPermission = {
+        if (storage.hasAccess()) openDirectoryPicker() else currentOnError(missingAccess)
+    }
+    val settingsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { afterPermission() }
+    val legacyLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { afterPermission() }
+
+    return remember(context, storage, openDirectoryPicker, settingsLauncher, legacyLauncher) {
+        {
+            when {
+                storage.hasAccess() -> openDirectoryPicker()
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> {
+                    val appSettings = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
+                        .setData(Uri.parse("package:${context.packageName}"))
+                    try {
+                        settingsLauncher.launch(appSettings)
+                    } catch (_: ActivityNotFoundException) {
+                        try {
+                            settingsLauncher.launch(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                        } catch (_: ActivityNotFoundException) {
+                            currentOnError(VaultSetupError.STORAGE_SETTINGS)
+                        }
+                    }
+                }
+                else -> legacyLauncher.launch(VaultStorageAccess.LEGACY_PERMISSIONS)
+            }
+        }
+    }
+}
