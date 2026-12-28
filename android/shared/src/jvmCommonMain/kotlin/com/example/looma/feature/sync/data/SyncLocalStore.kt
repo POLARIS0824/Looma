@@ -1,5 +1,6 @@
 package com.example.looma.feature.sync.data
 
+import com.example.looma.core.note.moveAtomicallyWithRetry
 import com.example.looma.core.s3.S3RequestSigner
 import com.example.looma.feature.sync.domain.LocalFileSnapshot
 import com.example.looma.feature.sync.domain.SyncFileFilter
@@ -11,13 +12,11 @@ import java.io.FileInputStream
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
-import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.CopyOption
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
-import java.nio.file.StandardCopyOption.ATOMIC_MOVE
-import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.nio.file.StandardOpenOption.CREATE_NEW
 import java.nio.file.StandardOpenOption.WRITE
 import java.nio.file.attribute.BasicFileAttributes
@@ -72,6 +71,11 @@ object SyncLocalStore {
     private const val STREAM_BUFFER_SIZE = 64 * 1024
     private const val MAX_FILENAME_BYTES = 255
     private val CONFLICT_TIMESTAMP: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HHmmss")
+
+    internal var fileMover: (Path, Path, Array<out CopyOption>) -> Path = { s, t, opts ->
+        Files.move(s, t, *opts)
+    }
+    internal var retrySleeper: (Long) -> Unit = Thread::sleep
 
     fun cleanStaleTempFiles(root: File) {
         val canonicalRoot = root.canonicalFile
@@ -479,11 +483,13 @@ object SyncLocalStore {
     }
 
     private fun moveAtomically(source: Path, target: Path) {
-        try {
-            Files.move(source, target, ATOMIC_MOVE, REPLACE_EXISTING)
-        } catch (_: AtomicMoveNotSupportedException) {
-            Files.move(source, target, REPLACE_EXISTING)
-        }
+        moveAtomicallyWithRetry(
+            source = source,
+            target = target,
+            replaceExisting = true,
+            sleeper = retrySleeper,
+            mover = fileMover,
+        )
     }
 
     private fun pruneEmptyParents(canonicalRoot: File, startDir: File?) {

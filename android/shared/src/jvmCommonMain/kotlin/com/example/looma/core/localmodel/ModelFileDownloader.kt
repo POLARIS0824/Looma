@@ -1,5 +1,6 @@
 package com.example.looma.core.localmodel
 
+import com.example.looma.core.note.moveAtomicallyWithRetry
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.request.header
@@ -12,9 +13,9 @@ import java.io.EOFException
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
-import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.CopyOption
 import java.nio.file.Files
-import java.nio.file.StandardCopyOption
+import java.nio.file.Path
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
@@ -86,6 +87,10 @@ class ModelFileDownloader(private val directory: File) {
     var availableBytesProvider: (File) -> Long = { it.usableSpace }
     var slowConnectionPolicy: SlowConnectionPolicy = SlowConnectionPolicy()
     var monotonicTimeMs: () -> Long = { System.nanoTime() / 1_000_000 }
+    internal var fileMover: (Path, Path, Array<out CopyOption>) -> Path = { s, t, opts ->
+        Files.move(s, t, *opts)
+    }
+    internal var retrySleeper: (Long) -> Unit = Thread::sleep
 
     private val mutexes = mutableMapOf<String, Mutex>()
     private val verifiedKeys = mutableSetOf<VerificationKey>()
@@ -340,16 +345,13 @@ class ModelFileDownloader(private val directory: File) {
             }
             FileOutputStream(pending, true).use { it.fd.sync() }
             coroutineContext.ensureActive()
-            try {
-                Files.move(
-                    pending.toPath(),
-                    file.toPath(),
-                    StandardCopyOption.ATOMIC_MOVE,
-                    StandardCopyOption.REPLACE_EXISTING,
-                )
-            } catch (_: AtomicMoveNotSupportedException) {
-                Files.move(pending.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
-            }
+            moveAtomicallyWithRetry(
+                source = pending.toPath(),
+                target = file.toPath(),
+                replaceExisting = true,
+                sleeper = retrySleeper,
+                mover = fileMover,
+            )
             synchronized(verifiedKeys) {
                 verifiedKeys.removeAll { it.fileName == spec.fileName }
                 verifiedKeys.add(key)

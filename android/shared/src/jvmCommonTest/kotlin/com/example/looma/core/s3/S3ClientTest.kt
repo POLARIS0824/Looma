@@ -13,6 +13,11 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import java.io.File
 import java.io.IOException
+import java.nio.file.AccessDeniedException
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.CopyOption
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -692,5 +697,101 @@ class S3ClientTest {
             assertEquals(S3ErrorKind.PreconditionFailed, e.kind)
         }
         assertEquals(listOf(HttpMethod.Head), methods)
+    }
+
+    @Test
+    fun downloadToFileRetriesTransientAccessDeniedAndFallsBackOnAtomicMoveNotSupported() = runTest {
+        val payload = "retried-download-payload".toByteArray(Charsets.UTF_8)
+        val dest = File(tempFolder.root, "retry/note.md").apply {
+            parentFile?.mkdirs()
+            writeText("old-content")
+        }
+        val sleeps = mutableListOf<Long>()
+        val seenOptions = mutableListOf<List<CopyOption>>()
+        var attempts = 0
+        val client = clientWith {
+            respond(
+                content = payload,
+                status = HttpStatusCode.OK,
+                headers = headersOf(
+                    HttpHeaders.ETag to listOf("\"retry-etag\""),
+                    HttpHeaders.ContentLength to listOf(payload.size.toString()),
+                ),
+            )
+        }.apply {
+            retrySleeper = { sleeps += it }
+            fileMover = { s, t, opts ->
+                seenOptions += opts.toList()
+                attempts++
+                when (attempts) {
+                    1, 2 -> throw AccessDeniedException(s.toString(), t.toString(), "locked")
+                    3 -> {
+                        assertTrue(StandardCopyOption.ATOMIC_MOVE in opts)
+                        throw AtomicMoveNotSupportedException(s.toString(), t.toString(), "unsupported")
+                    }
+                    else -> Files.move(s, t, *opts)
+                }
+            }
+        }
+
+        val result = client.downloadToFile(
+            config = validConfig,
+            objectKey = "retry/note.md",
+            destinationFile = dest,
+            maxBytes = 1024,
+        )
+
+        assertEquals(4, attempts)
+        assertEquals(listOf(20L, 40L), sleeps)
+        assertEquals(listOf(StandardCopyOption.REPLACE_EXISTING), seenOptions.last())
+        assertEquals("retried-download-payload", dest.readText())
+        assertEquals("retry-etag", result.etag)
+        assertEquals(S3RequestSigner.sha256Hex(payload), result.sha256)
+        assertTrue(dest.parentFile?.listFiles().orEmpty().none { it.name.startsWith(".looma-dl-") })
+    }
+
+    @Test
+    fun downloadToFileDeletesTempFileWhenAccessDeniedRetriesExhaust() = runTest {
+        val payload = "locked-payload".toByteArray(Charsets.UTF_8)
+        val dest = File(tempFolder.root, "exhausted/note.md").apply {
+            parentFile?.mkdirs()
+            writeText("preserve-existing")
+        }
+        val sleeps = mutableListOf<Long>()
+        var attempts = 0
+        val client = clientWith {
+            respond(
+                content = payload,
+                status = HttpStatusCode.OK,
+                headers = headersOf(
+                    HttpHeaders.ETag to listOf("\"etag-lock\""),
+                    HttpHeaders.ContentLength to listOf(payload.size.toString()),
+                ),
+            )
+        }.apply {
+            retrySleeper = { sleeps += it }
+            fileMover = { s, t, _ ->
+                attempts++
+                throw AccessDeniedException(s.toString(), t.toString(), "persistent lock")
+            }
+        }
+
+        try {
+            client.downloadToFile(
+                config = validConfig,
+                objectKey = "exhausted/note.md",
+                destinationFile = dest,
+                maxBytes = 1024,
+            )
+            fail("Expected S3Exception wrapping AccessDeniedException")
+        } catch (e: S3Exception) {
+            assertEquals(S3ErrorKind.Network, e.kind)
+            assertTrue(e.cause is AccessDeniedException)
+        }
+
+        assertEquals(5, attempts)
+        assertEquals(listOf(20L, 40L, 80L, 160L), sleeps)
+        assertEquals("preserve-existing", dest.readText())
+        assertTrue(dest.parentFile?.listFiles().orEmpty().none { it.name.startsWith(".looma-dl-") })
     }
 }
