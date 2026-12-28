@@ -38,6 +38,7 @@ import com.example.looma.core.locale.openDesktopLocaleDataStore
 import com.example.looma.core.storage.AppPaths
 import com.example.looma.core.storage.LoomaPreferencesDataStore
 import com.example.looma.core.ui.theme.LoomaTheme
+import com.example.looma.feature.note.data.NoteEditorPreferences
 import com.example.looma.shared.resources.Res
 import com.example.looma.shared.resources.app_name
 import com.example.looma.shared.resources.desktop_menu_clear_selection
@@ -122,6 +123,7 @@ fun main(args: Array<String>) {
     val windowPreferences = remember {
         DesktopWindowPreferences(LoomaPreferencesDataStore.getOrCreate(appPaths, "desktop_window"))
     }
+    val noteEditorPreferences = remember { NoteEditorPreferences(appPaths) }
     val initialWindowData = remember {
         clampWindowState(
             data = runBlocking { windowPreferences.readInitial() },
@@ -291,12 +293,10 @@ fun main(args: Array<String>) {
                     Separator()
                     Item(
                         text = menuSelectAllLabel,
-                        shortcut = KeyShortcut(Key.A, ctrl = true),
                         onClick = { shellActions?.onSelectAll?.invoke() },
                     )
                     Item(
                         text = menuClearSelectionLabel,
-                        shortcut = KeyShortcut(Key.Escape),
                         onClick = { shellActions?.onClearSelection?.invoke() },
                     )
                 }
@@ -351,6 +351,7 @@ fun main(args: Array<String>) {
                         graph = graph,
                         vaultProvider = vaultProvider,
                         localAiPreferences = localAiPreferences,
+                        noteEditorPrefs = noteEditorPreferences.prefs,
                         activeWorkFlow = workRunner.activeWork,
                         zoomScale = zoomScale,
                         onZoomIn = { applyZoom(zoomInScale(zoomScale)) },

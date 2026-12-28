@@ -15,11 +15,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -29,6 +31,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -36,7 +40,9 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -46,6 +52,7 @@ import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.isMetaPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
@@ -57,9 +64,7 @@ import com.example.looma.core.index.NoteEntry
 import com.example.looma.core.locale.LocalAppLanguage
 import com.example.looma.core.model.NoteId
 import com.example.looma.core.model.NotePath
-import com.example.looma.core.model.NoteRevision
 import com.example.looma.core.model.VaultId
-import com.example.looma.core.note.NoteWriteMode
 import com.example.looma.core.ui.components.LazyListScrollbar
 import com.example.looma.core.ui.components.LoomaContextMenuItem
 import com.example.looma.core.ui.components.PlatformContextMenuArea
@@ -77,12 +82,34 @@ import com.example.looma.feature.home.ctrlClickNote
 import com.example.looma.feature.home.longPressNote
 import com.example.looma.feature.home.shiftClickNote
 import com.example.looma.feature.home.tapNote
+import com.example.looma.feature.imagebed.api.ImageInsertFailure
 import com.example.looma.feature.imagebed.api.ImageInsertResult
 import com.example.looma.feature.imagebed.api.PickedMedia
 import com.example.looma.feature.imagebed.data.MAX_IMAGE_BYTES
+import com.example.looma.feature.note.NoteStoragePort
+import com.example.looma.feature.note.NoteWikiPort
+import com.example.looma.feature.note.asStoragePort
+import com.example.looma.feature.note.asWikiPort
+import com.example.looma.feature.note.data.NoteEditorPrefs
+import com.example.looma.feature.note.domain.FenceIndex
+import com.example.looma.feature.note.domain.MarkdownEditing
+import com.example.looma.feature.note.domain.MarkdownFormatState
+import com.example.looma.feature.note.domain.TextSelection
+import com.example.looma.feature.note.domain.WikiLinkMatcher
+import com.example.looma.feature.note.ui.NoteLeave
+import com.example.looma.feature.note.ui.NoteLoad
+import com.example.looma.feature.note.ui.NoteNotice
+import com.example.looma.feature.note.ui.NoteSession
+import com.example.looma.feature.note.ui.NoteTitleError
+import com.example.looma.feature.note.ui.components.NoteLeaveDialog
+import com.example.looma.feature.note.ui.components.NoteSaveBanner
+import com.example.looma.feature.note.ui.editor.DesktopEditorFocusHost
+import com.example.looma.feature.note.ui.editor.LocalDesktopEditorFocusHost
 import com.example.looma.feature.note.ui.editor.NoteBodyEditor
-import com.example.looma.feature.note.ui.editor.NoteBuffer
 import com.example.looma.feature.note.ui.editor.NoteEditorController
+import com.example.looma.feature.note.ui.editor.NoteFormatBar
+import com.example.looma.feature.note.ui.editor.NoteTitleField
+import com.example.looma.feature.note.ui.editor.WikiLinkPanel
 import com.example.looma.feature.search.api.NoteSearchHit
 import com.example.looma.feature.search.api.NoteSearchOutcome
 import com.example.looma.feature.search.data.semantic.SemanticWorkState
@@ -133,6 +160,17 @@ import com.example.looma.shared.resources.desktop_work_running
 import com.example.looma.shared.resources.dialog_cancel
 import com.example.looma.shared.resources.dialog_save
 import com.example.looma.shared.resources.drawer_trash
+import com.example.looma.shared.resources.editor_encoding_readonly
+import com.example.looma.shared.resources.editor_load_failed
+import com.example.looma.shared.resources.editor_reload
+import com.example.looma.shared.resources.editor_rename_blocked
+import com.example.looma.shared.resources.editor_rename_failed
+import com.example.looma.shared.resources.editor_rename_invalid
+import com.example.looma.shared.resources.editor_rename_links
+import com.example.looma.shared.resources.editor_rename_links_failed
+import com.example.looma.shared.resources.editor_rename_stalled
+import com.example.looma.shared.resources.editor_rename_taken
+import com.example.looma.shared.resources.editor_too_large
 import com.example.looma.shared.resources.nav_back
 import java.awt.Window
 import java.io.File
@@ -140,8 +178,11 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.getString
@@ -183,6 +224,7 @@ fun DesktopShell(
     graph: LoomaGraph,
     vaultProvider: DesktopVaultProvider,
     localAiPreferences: DesktopLocalAiPreferences? = null,
+    noteEditorPrefs: Flow<NoteEditorPrefs> = remember { flowOf(NoteEditorPrefs()) },
     activeWorkFlow: StateFlow<List<ActiveBackgroundWork>> = remember { MutableStateFlow(emptyList()) },
     zoomScale: Float = DefaultZoomScale,
     onZoomIn: () -> Unit = {},
@@ -193,6 +235,9 @@ fun DesktopShell(
     ownerWindow: Window? = null,
 ) {
     val scope = rememberCoroutineScope()
+    val editorFocusHost = remember { DesktopEditorFocusHost() }
+    var activeLeaveGuard by remember { mutableStateOf<((() -> Unit) -> Unit)?>(null) }
+    var newlyCreatedNoteId by remember { mutableStateOf<NoteId?>(null) }
     val vaultStatus by vaultProvider.status.collectAsState()
     val listing by graph.noteIndex.listing.collectAsState()
     val activeWork by activeWorkFlow.collectAsState()
@@ -285,11 +330,24 @@ fun DesktopShell(
             .associate { it.id to it.snippet }
     }
 
-    val openDetailRoute: (DesktopRoute) -> Unit = { route ->
-        if (backStack.size > 1) {
-            backStack[backStack.lastIndex] = route
+    val runWithLeaveGuard: (() -> Unit) -> Unit = { action ->
+        val guard = activeLeaveGuard
+        if (guard != null && backStack.lastOrNull() is DesktopRoute.NoteDetail) {
+            guard(action)
         } else {
-            backStack.add(route)
+            action()
+        }
+    }
+
+    val openDetailRoute: (DesktopRoute) -> Unit = { route ->
+        if (backStack.lastOrNull() != route) {
+            runWithLeaveGuard {
+                if (backStack.size > 1) {
+                    backStack[backStack.lastIndex] = route
+                } else {
+                    backStack.add(route)
+                }
+            }
         }
     }
 
@@ -304,7 +362,11 @@ fun DesktopShell(
                 true
             }
             backStack.size > 1 -> {
-                backStack.removeAt(backStack.lastIndex)
+                runWithLeaveGuard {
+                    if (backStack.size > 1) {
+                        backStack.removeAt(backStack.lastIndex)
+                    }
+                }
                 true
             }
             else -> false
@@ -318,6 +380,7 @@ fun DesktopShell(
                 val untitled = getString(Res.string.desktop_untitled_note)
                 val created = graph.notes.create(title = untitled, content = "")
                 graph.noteIndex.refresh(force = true)
+                newlyCreatedNoteId = created.id
                 isEditing = true
                 openNote(created.id)
                 statusNotice = getString(Res.string.desktop_status_created, created.title)
@@ -417,10 +480,16 @@ fun DesktopShell(
             onToggleEditMode = { isEditing = !isEditing },
             onFocusSearch = { runCatching { searchFocusRequester.requestFocus() } },
             onSelectAll = {
-                val allIds = visibleNotes.map { it.id }.toSet()
-                selection = HomeSelection.Notes.of(allIds)
+                if (!editorFocusHost.selectAll()) {
+                    val allIds = visibleNotes.map { it.id }.toSet()
+                    selection = HomeSelection.Notes.of(allIds)
+                }
             },
-            onClearSelection = { selection = HomeSelection.None },
+            onClearSelection = {
+                if (!editorFocusHost.escape()) {
+                    selection = HomeSelection.None
+                }
+            },
             onNavigateBack = { navigateBack() },
             onShowShortcuts = { showShortcutsDialog = true },
             onImportFiles = importFiles,
@@ -526,13 +595,33 @@ fun DesktopShell(
             entry<DesktopRoute.NoteDetail>(
                 metadata = ListDetailSceneStrategy.detailPane(),
             ) { route ->
+                val routeNoteId = route.noteId()
                 DesktopNoteDetailPane(
                     graph = graph,
-                    noteId = route.noteId(),
+                    noteId = routeNoteId,
+                    isNewNote = newlyCreatedNoteId == routeNoteId,
+                    noteEditorPrefs = noteEditorPrefs,
                     isEditing = isEditing,
                     saveTrigger = saveTrigger,
                     onToggleEdit = { isEditing = !isEditing },
-                    onBack = { navigateBack() },
+                    onBack = {
+                        if (backStack.size > 1) {
+                            backStack.removeAt(backStack.lastIndex)
+                        }
+                    },
+                    onNoteMoved = { oldId, newId ->
+                        if (newlyCreatedNoteId == oldId) {
+                            newlyCreatedNoteId = null
+                        }
+                        val lastIndex = backStack.lastIndex
+                        if (lastIndex >= 0 && (backStack[lastIndex] as? DesktopRoute.NoteDetail)?.noteId() == oldId) {
+                            backStack[lastIndex] = DesktopRoute.NoteDetail(
+                                vaultId = newId.vaultId.value,
+                                relativePath = newId.path.relativePath,
+                            )
+                        }
+                    },
+                    onRegisterLeaveGuard = { guard -> activeLeaveGuard = guard },
                     onStatus = { statusNotice = it },
                     onError = { errorMessage = it },
                 )
@@ -577,71 +666,73 @@ fun DesktopShell(
         listOf(listDetailStrategy, SinglePaneSceneStrategy<DesktopRoute>())
     }
 
-    Surface(
-        modifier = Modifier
-            .fillMaxSize()
-            .desktopShortcuts { shortcut ->
-                when (shortcut) {
-                    DesktopShortcut.NewNote -> {
-                        createNewNote()
-                        true
-                    }
-                    DesktopShortcut.Search -> {
-                        runCatching { searchFocusRequester.requestFocus() }
-                        true
-                    }
-                    DesktopShortcut.Save -> {
-                        saveTrigger++
-                        true
-                    }
-                    DesktopShortcut.ToggleEditMode -> {
-                        isEditing = !isEditing
-                        true
-                    }
-                    DesktopShortcut.ZoomIn -> {
-                        onZoomIn()
-                        true
-                    }
-                    DesktopShortcut.ZoomOut -> {
-                        onZoomOut()
-                        true
-                    }
-                    DesktopShortcut.ZoomReset -> {
-                        onZoomReset()
-                        true
-                    }
-                    DesktopShortcut.NavigateBack -> navigateBack()
-                    DesktopShortcut.Refresh -> {
-                        refreshVault()
-                        true
-                    }
-                    DesktopShortcut.SelectAll -> {
-                        val allIds = visibleNotes.map { it.id }.toSet()
-                        if (allIds.isNotEmpty()) {
-                            selection = HomeSelection.Notes.of(allIds)
+    CompositionLocalProvider(LocalDesktopEditorFocusHost provides editorFocusHost) {
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .desktopShortcuts { shortcut ->
+                    when (shortcut) {
+                        DesktopShortcut.NewNote -> {
+                            createNewNote()
                             true
-                        } else {
-                            false
+                        }
+                        DesktopShortcut.Search -> {
+                            runCatching { searchFocusRequester.requestFocus() }
+                            true
+                        }
+                        DesktopShortcut.Save -> {
+                            saveTrigger++
+                            true
+                        }
+                        DesktopShortcut.ToggleEditMode -> {
+                            isEditing = !isEditing
+                            true
+                        }
+                        DesktopShortcut.ZoomIn -> {
+                            onZoomIn()
+                            true
+                        }
+                        DesktopShortcut.ZoomOut -> {
+                            onZoomOut()
+                            true
+                        }
+                        DesktopShortcut.ZoomReset -> {
+                            onZoomReset()
+                            true
+                        }
+                        DesktopShortcut.NavigateBack -> navigateBack()
+                        DesktopShortcut.Refresh -> {
+                            refreshVault()
+                            true
+                        }
+                        DesktopShortcut.SelectAll -> {
+                            val allIds = visibleNotes.map { it.id }.toSet()
+                            if (allIds.isNotEmpty()) {
+                                selection = HomeSelection.Notes.of(allIds)
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        DesktopShortcut.OpenVault -> {
+                            openVaultPicker()
+                            true
+                        }
+                        DesktopShortcut.ToggleLayout -> false
+                        DesktopShortcut.Quit -> {
+                            onQuit()
+                            true
                         }
                     }
-                    DesktopShortcut.OpenVault -> {
-                        openVaultPicker()
-                        true
-                    }
-                    DesktopShortcut.ToggleLayout -> false
-                    DesktopShortcut.Quit -> {
-                        onQuit()
-                        true
-                    }
-                }
-            },
-    ) {
-        NavDisplay(
-            entries = entries,
-            modifier = Modifier.fillMaxSize(),
-            sceneStrategies = sceneStrategies,
-            onBack = { navigateBack() },
-        )
+                },
+        ) {
+            NavDisplay(
+                entries = entries,
+                modifier = Modifier.fillMaxSize(),
+                sceneStrategies = sceneStrategies,
+                onBack = { navigateBack() },
+            )
+        }
     }
 
     if (showShortcutsDialog) {
@@ -993,102 +1084,119 @@ private fun DesktopNoteListItem(
 }
 
 @Composable
-private fun DesktopNoteDetailPane(
+internal fun DesktopNoteDetailPane(
     graph: LoomaGraph,
     noteId: NoteId,
+    isNewNote: Boolean = false,
+    noteEditorPrefs: Flow<NoteEditorPrefs> = remember { flowOf(NoteEditorPrefs()) },
     isEditing: Boolean,
     saveTrigger: Int,
     onToggleEdit: () -> Unit,
     onBack: () -> Unit,
+    onNoteMoved: (NoteId, NoteId) -> Unit = { _, _ -> },
+    onRegisterLeaveGuard: (((() -> Unit) -> Unit)?) -> Unit = {},
+    onStatus: (String) -> Unit,
+    onError: (String?) -> Unit,
+) {
+    val storagePort = remember(graph) { graph.notes.asStoragePort() }
+    val wikiPort = remember(graph) { graph.noteIndex.asWikiPort() }
+    DesktopNoteDetailPaneContent(
+        storage = storagePort,
+        wiki = wikiPort,
+        noteEditorPrefs = noteEditorPrefs,
+        noteId = noteId,
+        isNewNote = isNewNote,
+        isEditing = isEditing,
+        saveTrigger = saveTrigger,
+        onToggleEdit = onToggleEdit,
+        onBack = onBack,
+        onNoteMoved = onNoteMoved,
+        onRegisterLeaveGuard = onRegisterLeaveGuard,
+        onInsertImage = graph.imageInserter?.let { inserter ->
+            { picked, id ->
+                inserter.insert(media = picked, note = id)
+            }
+        },
+        onStatus = onStatus,
+        onError = onError,
+    )
+}
+
+@Composable
+internal fun DesktopNoteDetailPaneContent(
+    storage: NoteStoragePort,
+    wiki: NoteWikiPort,
+    noteEditorPrefs: Flow<NoteEditorPrefs>,
+    noteId: NoteId,
+    isNewNote: Boolean = false,
+    isEditing: Boolean,
+    saveTrigger: Int,
+    onToggleEdit: () -> Unit,
+    onBack: () -> Unit,
+    onNoteMoved: (NoteId, NoteId) -> Unit = { _, _ -> },
+    onRegisterLeaveGuard: (((() -> Unit) -> Unit)?) -> Unit = {},
+    onInsertImage: (suspend (PickedMedia, NoteId) -> ImageInsertResult)? = null,
     onStatus: (String) -> Unit,
     onError: (String?) -> Unit,
 ) {
     LocalAppLanguage.current
     val scope = rememberCoroutineScope()
-    var buffer by remember(noteId) { mutableStateOf(NoteBuffer()) }
-    val controller = remember(buffer) { NoteEditorController(buffer) }
-    var noteTitle by remember(noteId) {
-        mutableStateOf(noteId.path.relativePath.substringAfterLast('/').removeSuffix(".md"))
+    val focusManager = LocalFocusManager.current
+    val latestOnNoteMoved by rememberUpdatedState(onNoteMoved)
+    val session = remember(storage, wiki, noteId) {
+        NoteSession(
+            scope = scope,
+            notes = storage,
+            index = wiki,
+            prefs = noteEditorPrefs,
+            initialId = noteId,
+            isNewNote = isNewNote,
+            onMoved = { oldId, newId -> latestOnNoteMoved(oldId, newId) },
+        )
     }
-    var noteBody by remember(noteId) { mutableStateOf("") }
-    var revision by remember(noteId) { mutableStateOf<NoteRevision?>(null) }
-    var isDirty by remember(noteId) { mutableStateOf(false) }
+    val state by session.uiState.collectAsState()
+    val buffer = session.buffer
+    val controller = remember(buffer) { NoteEditorController(buffer) }
+    val titleBuffer = remember(session) { TextFieldState(state.fileName) }
+    val titleFocus = remember { FocusRequester() }
+    val formatState = remember(buffer) { mutableStateOf(MarkdownFormatState()) }
+    val fences = remember(buffer) { FenceIndex() }
+    var linkPanelOpen by remember(session) { mutableStateOf(false) }
+    var titleError by remember(session) { mutableStateOf<NoteTitleError?>(null) }
+    var pendingLeaveAction by remember(session) { mutableStateOf<(() -> Unit)?>(null) }
     val readListState = rememberLazyListState()
 
-    val pickImage = rememberImagePicker(
-        maxBytes = MAX_IMAGE_BYTES,
-        onPicked = { picked ->
-            val inserter = graph.imageInserter ?: return@rememberImagePicker
-            scope.launch {
-                onError(null)
-                when (
-                    val result = inserter.insert(
-                        media = PickedMedia(
-                            bytes = picked.bytes,
-                            displayName = picked.displayName,
-                            mimeType = picked.mimeType,
-                        ),
-                        note = noteId,
-                    )
-                ) {
-                    is ImageInsertResult.Inserted -> {
-                        val current = buffer.snapshot()
-                        val separator = if (current.isEmpty() || current.endsWith('\n')) "" else "\n"
-                        val updated = "$current$separator${result.snippet}\n"
-                        val nextBuffer = NoteBuffer(initialText = updated)
-                        nextBuffer.onVersionChanged = {
-                            noteBody = nextBuffer.snapshot()
-                            isDirty = true
-                        }
-                        buffer = nextBuffer
-                        noteBody = updated
-                        isDirty = true
-                        onStatus("Inserted image")
-                    }
-                    is ImageInsertResult.Failed -> {
-                        onError(result.detail ?: "Image insert failed (${result.failure})")
-                    }
-                }
-            }
-        },
-        onTooLarge = { onError("Selected image exceeds maximum size") },
-        onError = { onError(it ?: "Failed to read image") },
-    )
+    val clearFocusForLeave: () -> Unit = {
+        focusManager.clearFocus(force = true)
+        controller.clearFocus()
+    }
 
-    LaunchedEffect(noteId) {
-        runCatching {
-            val loaded = graph.notes.read(noteId)
-            noteTitle = loaded.title
-            noteBody = loaded.content
-            revision = loaded.revision
-            val nextBuffer = NoteBuffer(initialText = loaded.content)
-            nextBuffer.onVersionChanged = {
-                noteBody = nextBuffer.snapshot()
-                isDirty = true
-            }
-            buffer = nextBuffer
-            isDirty = false
-        }.onFailure { err ->
-            onError(err.message ?: getString(Res.string.desktop_error_load_note))
+    val requestLeaveWith: (() -> Unit) -> Unit = { onLeft ->
+        pendingLeaveAction = onLeft
+        session.requestLeave(
+            clearFocus = clearFocusForLeave,
+            onLeft = {
+                pendingLeaveAction = null
+                onLeft()
+            },
+        )
+    }
+
+    DisposableEffect(session) {
+        onRegisterLeaveGuard(requestLeaveWith)
+        onDispose {
+            onRegisterLeaveGuard(null)
+            session.onBackground()
         }
     }
 
-    val saveCurrentNote: () -> Unit = {
-        val currentRevision = revision
-        if (currentRevision != null && isDirty) {
-            scope.launch {
-                runCatching {
-                    val saved = graph.notes.save(
-                        id = noteId,
-                        content = buffer.snapshot(),
-                        mode = NoteWriteMode.Checked(currentRevision),
-                    )
-                    revision = saved.revision
-                    isDirty = false
-                    graph.noteIndex.refresh(force = false)
-                    onStatus(getString(Res.string.desktop_status_saved_note, noteTitle))
-                }.onFailure { err ->
-                    onError(err.message ?: getString(Res.string.desktop_error_save_note))
+    if (isEditing && state.load == NoteLoad.Ready) {
+        LaunchedEffect(buffer) {
+            snapshotFlow { buffer.version to buffer.selection }.collectLatest { (_, selection) ->
+                delay(48)
+                val text = buffer.snapshot()
+                formatState.value = withContext(Dispatchers.Default) {
+                    MarkdownEditing.formatState(text, TextSelection(selection.start, selection.end), fences)
                 }
             }
         }
@@ -1096,9 +1204,70 @@ private fun DesktopNoteDetailPane(
 
     LaunchedEffect(saveTrigger) {
         if (saveTrigger > 0) {
-            saveCurrentNote()
+            clearFocusForLeave()
+            session.retrySave()
         }
     }
+
+    LaunchedEffect(state.notices) {
+        for (notice in state.notices) {
+            when (notice) {
+                is NoteNotice.Renamed -> {
+                    titleError = null
+                    val message = when {
+                        notice.linksFailed > 0 -> getString(Res.string.editor_rename_links_failed, notice.linksFailed)
+                        notice.linksUpdated > 0 -> getString(Res.string.editor_rename_links, notice.linksUpdated)
+                        else -> null
+                    }
+                    if (message != null) {
+                        onStatus(message)
+                    }
+                }
+                is NoteNotice.TitleFailed -> {
+                    titleError = notice.error
+                    val msg = when (notice.error) {
+                        NoteTitleError.InvalidName -> getString(Res.string.editor_rename_invalid)
+                        NoteTitleError.NameTaken -> getString(Res.string.editor_rename_taken)
+                        NoteTitleError.Stalled -> getString(Res.string.editor_rename_stalled)
+                        NoteTitleError.Blocked -> getString(Res.string.editor_rename_blocked)
+                        NoteTitleError.Failed -> getString(Res.string.editor_rename_failed)
+                    }
+                    onError(msg)
+                }
+                is NoteNotice.ImageFailed -> {
+                    onError(notice.detail ?: "Image insert failed (${notice.failure})")
+                }
+                NoteNotice.PassageChanged -> Unit
+            }
+            session.onNoticeShown(notice)
+        }
+    }
+
+    val pickImage = rememberImagePicker(
+        maxBytes = MAX_IMAGE_BYTES,
+        onPicked = { picked ->
+            val inserter = onInsertImage ?: return@rememberImagePicker
+            onError(null)
+            session.insertImageWith(
+                insert = { id ->
+                    inserter(
+                        PickedMedia(
+                            bytes = picked.bytes,
+                            displayName = picked.displayName,
+                            mimeType = picked.mimeType,
+                        ),
+                        id,
+                    )
+                },
+                onInserted = {
+                    onStatus("Inserted image")
+                    controller.requestFocus()
+                },
+            )
+        },
+        onTooLarge = { onError("Selected image exceeds maximum size (${ImageInsertFailure.ImageTooLarge})") },
+        onError = { onError(it ?: "Failed to read image") },
+    )
 
     Column(
         modifier = Modifier.fillMaxSize().padding(16.dp),
@@ -1110,73 +1279,206 @@ private fun DesktopNoteDetailPane(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
+                modifier = Modifier.weight(1f),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = onBack) {
+                TextButton(onClick = { requestLeaveWith(onBack) }) {
                     Text(stringResource(Res.string.nav_back))
                 }
-                Text(
-                    text = if (isDirty) "$noteTitle *" else noteTitle,
-                    style = MaterialTheme.typography.titleLarge,
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (isEditing && graph.imageInserter != null) {
-                    OutlinedButton(onClick = pickImage) {
-                        Text("Insert Image")
-                    }
-                }
-                if (isDirty) {
-                    Button(onClick = saveCurrentNote) {
-                        Text(stringResource(Res.string.dialog_save))
-                    }
-                }
-                OutlinedButton(onClick = onToggleEdit) {
+                if (state.load == NoteLoad.Ready) {
+                    NoteTitleField(
+                        buffer = titleBuffer,
+                        fileName = state.fileName,
+                        isNewNote = state.isNewNote,
+                        textStyle = MaterialTheme.typography.titleLarge,
+                        focusRequester = titleFocus,
+                        onCommit = session::commitTitle,
+                        onFocusChange = {},
+                        isRenaming = state.isRenaming,
+                        error = titleError,
+                        onDone = { controller.requestFocus() },
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
                     Text(
-                        stringResource(
-                            if (isEditing) Res.string.desktop_action_read else Res.string.desktop_action_edit,
-                        ),
+                        text = state.fileName,
+                        style = MaterialTheme.typography.titleLarge,
                     )
                 }
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (state.hasEdits && state.load == NoteLoad.Ready) {
+                    Button(
+                        onClick = {
+                            clearFocusForLeave()
+                            session.retrySave()
+                        },
+                        enabled = !state.isSaving,
+                    ) {
+                        Text(stringResource(Res.string.dialog_save))
+                    }
+                }
+                if (state.load == NoteLoad.Ready) {
+                    OutlinedButton(onClick = onToggleEdit) {
+                        Text(
+                            stringResource(
+                                if (isEditing) Res.string.desktop_action_read else Res.string.desktop_action_edit,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+
+        if (state.load == NoteLoad.Ready) {
+            NoteSaveBanner(
+                state = state,
+                onRetry = session::retrySave,
+                onExport = {},
+                onReload = session::reloadFromDisk,
+                onOverwrite = session::overwrite,
+            )
         }
 
         HorizontalDivider()
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            if (isEditing) {
-                NoteBodyEditor(
-                    controller = controller,
-                    active = true,
-                    onScrollChanged = {},
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                SelectionContainer {
-                    LazyColumn(
-                        state = readListState,
-                        modifier = Modifier.fillMaxSize().padding(end = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        val paragraphs = noteBody.split("\n\n").ifEmpty { listOf("") }
-                        items(paragraphs.size) { index ->
-                            Text(
-                                text = paragraphs[index],
-                                style = MaterialTheme.typography.bodyLarge,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
+            when (val load = state.load) {
+                NoteLoad.Loading -> {
+                    CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                }
+                is NoteLoad.ReadOnly -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = stringResource(Res.string.editor_encoding_readonly),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        SelectionContainer {
+                            Text(load.preview)
                         }
                     }
                 }
-                LazyListScrollbar(
-                    state = readListState,
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .fillMaxHeight(),
-                )
+                NoteLoad.TooLarge -> {
+                    Text(
+                        text = stringResource(Res.string.editor_too_large),
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.align(Alignment.Center),
+                    )
+                }
+                NoteLoad.Missing, NoteLoad.Failed -> {
+                    Column(
+                        modifier = Modifier.align(Alignment.Center),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.editor_load_failed),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        OutlinedButton(onClick = session::load) {
+                            Text(stringResource(Res.string.editor_reload))
+                        }
+                    }
+                }
+                NoteLoad.Ready -> {
+                    if (isEditing) {
+                        NoteBodyEditor(
+                            controller = controller,
+                            active = true,
+                            onScrollChanged = {},
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        val readBody = remember(buffer.version) { buffer.snapshot() }
+                        SelectionContainer {
+                            LazyColumn(
+                                state = readListState,
+                                modifier = Modifier.fillMaxSize().padding(end = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                val paragraphs = readBody.split("\n\n").ifEmpty { listOf("") }
+                                items(paragraphs.size) { index ->
+                                    Text(
+                                        text = paragraphs[index],
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            }
+                        }
+                        LazyListScrollbar(
+                            state = readListState,
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .fillMaxHeight(),
+                        )
+                    }
+                }
             }
         }
+
+        if (isEditing && state.load == NoteLoad.Ready) {
+            if (linkPanelOpen) {
+                WikiLinkPanel(
+                    candidates = state.wiki.linkables,
+                    onPick = { picked ->
+                        val ref = WikiLinkMatcher.referenceFor(picked, state.wiki.linkables)
+                        buffer.insertAtSelection("[[$ref]]", isolateUndo = true)
+                        linkPanelOpen = false
+                        controller.requestFocus()
+                    },
+                    onDismiss = {
+                        linkPanelOpen = false
+                        controller.requestFocus()
+                    },
+                )
+            }
+            NoteFormatBar(
+                formatState = formatState.value,
+                canUndo = buffer.canUndo,
+                canRedo = buffer.canRedo,
+                onCommand = { command -> buffer.apply(command) },
+                onUndo = { buffer.undo() },
+                onRedo = { buffer.redo() },
+                onWikiLink = { linkPanelOpen = !linkPanelOpen },
+                wikiLinkOpen = linkPanelOpen,
+                toolbarOrder = state.toolbarOrder,
+                isUploadingImage = state.isInsertingImage,
+                onInsertImage = pickImage,
+            )
+        }
+    }
+
+    if (state.leave == NoteLeave.Blocked) {
+        NoteLeaveDialog(
+            state = state,
+            onRetry = {
+                session.saveThenLeave(force = false) {
+                    val action = pendingLeaveAction
+                    pendingLeaveAction = null
+                    action?.invoke()
+                }
+            },
+            onOverwrite = {
+                session.saveThenLeave(force = true) {
+                    val action = pendingLeaveAction
+                    pendingLeaveAction = null
+                    action?.invoke()
+                }
+            },
+            onDiscard = {
+                session.discardAndLeave {
+                    val action = pendingLeaveAction
+                    pendingLeaveAction = null
+                    action?.invoke()
+                }
+            },
+            onDismiss = {
+                pendingLeaveAction = null
+                session.dismissLeaveBlocked()
+            },
+        )
     }
 }
 

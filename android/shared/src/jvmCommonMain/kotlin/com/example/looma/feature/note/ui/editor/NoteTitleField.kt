@@ -54,7 +54,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 
 @Composable
-internal fun NoteTitleField(
+fun NoteTitleField(
     buffer: TextFieldState,
     fileName: String,
     isNewNote: Boolean,

@@ -53,6 +53,7 @@ class DesktopEditorLayout(
     val paragraphCount: Int get() = paragraphs.size
     val widthPx: Int get() = lastWidthPx
     val isReady: Boolean get() = lastWidthPx > 0 && paragraphs.isNotEmpty()
+    val defaultLineHeightPx: Float get() = measurer.defaultLineHeightPx
 
     val firstRowBaselinePx: Int
         get() {
