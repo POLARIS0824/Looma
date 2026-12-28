@@ -64,7 +64,9 @@ import com.example.looma.shared.resources.desktop_tray_quit
 import com.example.looma.shared.resources.desktop_tray_show
 import com.example.looma.shared.resources.dialog_save
 import com.example.looma.shared.resources.nav_back
+import java.awt.Frame
 import java.io.File
+import javax.swing.SwingUtilities
 import kotlin.system.exitProcess
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -107,12 +109,19 @@ fun main(args: Array<String>) {
         }
         return
     }
-    application {
-    val appPaths = remember { AppPaths() }
-    val defaultVaultDir = remember { File(System.getProperty("user.home"), "Looma") }
-    val desktopApp = remember {
-        createDesktopGraph(defaultVaultDirectory = defaultVaultDir, appPaths = appPaths)
+    val appPaths = AppPaths()
+    val singleInstance = when (
+        val instanceResult = DesktopSingleInstanceGuard.tryAcquireOrActivate(appPaths.baseDir)
+    ) {
+        is SingleInstanceResult.Primary -> instanceResult.guard
+        is SingleInstanceResult.Secondary -> return
     }
+    try {
+        application {
+            val defaultVaultDir = remember { File(System.getProperty("user.home"), "Looma") }
+            val desktopApp = remember {
+                createDesktopGraph(defaultVaultDirectory = defaultVaultDir, appPaths = appPaths)
+            }
     val graph = desktopApp.graph
     val vaultProvider = desktopApp.vaultProvider
     val workRunner = desktopApp.bindings.workRunner
@@ -135,6 +144,7 @@ fun main(args: Array<String>) {
     var windowVisible by remember { mutableStateOf(true) }
     var zoomScale by remember { mutableFloatStateOf(initialWindowData.zoomScale) }
     var shellActions by remember { mutableStateOf<DesktopShellActions?>(null) }
+    var activeAwtWindow by remember { mutableStateOf<Frame?>(null) }
     val appScope = rememberCoroutineScope()
 
     val windowState = rememberWindowState(
@@ -147,11 +157,34 @@ fun main(args: Array<String>) {
         size = DpSize(initialWindowData.widthDp.dp, initialWindowData.heightDp.dp),
     )
 
-    val quitApplication: () -> Unit = {
-        desktopApp.close()
-        graph.appScope.cancel()
-        exitApplication()
+    val restoreWindow: () -> Unit = {
+        restoreDesktopWindow(
+            awtWindow = activeAwtWindow,
+            showWindow = { windowVisible = true },
+            clearMinimized = { windowState.isMinimized = false },
+        )
     }
+
+    DisposableEffect(singleInstance) {
+        singleInstance.setOnActivate {
+            SwingUtilities.invokeLater {
+                restoreWindow()
+            }
+        }
+        onDispose {
+            singleInstance.setOnActivate(null)
+        }
+    }
+
+    val shutdownCoordinator = remember(desktopApp, singleInstance) {
+        DesktopShutdownCoordinator(
+            cancelAppScope = { graph.appScope.cancel() },
+            closeDesktopApp = { desktopApp.close() },
+            closeSingleInstance = { singleInstance.close() },
+            exitApplication = { exitApplication() },
+        )
+    }
+    val quitApplication: () -> Unit = shutdownCoordinator::quit
 
     val applyZoom: (Float) -> Unit = { target ->
         val coerced = coerceZoomScale(target)
@@ -207,16 +240,22 @@ fun main(args: Array<String>) {
             Tray(
                 icon = appIcon,
                 tooltip = appName,
-                onAction = { windowVisible = true },
+                onAction = restoreWindow,
             ) {
                 Item(
                     text = if (windowVisible) trayHideLabel else trayShowLabel,
-                    onClick = { windowVisible = !windowVisible },
+                    onClick = {
+                        if (windowVisible) {
+                            windowVisible = false
+                        } else {
+                            restoreWindow()
+                        }
+                    },
                 )
                 Item(
                     text = menuNewNoteLabel,
                     onClick = {
-                        windowVisible = true
+                        restoreWindow()
                         shellActions?.onNewNote?.invoke()
                     },
                 )
@@ -243,10 +282,16 @@ fun main(args: Array<String>) {
             }
 
             DisposableEffect(window) {
+                activeAwtWindow = window
                 val disposeDropTarget = installMarkdownDropTarget(window.contentPane) { files ->
                     shellActions?.onImportFiles?.invoke(files)
                 }
-                onDispose { disposeDropTarget() }
+                onDispose {
+                    disposeDropTarget()
+                    if (activeAwtWindow === window) {
+                        activeAwtWindow = null
+                    }
+                }
             }
 
             MenuBar {
@@ -365,5 +410,8 @@ fun main(args: Array<String>) {
             }
         }
     }
+        }
+    } finally {
+        singleInstance.close()
     }
 }
