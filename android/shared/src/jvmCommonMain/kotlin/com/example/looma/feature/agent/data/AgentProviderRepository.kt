@@ -7,6 +7,7 @@ import com.example.looma.feature.agent.domain.ProviderConnection
 import com.example.looma.feature.agent.domain.ProviderModel
 import com.example.looma.feature.agent.domain.ThinkingEffort
 import kotlin.coroutines.EmptyCoroutineContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -144,7 +145,9 @@ class AgentProviderRepository(
         val connection = connectionById(id) ?: return
         connectionJobs[id] = scope.launch {
             updateConnection(id) { it.copy(status = ConnectionStatus.CHECKING) }
-            val ok = runCatching { client.listModels(connection) }.isSuccess
+            val result = runCatching { client.listModels(connection) }
+            result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+            val ok = result.isSuccess
             updateConnection(id) { it.copy(status = if (ok) ConnectionStatus.OK else ConnectionStatus.FAILED) }
         }
     }
@@ -155,6 +158,7 @@ class AgentProviderRepository(
         connectionJobs[id] = scope.launch {
             updateConnection(id) { it.copy(status = ConnectionStatus.CHECKING) }
             val result = runCatching { client.listModels(connection) }
+            result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
             val ids = result.getOrNull()
             if (ids == null) {
                 updateConnection(id) { it.copy(status = ConnectionStatus.FAILED) }
