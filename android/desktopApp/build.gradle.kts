@@ -2,6 +2,8 @@ import java.io.File
 import java.nio.file.Files
 import org.gradle.api.GradleException
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import org.jetbrains.compose.desktop.application.tasks.AbstractCreateDistributableTask
+import org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -58,6 +60,7 @@ compose.desktop {
                 "java.sql",
                 "java.xml",
                 "jdk.crypto.ec",
+                "jdk.localedata",
                 "jdk.management",
                 "jdk.unsupported",
             )
@@ -99,6 +102,7 @@ class EmbedWindowsManifestAction(
             val process = ProcessBuilder(
                 mtExe.absolutePath,
                 "-nologo",
+                "-inputresource:${exeFile.absolutePath};#1",
                 "-manifest",
                 manifestFile.absolutePath,
                 "-outputresource:${exeFile.absolutePath};#1",
@@ -203,6 +207,22 @@ fun configureWindowsManifestEmbedding(taskName: String, binaryVariantDir: String
 
 configureWindowsManifestEmbedding("createDistributable", "main")
 configureWindowsManifestEmbedding("createReleaseDistributable", "main-release")
+
+fun configureWindowsInstallerAppImage(
+    distributableTaskName: String,
+    installerTaskNames: Set<String>,
+) {
+    tasks.withType(AbstractJPackageTask::class.java)
+        .matching { it.name in installerTaskNames }
+        .configureEach {
+            val distributableTask = tasks.named(distributableTaskName, AbstractCreateDistributableTask::class.java)
+            dependsOn(distributableTask)
+            appImage.set(distributableTask.flatMap { it.destinationDir })
+        }
+}
+
+configureWindowsInstallerAppImage("createDistributable", setOf("packageMsi", "packageExe"))
+configureWindowsInstallerAppImage("createReleaseDistributable", setOf("packageReleaseMsi", "packageReleaseExe"))
 
 tasks.matching { it.name == "check" }.configureEach {
     dependsOn(rootProject.tasks.named("verifyTypography"))

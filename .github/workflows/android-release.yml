@@ -146,9 +146,60 @@ jobs:
         with:
           cache-read-only: true
 
-      - name: Run desktop tests, checks, and package installers
+      - name: Run desktop tests, checks, and build Windows distributable
         shell: pwsh
-        run: .\gradlew.bat :shared:desktopTest :desktopApp:test verifyTypography verifyFeatureBoundaries :desktopApp:packageMsi :desktopApp:packageExe --stacktrace
+        run: .\gradlew.bat :shared:desktopTest :desktopApp:test verifyTypography verifyFeatureBoundaries :desktopApp:createDistributable --stacktrace
+
+      - name: Verify embedded PE manifest in Looma.exe (longPathAware, PerMonitorV2)
+        shell: pwsh
+        run: |
+          $exePath = Resolve-Path "desktopApp\build\compose\binaries\main\app\Looma\Looma.exe"
+          $mt = Get-Command mt.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
+          if (-not $mt) {
+            $mt = Get-ChildItem -Path "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\mt.exe" -ErrorAction SilentlyContinue |
+              Sort-Object FullName -Descending |
+              Select-Object -First 1 -ExpandProperty FullName
+          }
+          if (-not $mt) {
+            throw "Could not locate Windows SDK mt.exe to verify embedded manifest"
+          }
+          $extracted = Join-Path $env:RUNNER_TEMP "Looma.extracted.manifest"
+          if (Test-Path $extracted) { Remove-Item $extracted -Force }
+          & $mt -nologo "-inputresource:$exePath;#1" "-out:$extracted"
+          if ($LASTEXITCODE -ne 0) {
+            throw "mt.exe failed to extract manifest from $exePath (exit code $LASTEXITCODE)"
+          }
+          $manifestContent = Get-Content -Path $extracted -Raw
+          Write-Host $manifestContent
+          if ($manifestContent -notmatch '<(?:[\w-]+:)?longPathAware\b[^>]*>\s*true\s*</(?:[\w-]+:)?longPathAware>') {
+            throw "Embedded manifest in $exePath does not declare longPathAware=true"
+          }
+          if ($manifestContent -notmatch '<(?:[\w-]+:)?dpiAwareness\b[^>]*>[^<]*PerMonitorV2[^<]*</(?:[\w-]+:)?dpiAwareness>') {
+            throw "Embedded manifest in $exePath does not declare PerMonitorV2 dpiAwareness"
+          }
+
+      - name: Smoke-test packaged Looma.exe (TLS, memory monitor, SQLite, DPAPI, locale data)
+        shell: pwsh
+        run: |
+          $exePath = Resolve-Path "desktopApp\build\compose\binaries\main\app\Looma\Looma.exe"
+          $logPath = Join-Path $env:RUNNER_TEMP "looma-smoke-test.log"
+          if (Test-Path $logPath) { Remove-Item $logPath -Force }
+          $proc = Start-Process -FilePath $exePath -ArgumentList @("--smoke-test", "--smoke-test-log=$logPath") -NoNewWindow -Wait -PassThru
+          if (-not (Test-Path $logPath)) {
+            throw "Expected smoke-test log at $logPath"
+          }
+          $logContent = Get-Content -Path $logPath -Raw
+          Write-Host $logContent
+          if ($proc.ExitCode -ne 0) {
+            throw "Packaged Looma.exe --smoke-test failed with exit code $($proc.ExitCode)"
+          }
+          if ($logContent -notmatch '\[PASS\] locale-data') {
+            throw "Smoke-test log did not record [PASS] locale-data"
+          }
+
+      - name: Package Windows MSI and EXE installers
+        shell: pwsh
+        run: .\gradlew.bat :desktopApp:packageMsi :desktopApp:packageExe --stacktrace
 
       - name: Collect Windows installers
         shell: pwsh
