@@ -83,13 +83,26 @@ compose.desktop {
             modules(*runtimeModules.toTypedArray())
 
             windows {
-                iconFile.set(project.layout.projectDirectory.file("resources/windows/Looma.ico"))
+                val windowsIcon = project.layout.projectDirectory.file("resources/windows/Looma.ico")
+                iconFile.set(windowsIcon)
                 menu = true
                 menuGroup = "Looma"
                 shortcut = true
                 dirChooser = true
                 perUserInstall = true
                 upgradeUuid = "9b4a9a7a-57df-4c5c-9a59-36f03d71d7e2"
+                fileAssociation(
+                    mimeType = "text/markdown",
+                    extension = "md",
+                    description = "Markdown Document",
+                    iconFile = windowsIcon.asFile,
+                )
+                fileAssociation(
+                    mimeType = "text/markdown",
+                    extension = "markdown",
+                    description = "Markdown Document",
+                    iconFile = windowsIcon.asFile,
+                )
             }
         }
     }

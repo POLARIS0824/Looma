@@ -76,6 +76,7 @@ import javax.swing.UIManager
 import kotlin.system.exitProcess
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.flowOf
@@ -114,6 +115,52 @@ internal fun ensureSystemProxiesEnabled() {
     }
 }
 
+internal fun parseCliMarkdownFiles(
+    args: Array<String>,
+    workingDir: File = File(System.getProperty("user.dir") ?: "."),
+): List<File> {
+    if (args.isEmpty()) return emptyList()
+    val results = LinkedHashMap<String, File>()
+    var afterDoubleDash = false
+    var index = 0
+    while (index < args.size) {
+        val arg = args[index]
+        if (!afterDoubleDash) {
+            when {
+                arg == "--" -> {
+                    afterDoubleDash = true
+                    index++
+                    continue
+                }
+                arg == "--smoke-test" || arg.startsWith("--smoke-test-log=") -> {
+                    index++
+                    continue
+                }
+                arg == "--smoke-test-log" -> {
+                    index += 2
+                    continue
+                }
+                arg.startsWith("-") -> {
+                    index++
+                    continue
+                }
+            }
+        }
+        if (arg.isNotBlank() && arg.none { Character.isISOControl(it) }) {
+            val candidate = runCatching {
+                val raw = File(arg)
+                val resolved = if (raw.isAbsolute) raw else File(workingDir, arg)
+                resolved.canonicalFile
+            }.getOrNull()
+            if (candidate != null && isSupportedMarkdownFile(candidate)) {
+                results.putIfAbsent(candidate.path, candidate)
+            }
+        }
+        index++
+    }
+    return results.values.toList()
+}
+
 fun main(args: Array<String>) {
     ensureSystemProxiesEnabled()
     val smokeTestOptions = parseSmokeTestOptions(args)
@@ -124,15 +171,19 @@ fun main(args: Array<String>) {
         }
         return
     }
+    val initialFilesToOpen = parseCliMarkdownFiles(args)
     val appPaths = AppPaths()
-    SingletonImageLoader.setSafe { context ->
-        createImageLoader(context, File(appPaths.cacheSubdirPath("image_cache")))
-    }
     val singleInstance = when (
-        val instanceResult = DesktopSingleInstanceGuard.tryAcquireOrActivate(appPaths.baseDir)
+        val instanceResult = DesktopSingleInstanceGuard.tryAcquireOrActivate(
+            baseDir = appPaths.baseDir,
+            filesToOpen = initialFilesToOpen,
+        )
     ) {
         is SingleInstanceResult.Primary -> instanceResult.guard
         is SingleInstanceResult.Secondary -> return
+    }
+    SingletonImageLoader.setSafe { context ->
+        createImageLoader(context, File(appPaths.cacheSubdirPath("image_cache")))
     }
     if (!GraphicsEnvironment.isHeadless()) {
         runCatching {
@@ -180,6 +231,12 @@ fun main(args: Array<String>) {
         size = DpSize(initialWindowData.widthDp.dp, initialWindowData.heightDp.dp),
     )
 
+    val fileOpenChannel = remember {
+        Channel<File>(Channel.UNLIMITED).apply {
+            initialFilesToOpen.forEach { trySend(it) }
+        }
+    }
+
     val restoreWindow: () -> Unit = {
         restoreDesktopWindow(
             awtWindow = activeAwtWindow,
@@ -194,8 +251,12 @@ fun main(args: Array<String>) {
                 restoreWindow()
             }
         }
+        singleInstance.setOnOpenFile { path ->
+            fileOpenChannel.trySend(File(path))
+        }
         onDispose {
             singleInstance.setOnActivate(null)
+            singleInstance.setOnOpenFile(null)
         }
     }
 
@@ -449,6 +510,7 @@ fun main(args: Array<String>) {
                         desktopApp = desktopApp,
                         appearanceLoaded = appearance.isLoaded,
                         dragOverlayState = dragOverlayState,
+                        fileOpenChannel = fileOpenChannel,
                         onZoomIn = { applyZoom(zoomInScale(zoomScale)) },
                         onZoomOut = { applyZoom(zoomOutScale(zoomScale)) },
                         onZoomReset = { applyZoom(DefaultZoomScale) },

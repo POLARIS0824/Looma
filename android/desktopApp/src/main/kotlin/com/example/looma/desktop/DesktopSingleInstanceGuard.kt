@@ -9,9 +9,11 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.channels.FileLock
 import java.nio.channels.OverlappingFileLockException
+import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -19,6 +21,7 @@ import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.PosixFilePermissions
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.util.Base64
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.runBlocking
@@ -34,6 +37,11 @@ internal data class ActivationEndpoint(
     val token: String,
 )
 
+internal sealed interface SingleInstanceIpcRequest {
+    data object Activate : SingleInstanceIpcRequest
+    data class Open(val path: String) : SingleInstanceIpcRequest
+}
+
 class DesktopSingleInstanceGuard private constructor(
     private val fileChannel: FileChannel,
     private val fileLock: FileLock,
@@ -42,10 +50,15 @@ class DesktopSingleInstanceGuard private constructor(
     internal val endpoint: ActivationEndpoint,
     private val socketTimeoutMs: Int,
     onActivate: (() -> Unit)?,
+    onOpenFile: ((String) -> Unit)?,
 ) : AutoCloseable {
     private val closed = AtomicBoolean(false)
     private val pendingActivation = AtomicBoolean(false)
+    private val drainingOpenFiles = AtomicBoolean(false)
+    private val pendingOpenLock = Any()
+    private val pendingOpenFiles = ArrayDeque<String>()
     private val onActivateRef = AtomicReference<(() -> Unit)?>(onActivate)
+    private val onOpenFileRef = AtomicReference<((String) -> Unit)?>(onOpenFile)
     private val acceptThread: Thread
 
     val port: Int
@@ -61,6 +74,11 @@ class DesktopSingleInstanceGuard private constructor(
     fun setOnActivate(callback: (() -> Unit)?) {
         onActivateRef.set(callback)
         flushPendingActivation()
+    }
+
+    fun setOnOpenFile(callback: ((String) -> Unit)?) {
+        onOpenFileRef.set(callback)
+        flushPendingOpenFiles()
     }
 
     private fun acceptLoop() {
@@ -79,21 +97,32 @@ class DesktopSingleInstanceGuard private constructor(
             client.use { socket ->
                 socket.soTimeout = socketTimeoutMs
                 val line = readBoundedLine(socket.getInputStream(), MAX_REQUEST_BYTES) ?: return
-                val valid = isValidActivateRequest(line, endpoint.token)
-                if (valid) {
-                    pendingActivation.set(true)
+                val request = parseIpcRequest(line, endpoint.token)
+                when (request) {
+                    is SingleInstanceIpcRequest.Activate -> {
+                        pendingActivation.set(true)
+                    }
+                    is SingleInstanceIpcRequest.Open -> {
+                        pendingActivation.set(true)
+                        synchronized(pendingOpenLock) {
+                            pendingOpenFiles.addLast(request.path)
+                        }
+                    }
+                    null -> Unit
                 }
-                val response = if (valid) "$RESPONSE_OK\n" else "$RESPONSE_ERR\n"
+                val response = if (request != null) "$RESPONSE_OK\n" else "$RESPONSE_ERR\n"
                 runCatching {
                     socket.getOutputStream().write(response.toByteArray(StandardCharsets.UTF_8))
                     socket.getOutputStream().flush()
                 }
-                if (valid) {
+                if (request != null) {
                     flushPendingActivation()
+                    if (request is SingleInstanceIpcRequest.Open) {
+                        flushPendingOpenFiles()
+                    }
                 }
             }
         } catch (_: IOException) {
-            // Ignore malformed, timed-out, or aborted local client connections.
         }
     }
 
@@ -104,9 +133,34 @@ class DesktopSingleInstanceGuard private constructor(
         }
     }
 
+    private fun flushPendingOpenFiles() {
+        if (!drainingOpenFiles.compareAndSet(false, true)) return
+        try {
+            while (true) {
+                val callback = onOpenFileRef.get() ?: return
+                val next = synchronized(pendingOpenLock) {
+                    pendingOpenFiles.removeFirstOrNull()
+                } ?: break
+                runCatching { callback(next) }
+            }
+        } finally {
+            drainingOpenFiles.set(false)
+            if (onOpenFileRef.get() != null) {
+                val hasMore = synchronized(pendingOpenLock) { pendingOpenFiles.isNotEmpty() }
+                if (hasMore) {
+                    flushPendingOpenFiles()
+                }
+            }
+        }
+    }
+
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
         onActivateRef.set(null)
+        onOpenFileRef.set(null)
+        synchronized(pendingOpenLock) {
+            pendingOpenFiles.clear()
+        }
         runCatching { serverSocket.close() }
         acceptThread.interrupt()
         runCatching { acceptThread.join(CLOSE_JOIN_TIMEOUT_MS) }
@@ -119,11 +173,12 @@ class DesktopSingleInstanceGuard private constructor(
         const val LOCK_FILE_NAME = "instance.lock"
         const val ACTIVATION_FILE_NAME = "instance.activation"
         const val DEFAULT_SOCKET_TIMEOUT_MS = 1_000
+        internal const val MAX_REQUEST_BYTES = 8_192
         private const val COMMAND_ACTIVATE = "ACTIVATE"
+        private const val COMMAND_OPEN = "OPEN"
         private const val RESPONSE_OK = "OK"
         private const val RESPONSE_ERR = "ERR"
         private const val TOKEN_BYTE_LENGTH = 32
-        private const val MAX_REQUEST_BYTES = 512
         private const val SECONDARY_READ_ATTEMPTS = 4
         private const val SECONDARY_RETRY_DELAY_MS = 50L
         private const val CLOSE_JOIN_TIMEOUT_MS = 500L
@@ -134,7 +189,9 @@ class DesktopSingleInstanceGuard private constructor(
         fun tryAcquireOrActivate(
             baseDir: File,
             socketTimeoutMs: Int = DEFAULT_SOCKET_TIMEOUT_MS,
+            filesToOpen: List<File> = emptyList(),
             onActivate: (() -> Unit)? = null,
+            onOpenFile: ((String) -> Unit)? = null,
         ): SingleInstanceResult {
             require(socketTimeoutMs in 1..DEFAULT_SOCKET_TIMEOUT_MS) {
                 "socketTimeoutMs must be between 1 and $DEFAULT_SOCKET_TIMEOUT_MS ms"
@@ -160,10 +217,21 @@ class DesktopSingleInstanceGuard private constructor(
 
             if (lock == null) {
                 runCatching { channel.close() }
-                val activated = sendActivateToPrimary(
-                    activationFile = activationFile,
-                    socketTimeoutMs = socketTimeoutMs,
-                )
+                val activated = if (filesToOpen.isNotEmpty()) {
+                    sendOpenFilesToPrimary(
+                        activationFile = activationFile,
+                        filesToOpen = filesToOpen,
+                        socketTimeoutMs = socketTimeoutMs,
+                    ) || sendActivateToPrimary(
+                        activationFile = activationFile,
+                        socketTimeoutMs = socketTimeoutMs,
+                    )
+                } else {
+                    sendActivateToPrimary(
+                        activationFile = activationFile,
+                        socketTimeoutMs = socketTimeoutMs,
+                    )
+                }
                 return SingleInstanceResult.Secondary(activated = activated)
             }
 
@@ -186,6 +254,7 @@ class DesktopSingleInstanceGuard private constructor(
                         endpoint = endpoint,
                         socketTimeoutMs = socketTimeoutMs,
                         onActivate = onActivate,
+                        onOpenFile = onOpenFile,
                     ),
                 )
             } catch (t: Throwable) {
@@ -213,10 +282,57 @@ class DesktopSingleInstanceGuard private constructor(
             return ActivationEndpoint(port = validPort, token = validToken)
         }
 
+        internal fun encodeOpenPath(path: String): String =
+            Base64.getEncoder().encodeToString(path.toByteArray(StandardCharsets.UTF_8))
+
+        internal fun decodeOpenPath(encoded: String): String? {
+            if (encoded.isEmpty()) return null
+            if (encoded.any { it.isWhitespace() || Character.isISOControl(it) }) return null
+            val decodedBytes = runCatching { Base64.getDecoder().decode(encoded) }.getOrNull() ?: return null
+            if (decodedBytes.isEmpty()) return null
+            val decoded = runCatching {
+                StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(decodedBytes))
+                    .toString()
+            }.getOrNull() ?: return null
+            if (decoded.isBlank()) return null
+            if (decoded.any { Character.isISOControl(it) }) return null
+            return decoded
+        }
+
         internal fun sendActivateRequest(
             port: Int,
             token: String,
             socketTimeoutMs: Int = DEFAULT_SOCKET_TIMEOUT_MS,
+        ): Boolean = sendLineRequest(
+            port = port,
+            payload = "$COMMAND_ACTIVATE $token\n".toByteArray(StandardCharsets.UTF_8),
+            socketTimeoutMs = socketTimeoutMs,
+        )
+
+        internal fun sendOpenFileRequest(
+            port: Int,
+            token: String,
+            filePath: String,
+            socketTimeoutMs: Int = DEFAULT_SOCKET_TIMEOUT_MS,
+        ): Boolean {
+            if (filePath.isBlank() || filePath.any { Character.isISOControl(it) }) return false
+            val encoded = encodeOpenPath(filePath)
+            val payload = "$COMMAND_OPEN $token $encoded\n".toByteArray(StandardCharsets.UTF_8)
+            if (payload.size > MAX_REQUEST_BYTES) return false
+            return sendLineRequest(
+                port = port,
+                payload = payload,
+                socketTimeoutMs = socketTimeoutMs,
+            )
+        }
+
+        private fun sendLineRequest(
+            port: Int,
+            payload: ByteArray,
+            socketTimeoutMs: Int,
         ): Boolean = runCatching {
             Socket().use { socket ->
                 socket.connect(
@@ -224,7 +340,6 @@ class DesktopSingleInstanceGuard private constructor(
                     socketTimeoutMs,
                 )
                 socket.soTimeout = socketTimeoutMs
-                val payload = "$COMMAND_ACTIVATE $token\n".toByteArray(StandardCharsets.UTF_8)
                 socket.getOutputStream().write(payload)
                 socket.getOutputStream().flush()
                 val response = readBoundedLine(socket.getInputStream(), MAX_REQUEST_BYTES)
@@ -240,6 +355,34 @@ class DesktopSingleInstanceGuard private constructor(
                 val endpoint = readActivationEndpoint(activationFile)
                 if (endpoint != null) {
                     if (sendActivateRequest(endpoint.port, endpoint.token, socketTimeoutMs)) {
+                        return true
+                    }
+                }
+                if (attempt + 1 < SECONDARY_READ_ATTEMPTS) {
+                    runCatching { Thread.sleep(SECONDARY_RETRY_DELAY_MS) }
+                }
+            }
+            return false
+        }
+
+        private fun sendOpenFilesToPrimary(
+            activationFile: File,
+            filesToOpen: List<File>,
+            socketTimeoutMs: Int,
+        ): Boolean {
+            val paths = filesToOpen.map { file ->
+                runCatching { file.canonicalFile.path }.getOrElse { file.absolutePath }
+            }
+            repeat(SECONDARY_READ_ATTEMPTS) { attempt ->
+                val endpoint = readActivationEndpoint(activationFile)
+                if (endpoint != null) {
+                    var anySent = false
+                    for (path in paths) {
+                        if (sendOpenFileRequest(endpoint.port, endpoint.token, path, socketTimeoutMs)) {
+                            anySent = true
+                        }
+                    }
+                    if (anySent) {
                         return true
                     }
                 }
@@ -293,16 +436,36 @@ class DesktopSingleInstanceGuard private constructor(
             return String(chars)
         }
 
-        private fun isValidActivateRequest(line: String, expectedToken: String): Boolean {
-            val prefix = "$COMMAND_ACTIVATE "
-            if (!line.startsWith(prefix)) return false
-            val provided = line.substring(prefix.length)
-            if (provided.isEmpty()) return false
-            return MessageDigest.isEqual(
-                expectedToken.toByteArray(StandardCharsets.UTF_8),
+        internal fun parseIpcRequest(line: String, expectedToken: String): SingleInstanceIpcRequest? {
+            val activatePrefix = "$COMMAND_ACTIVATE "
+            if (line.startsWith(activatePrefix)) {
+                val provided = line.substring(activatePrefix.length)
+                if (provided.isEmpty()) return null
+                return if (constantTimeEquals(expectedToken, provided)) {
+                    SingleInstanceIpcRequest.Activate
+                } else {
+                    null
+                }
+            }
+            val openPrefix = "$COMMAND_OPEN "
+            if (line.startsWith(openPrefix)) {
+                val rest = line.substring(openPrefix.length)
+                val separatorIndex = rest.indexOf(' ')
+                if (separatorIndex <= 0) return null
+                val providedToken = rest.substring(0, separatorIndex)
+                val encodedPath = rest.substring(separatorIndex + 1)
+                if (!constantTimeEquals(expectedToken, providedToken)) return null
+                val decodedPath = decodeOpenPath(encodedPath) ?: return null
+                return SingleInstanceIpcRequest.Open(decodedPath)
+            }
+            return null
+        }
+
+        private fun constantTimeEquals(expected: String, provided: String): Boolean =
+            MessageDigest.isEqual(
+                expected.toByteArray(StandardCharsets.UTF_8),
                 provided.toByteArray(StandardCharsets.UTF_8),
             )
-        }
 
         private fun readBoundedLine(input: InputStream, maxBytes: Int): String? {
             val buffer = ByteArrayOutputStream()
@@ -311,17 +474,21 @@ class DesktopSingleInstanceGuard private constructor(
                 val b = input.read()
                 if (b == -1) {
                     if (count == 0) return null
-                    break
+                    return String(buffer.toByteArray(), StandardCharsets.UTF_8)
                 }
                 if (b == '\n'.code) {
-                    break
+                    return String(buffer.toByteArray(), StandardCharsets.UTF_8)
                 }
                 if (b != '\r'.code) {
                     buffer.write(b)
                 }
                 count++
             }
-            return String(buffer.toByteArray(), StandardCharsets.UTF_8)
+            val overflow = input.read()
+            if (overflow == -1 || overflow == '\n'.code) {
+                return String(buffer.toByteArray(), StandardCharsets.UTF_8)
+            }
+            return ""
         }
     }
 }
