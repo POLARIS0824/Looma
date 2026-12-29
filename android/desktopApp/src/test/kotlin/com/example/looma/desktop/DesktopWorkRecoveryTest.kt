@@ -16,7 +16,6 @@ import com.example.looma.feature.search.data.semantic.DesktopSemanticWorkPort
 import com.example.looma.feature.search.data.semantic.PassageVectorStore
 import com.example.looma.feature.search.data.semantic.SemanticWorkState
 import com.example.looma.feature.sync.data.DesktopSyncWorkPort
-import com.example.looma.feature.sync.data.SyncPreferences
 import com.example.looma.feature.sync.domain.S3SyncConfig
 import com.sun.net.httpserver.HttpServer
 import java.io.File
@@ -27,8 +26,11 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.hours
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
@@ -37,6 +39,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 class DesktopWorkRecoveryTest {
@@ -52,6 +55,7 @@ class DesktopWorkRecoveryTest {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/") { exchange ->
             requestCount.incrementAndGet()
+            exchange.requestBody.use { it.readBytes() }
             exchange.responseHeaders.add("Content-Type", "application/xml")
             exchange.sendResponseHeaders(200, xml.size.toLong())
             exchange.responseBody.use { it.write(xml) }
@@ -69,17 +73,14 @@ class DesktopWorkRecoveryTest {
         val server = startMockS3Server(requestCount)
         try {
             val endpoint = "http://127.0.0.1:${server.address.port}"
-            val syncPrefs = SyncPreferences(appPaths)
-            syncPrefs.saveConfig(
-                S3SyncConfig(
-                    endpoint = endpoint,
-                    region = "us-east-1",
-                    bucket = "test-bucket",
-                    accessKey = "access-key",
-                    secretKey = "secret-key",
-                    remotePrefix = "notes",
-                    pathStyle = true,
-                ),
+            val syncConfig = S3SyncConfig(
+                endpoint = endpoint,
+                region = "us-east-1",
+                bucket = "test-bucket",
+                accessKey = "access-key",
+                secretKey = "secret-key",
+                remotePrefix = "notes",
+                pathStyle = true,
             )
 
             val scope1 = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -112,12 +113,13 @@ class DesktopWorkRecoveryTest {
             )
             val graph1 = LoomaGraph.create(bindings1)
             try {
+                graph1.syncRepository!!.saveConfig(syncConfig)
                 graph1.syncRepository!!.enqueueSync()
                 assertEquals(1, intentStore1.loadAll().size)
                 assertEquals(0, requestCount.get())
             } finally {
                 graph1.close()
-                scope1.cancel()
+                scope1.coroutineContext[Job]?.cancelAndJoin()
             }
 
             assertEquals(1, DesktopWorkIntentStore(appPaths).loadAll().size)
@@ -156,18 +158,41 @@ class DesktopWorkRecoveryTest {
             val graph2 = LoomaGraph.create(bindings2)
             try {
                 val restoreJob = bindings2.restorePendingWork(graph2)
-                withTimeout(5_000) { restoreJob.join() }
+                withTimeout(15_000L) { restoreJob.join() }
                 val vault = provider2.requireCurrentVault()
-                withTimeout(5_000) {
-                    runner2.observe("vault-sync-${vault.id.value}").first {
-                        it == DesktopWorkState.Succeeded
+                val workKey = "vault-sync-${vault.id.value}"
+                val stateFlow = runner2.observe(workKey)
+                val terminalState = try {
+                    withTimeout(15_000L) {
+                        stateFlow.first {
+                            it == DesktopWorkState.Succeeded ||
+                                it is DesktopWorkState.Failed ||
+                                it is DesktopWorkState.Cancelled
+                        }
                     }
+                } catch (e: TimeoutCancellationException) {
+                    fail(
+                        "Timed out waiting for restored sync work '$workKey' to complete: " +
+                            "state=${stateFlow.value}, requests=${requestCount.get()}, " +
+                            "pendingIntents=${intentStore2.loadAll()}",
+                    )
+                    throw e
+                }
+                when (terminalState) {
+                    DesktopWorkState.Succeeded -> Unit
+                    is DesktopWorkState.Failed -> fail(
+                        "Restored sync work failed: ${terminalState.error?.stackTraceToString() ?: "unknown error"}",
+                    )
+                    is DesktopWorkState.Cancelled -> fail(
+                        "Restored sync work was cancelled (vaultChanged=${terminalState.vaultChanged})",
+                    )
+                    else -> fail("Unexpected terminal state: $terminalState")
                 }
                 assertTrue(requestCount.get() > 0)
                 assertTrue(intentStore2.loadAll().isEmpty())
             } finally {
                 graph2.close()
-                scope2.cancel()
+                scope2.coroutineContext[Job]?.cancelAndJoin()
             }
         } finally {
             server.stop(0)

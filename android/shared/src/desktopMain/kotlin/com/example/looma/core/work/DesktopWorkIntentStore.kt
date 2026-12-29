@@ -1,9 +1,8 @@
 package com.example.looma.core.work
 
+import com.example.looma.core.note.moveAtomicallyWithRetry
 import com.example.looma.core.storage.AppPaths
 import java.io.File
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -87,20 +86,16 @@ class DesktopWorkIntentStore(
         }
         val encoded = json.encodeToString(PersistedWorkQueueEnvelope(intents = intents))
         val tempFile = File(parent, "${file.name}.tmp")
-        tempFile.writeText(encoded, Charsets.UTF_8)
         try {
-            Files.move(
-                tempFile.toPath(),
-                file.toPath(),
-                StandardCopyOption.ATOMIC_MOVE,
-                StandardCopyOption.REPLACE_EXISTING,
+            tempFile.writeText(encoded, Charsets.UTF_8)
+            moveAtomicallyWithRetry(
+                source = tempFile.toPath(),
+                target = file.toPath(),
+                replaceExisting = true,
             )
-        } catch (_: Exception) {
-            Files.move(
-                tempFile.toPath(),
-                file.toPath(),
-                StandardCopyOption.REPLACE_EXISTING,
-            )
+        } catch (error: Exception) {
+            runCatching { tempFile.delete() }
+            throw error
         }
     }
 

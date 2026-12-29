@@ -18,6 +18,8 @@ import com.example.looma.core.localmodel.SystemMemoryMonitor
 import com.example.looma.core.note.NoteFiles
 import com.example.looma.core.note.NoteStore
 import com.example.looma.core.s3.S3Client
+import com.example.looma.core.s3.S3ErrorKind
+import com.example.looma.core.s3.S3Exception
 import com.example.looma.core.storage.AppPaths
 import com.example.looma.core.vault.DesktopVaultWatcher
 import com.example.looma.core.vault.VaultProvider
@@ -46,6 +48,7 @@ import com.example.looma.feature.search.data.semantic.SemanticSearchRepository
 import com.example.looma.feature.search.data.semantic.VectorSpaceKey
 import com.example.looma.feature.sync.data.DesktopSyncWorkPort
 import com.example.looma.feature.sync.data.SyncDatabase
+import com.example.looma.feature.sync.data.SyncNotConfiguredException
 import com.example.looma.feature.sync.data.SyncPreferences
 import com.example.looma.feature.sync.data.SyncRepository
 import com.example.looma.feature.sync.domain.RemotePrefix
@@ -128,6 +131,9 @@ class DesktopPlatformBindings(
             }
         }
     }
+
+    private val syncPreferencesLazy = lazy { SyncPreferences(appPaths) }
+    val syncPreferences: SyncPreferences by syncPreferencesLazy
 
     private val syncDatabaseLazy = lazy {
         SyncDatabase.build(appPaths).also { db ->
@@ -224,7 +230,7 @@ class DesktopPlatformBindings(
         repository = SyncRepository(
             work = workPort,
             vaults = vaultProvider,
-            preferences = SyncPreferences(appPaths),
+            preferences = syncPreferences,
             notes = notes,
             syncStateDao = syncDatabaseLazy.value.syncStateDao(),
             s3Client = s3Client,
@@ -299,7 +305,7 @@ class DesktopPlatformBindings(
             workIntentStore.remove(intent.key)
             return
         }
-        val settings = SyncPreferences(appPaths).settings.first()
+        val settings = syncPreferences.settings.first()
         if (settings.credentialsUnavailable ||
             !settings.config.isConfigured ||
             RemotePrefix.normalizeOrNull(settings.config.remotePrefix) == null
@@ -311,8 +317,15 @@ class DesktopPlatformBindings(
             graph.syncRepository?.enqueueSync() ?: workIntentStore.remove(intent.key)
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (_: SyncNotConfiguredException) {
             workIntentStore.remove(intent.key)
+        } catch (e: S3Exception) {
+            if (e.kind == S3ErrorKind.InvalidConfig) {
+                workIntentStore.remove(intent.key)
+            }
+        } catch (_: IllegalStateException) {
+            workIntentStore.remove(intent.key)
+        } catch (_: Exception) {
         }
     }
 
