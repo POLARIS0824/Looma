@@ -1,8 +1,8 @@
 package com.example.looma.core.vault
 
-import com.example.looma.core.ui.picker.IMAGE_EXTENSIONS
-import com.example.looma.core.ui.picker.createExtensionFilter
-import com.example.looma.core.ui.picker.shouldUseSwingFileChooser
+import com.example.looma.core.platform.Win32ComConstants
+import com.example.looma.core.ui.picker.DesktopFileDialogBackend
+import com.example.looma.core.ui.picker.selectFileDialogBackend
 import com.sun.jna.Memory
 import com.sun.jna.Native
 import java.io.File
@@ -53,19 +53,11 @@ class VaultStorageAccessDesktopTest {
     }
 
     @Test
-    fun windowsImagePickerUsesSwingExtensionFilter() {
-        assertTrue(shouldUseSwingFileChooser(osName = "Windows 11", allowedExtensions = IMAGE_EXTENSIONS))
-        assertFalse(shouldUseSwingFileChooser(osName = "Windows 11", allowedExtensions = null))
-        assertFalse(shouldUseSwingFileChooser(osName = "Windows 11", allowedExtensions = emptySet()))
-        assertFalse(shouldUseSwingFileChooser(osName = "Linux", allowedExtensions = IMAGE_EXTENSIONS))
-        assertFalse(shouldUseSwingFileChooser(osName = "Mac OS X", allowedExtensions = IMAGE_EXTENSIONS))
-
-        val filter = createExtensionFilter(IMAGE_EXTENSIONS)
-        assertTrue(filter.accept(File(tempDir, "photo.png")))
-        assertTrue(filter.accept(File(tempDir, "photo.JPG")))
-        assertTrue(filter.accept(File(tempDir, "anim.webp")))
-        assertFalse(filter.accept(File(tempDir, "notes.md")))
-        assertFalse(filter.accept(File(tempDir, "readme.txt")))
+    fun windowsFilePickerUsesWin32ComBackendAndNonWindowsUsesAwt() {
+        assertEquals(DesktopFileDialogBackend.WIN32_COM, selectFileDialogBackend(osName = "Windows 11"))
+        assertEquals(DesktopFileDialogBackend.WIN32_COM, selectFileDialogBackend(osName = "Windows 10"))
+        assertEquals(DesktopFileDialogBackend.AWT_FILE_DIALOG, selectFileDialogBackend(osName = "Linux"))
+        assertEquals(DesktopFileDialogBackend.AWT_FILE_DIALOG, selectFileDialogBackend(osName = "Mac OS X"))
     }
 
     @Test
@@ -86,6 +78,7 @@ class VaultStorageAccessDesktopTest {
     fun detectsUserCancelledHResultOnlyForErrorCancelled() {
         assertTrue(VaultStorageAccess.isUserCancelledHResult(0x800704C7.toInt()))
         assertTrue(VaultStorageAccess.isUserCancelledHResult(VaultStorageAccess.HRESULT_ERROR_CANCELLED))
+        assertTrue(Win32ComConstants.isUserCancelledHResult(Win32ComConstants.HRESULT_ERROR_CANCELLED))
         assertFalse(VaultStorageAccess.isUserCancelledHResult(0))
         assertFalse(VaultStorageAccess.isUserCancelledHResult(1))
         assertFalse(VaultStorageAccess.isUserCancelledHResult(0x80004005.toInt()))
