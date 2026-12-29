@@ -21,6 +21,8 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 
 sealed interface SingleInstanceResult {
     data class Primary(val guard: DesktopSingleInstanceGuard) : SingleInstanceResult
@@ -329,15 +331,31 @@ internal class DesktopShutdownCoordinator(
     private val closeDesktopApp: () -> Unit,
     private val closeSingleInstance: () -> Unit,
     private val exitApplication: () -> Unit,
+    private val awaitAppScope: (suspend () -> Unit)? = null,
+    private val appScopeDrainTimeoutMs: Long = DEFAULT_APP_SCOPE_DRAIN_TIMEOUT_MS,
 ) {
     private val shutdownStarted = AtomicBoolean(false)
 
     fun quit() {
         if (!shutdownStarted.compareAndSet(false, true)) return
         runCatching { cancelAppScope() }
+        val await = awaitAppScope
+        if (await != null && appScopeDrainTimeoutMs > 0L) {
+            runCatching {
+                runBlocking {
+                    withTimeoutOrNull(appScopeDrainTimeoutMs) {
+                        await()
+                    }
+                }
+            }
+        }
         runCatching { closeDesktopApp() }
         runCatching { closeSingleInstance() }
         exitApplication()
+    }
+
+    companion object {
+        const val DEFAULT_APP_SCOPE_DRAIN_TIMEOUT_MS = 1_500L
     }
 }
 
