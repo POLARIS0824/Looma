@@ -213,24 +213,32 @@ internal actual fun PlatformEditorSurface(
     val defaultFirstBaselinePx = sampleLayout.firstBaseline.roundToInt().coerceAtLeast(1)
     val estimatedCharWidthPx = (sampleLayout.size.width / 2f).coerceAtLeast(4f)
 
-    val layoutEngine = remember(textMeasurer, bodyStyle, defaultLineHeightPx, defaultFirstBaselinePx) {
-        DesktopEditorLayout(
-            ComposeDesktopParagraphMeasurer(
-                textMeasurer = textMeasurer,
-                style = bodyStyle,
-                defaultLineHeightPx = defaultLineHeightPx,
-                defaultFirstBaselinePx = defaultFirstBaselinePx,
-                estimatedCharWidthPx = estimatedCharWidthPx,
-            ),
+    val paragraphMeasurer = remember(
+        textMeasurer,
+        bodyStyle,
+        defaultLineHeightPx,
+        defaultFirstBaselinePx,
+        estimatedCharWidthPx,
+    ) {
+        ComposeDesktopParagraphMeasurer(
+            textMeasurer = textMeasurer,
+            style = bodyStyle,
+            defaultLineHeightPx = defaultLineHeightPx,
+            defaultFirstBaselinePx = defaultFirstBaselinePx,
+            estimatedCharWidthPx = estimatedCharWidthPx,
         )
+    }
+
+    val layoutEngine = remember(controller) {
+        DesktopEditorLayout(paragraphMeasurer)
     }
 
     var isFocused by remember { mutableStateOf(false) }
     val navigationState = remember(controller) { DesktopNavigationState() }
-    var imeControllerRef by remember(controller, layoutEngine) {
+    var imeControllerRef by remember(controller) {
         mutableStateOf<DesktopImeController?>(null)
     }
-    val viewport = remember(controller, layoutEngine) {
+    val viewport = remember(controller) {
         DesktopEditorViewport(
             controller = controller,
             layout = layoutEngine,
@@ -239,7 +247,7 @@ internal actual fun PlatformEditorSurface(
             onFlushComposition = { imeControllerRef?.flushComposition() },
         )
     }
-    val imeController = remember(controller, viewport) {
+    val imeController = remember(controller) {
         DesktopImeController(
             buffer = controller.buffer,
             viewport = viewport,
@@ -293,6 +301,12 @@ internal actual fun PlatformEditorSurface(
             imeController.cancelComposition()
             viewport.unbind()
         }
+    }
+
+    LaunchedEffect(paragraphMeasurer) {
+        viewport.updateMeasurer(paragraphMeasurer)
+        navigationState.preferredX = null
+        onFirstRowBaselineChanged(layoutEngine.firstRowBaselinePx)
     }
 
     LaunchedEffect(version, viewport.viewportWidthPx, viewport.viewportHeightPx) {
@@ -456,6 +470,7 @@ internal actual fun PlatformEditorSurface(
                 )
             }
             .drawBehind {
+                viewport.layoutRevision
                 viewport.syncLayout()
                 val visible = layoutEngine.visibleParagraphs(
                     scrollTopPx = scrollOffsetY.toFloat(),

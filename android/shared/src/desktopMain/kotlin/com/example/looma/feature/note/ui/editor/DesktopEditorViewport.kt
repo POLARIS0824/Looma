@@ -16,6 +16,7 @@ class DesktopEditorViewport(
     private var _scrollOffsetY by mutableIntStateOf(0)
     private var _viewportWidthPx by mutableIntStateOf(0)
     private var _viewportHeightPx by mutableIntStateOf(0)
+    private var _layoutRevision by mutableIntStateOf(0)
     private var bound: Boolean = false
 
     override val isLayoutReady: Boolean
@@ -36,6 +37,9 @@ class DesktopEditorViewport(
     val viewportWidthPx: Int
         get() = _viewportWidthPx
 
+    val layoutRevision: Int
+        get() = _layoutRevision
+
     fun bind(onScrollChanged: (offsetY: Int) -> Unit) {
         bound = true
         controller.attach(this, onScrollChanged)
@@ -54,10 +58,17 @@ class DesktopEditorViewport(
         syncLayout()
     }
 
+    fun updateMeasurer(measurer: DesktopParagraphMeasurer) {
+        layout.updateMeasurer(measurer)
+        syncLayout()
+    }
+
     fun syncLayout() {
         if (!bound || _viewportWidthPx <= 0) return
         val buffer = controller.buffer
-        layout.sync(buffer.snapshot(), buffer.version, _viewportWidthPx)
+        if (layout.sync(buffer.snapshot(), buffer.version, _viewportWidthPx)) {
+            _layoutRevision++
+        }
         val clampedY = _scrollOffsetY.coerceIn(0, scrollMaxY)
         if (clampedY != _scrollOffsetY) {
             _scrollOffsetY = clampedY
