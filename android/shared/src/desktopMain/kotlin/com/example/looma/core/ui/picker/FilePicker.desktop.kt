@@ -6,21 +6,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import com.example.looma.core.note.moveAtomicallyWithRetry
+import com.example.looma.core.platform.Win32DialogResult
+import com.example.looma.core.platform.isWindowsOs
+import com.example.looma.core.platform.normalizeExtensions
+import com.example.looma.core.platform.resolveActiveOwnerWindow
+import com.example.looma.core.platform.showWin32FileOpenDialog
+import com.example.looma.core.platform.showWin32FileSaveDialog
 import com.example.looma.core.vault.VaultStorageAccess
 import java.awt.Dialog
 import java.awt.FileDialog
 import java.awt.Frame
 import java.awt.GraphicsEnvironment
-import java.awt.KeyboardFocusManager
 import java.awt.Window
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FilenameFilter
 import java.nio.file.Files
 import java.util.Locale
-import javax.swing.JFileChooser
 import javax.swing.SwingUtilities
-import javax.swing.filechooser.FileNameExtensionFilter
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -75,6 +78,7 @@ actual fun rememberDocumentSaver(
     onResult: (SaveDocumentResult) -> Unit,
 ): (suggestedFileName: String, content: String) -> Unit {
     val scope = rememberCoroutineScope()
+    val currentMimeType by rememberUpdatedState(mimeType)
     val currentOnResult by rememberUpdatedState(onResult)
 
     return remember(scope) {
@@ -84,6 +88,7 @@ actual fun rememberDocumentSaver(
                     showSaveFileDialog(
                         title = "Export Document",
                         suggestedFileName = suggestedFileName,
+                        mimeType = currentMimeType,
                     )
                 }
                 if (target == null) {
@@ -214,20 +219,54 @@ internal fun <T> runOnSwingEdt(block: () -> T): T {
     return result as T
 }
 
-internal fun resolveActiveOwnerWindow(): Window? = runCatching {
-    KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow
-        ?: Window.getWindows().firstOrNull { it.isShowing && it.isDisplayable }
-}.getOrNull()
+internal enum class DesktopFileDialogBackend {
+    WIN32_COM,
+    AWT_FILE_DIALOG,
+}
 
-internal fun shouldUseSwingFileChooser(
+internal fun selectFileDialogBackend(
     osName: String = System.getProperty("os.name").orEmpty(),
-    allowedExtensions: Set<String>?,
-): Boolean = osName.lowercase(Locale.ROOT).contains("win") && !allowedExtensions.isNullOrEmpty()
+): DesktopFileDialogBackend =
+    if (isWindowsOs(osName)) DesktopFileDialogBackend.WIN32_COM else DesktopFileDialogBackend.AWT_FILE_DIALOG
 
-internal fun createExtensionFilter(allowedExtensions: Set<String>): FileNameExtensionFilter {
-    val sorted = allowedExtensions.map { it.lowercase(Locale.ROOT) }.sorted()
-    val description = sorted.joinToString(", ") { "*.$it" }
-    return FileNameExtensionFilter(description, *sorted.toTypedArray())
+internal fun resolveWin32OrFallback(
+    win32Result: Win32DialogResult,
+    fallback: () -> File?,
+): File? = when (win32Result) {
+    is Win32DialogResult.Picked -> win32Result.file
+    Win32DialogResult.Cancelled -> null
+    Win32DialogResult.Unavailable -> fallback()
+}
+
+internal fun resolveDefaultExtension(
+    allowedExtensions: Set<String>?,
+    suggestedFileName: String = "",
+): String? {
+    val normalized = normalizeExtensions(allowedExtensions)
+    if (normalized.isEmpty()) return null
+    val dotIndex = suggestedFileName.lastIndexOf('.')
+    if (dotIndex > 0 && dotIndex < suggestedFileName.lastIndex) {
+        val suggestedExt = suggestedFileName.substring(dotIndex + 1).lowercase(Locale.ROOT)
+        if (suggestedExt in normalized) {
+            return suggestedExt
+        }
+    }
+    return normalized.first()
+}
+
+internal fun enforceDefaultExtension(
+    file: File,
+    defaultExtension: String?,
+): File {
+    val normalizedDefault = defaultExtension?.trim()?.trimStart('.')?.lowercase(Locale.ROOT)
+    if (normalizedDefault.isNullOrEmpty()) return file
+    val name = file.name
+    val dotIndex = name.lastIndexOf('.')
+    return when {
+        dotIndex <= 0 -> File(file.parentFile, "$name.$normalizedDefault")
+        dotIndex == name.lastIndex -> File(file.parentFile, "${name.dropLast(1)}.$normalizedDefault")
+        else -> file
+    }
 }
 
 private fun createFileDialog(owner: Window?, title: String, mode: Int): FileDialog = when (owner) {
@@ -236,57 +275,97 @@ private fun createFileDialog(owner: Window?, title: String, mode: Int): FileDial
     else -> FileDialog(null as Frame?, title, mode)
 }
 
-private fun showOpenFileDialog(title: String, allowedExtensions: Set<String>?): File? {
-    if (GraphicsEnvironment.isHeadless()) return null
-    return runOnSwingEdt {
-        val owner = resolveActiveOwnerWindow()
-        if (shouldUseSwingFileChooser(allowedExtensions = allowedExtensions)) {
-            val extensions = allowedExtensions.orEmpty()
-            val chooser = JFileChooser().apply {
-                dialogTitle = title
-                fileSelectionMode = JFileChooser.FILES_ONLY
-                isAcceptAllFileFilterUsed = false
-                fileFilter = createExtensionFilter(extensions)
-            }
-            if (chooser.showOpenDialog(owner) == JFileChooser.APPROVE_OPTION) {
-                chooser.selectedFile
-            } else {
-                null
-            }
-        } else {
-            val dialog = createFileDialog(owner, title, FileDialog.LOAD)
-            try {
-                if (allowedExtensions != null) {
-                    dialog.filenameFilter = FilenameFilter { _, name ->
-                        val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
-                        ext in allowedExtensions
-                    }
-                }
-                dialog.isVisible = true
-                val dir = dialog.directory ?: return@runOnSwingEdt null
-                val file = dialog.file ?: return@runOnSwingEdt null
-                File(dir, file)
-            } finally {
-                dialog.dispose()
+private fun showAwtOpenFileDialog(title: String, allowedExtensions: Set<String>?): File? = runOnSwingEdt {
+    val owner = resolveActiveOwnerWindow()
+    val dialog = createFileDialog(owner, title, FileDialog.LOAD)
+    try {
+        if (allowedExtensions != null) {
+            val normalized = normalizeExtensions(allowedExtensions).toSet()
+            dialog.filenameFilter = FilenameFilter { _, name ->
+                val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+                ext in normalized
             }
         }
+        dialog.isVisible = true
+        val dir = dialog.directory ?: return@runOnSwingEdt null
+        val file = dialog.file ?: return@runOnSwingEdt null
+        File(dir, file)
+    } finally {
+        dialog.dispose()
     }
 }
 
-private fun showSaveFileDialog(title: String, suggestedFileName: String): File? {
-    if (GraphicsEnvironment.isHeadless()) return null
-    return runOnSwingEdt {
-        val owner = resolveActiveOwnerWindow()
-        val dialog = createFileDialog(owner, title, FileDialog.SAVE)
-        try {
-            dialog.file = suggestedFileName
-            dialog.isVisible = true
-            val dir = dialog.directory ?: return@runOnSwingEdt null
-            val file = dialog.file ?: return@runOnSwingEdt null
-            File(dir, file)
-        } finally {
-            dialog.dispose()
+private fun showAwtSaveFileDialog(
+    title: String,
+    suggestedFileName: String,
+    allowedExtensions: Set<String>?,
+    defaultExtension: String?,
+): File? = runOnSwingEdt {
+    val owner = resolveActiveOwnerWindow()
+    val dialog = createFileDialog(owner, title, FileDialog.SAVE)
+    try {
+        dialog.file = suggestedFileName
+        if (allowedExtensions != null) {
+            val normalized = normalizeExtensions(allowedExtensions).toSet()
+            dialog.filenameFilter = FilenameFilter { _, name ->
+                val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+                ext in normalized
+            }
         }
+        dialog.isVisible = true
+        val dir = dialog.directory ?: return@runOnSwingEdt null
+        val file = dialog.file ?: return@runOnSwingEdt null
+        enforceDefaultExtension(File(dir, file), defaultExtension)
+    } finally {
+        dialog.dispose()
+    }
+}
+
+internal fun showOpenFileDialog(title: String, allowedExtensions: Set<String>?): File? {
+    if (GraphicsEnvironment.isHeadless()) return null
+    return when (selectFileDialogBackend()) {
+        DesktopFileDialogBackend.WIN32_COM -> resolveWin32OrFallback(
+            win32Result = showWin32FileOpenDialog(
+                title = title,
+                allowedExtensions = allowedExtensions,
+            ),
+            fallback = { showAwtOpenFileDialog(title, allowedExtensions) },
+        )
+        DesktopFileDialogBackend.AWT_FILE_DIALOG -> showAwtOpenFileDialog(title, allowedExtensions)
+    }
+}
+
+internal fun showSaveFileDialog(
+    title: String,
+    suggestedFileName: String,
+    mimeType: String = "text/markdown",
+): File? {
+    if (GraphicsEnvironment.isHeadless()) return null
+    val allowedExtensions = mimeTypesToAllowedExtensions(listOf(mimeType))
+    val defaultExtension = resolveDefaultExtension(allowedExtensions, suggestedFileName)
+    return when (selectFileDialogBackend()) {
+        DesktopFileDialogBackend.WIN32_COM -> resolveWin32OrFallback(
+            win32Result = showWin32FileSaveDialog(
+                title = title,
+                suggestedFileName = suggestedFileName,
+                allowedExtensions = allowedExtensions,
+                defaultExtension = defaultExtension,
+            ),
+            fallback = {
+                showAwtSaveFileDialog(
+                    title = title,
+                    suggestedFileName = suggestedFileName,
+                    allowedExtensions = allowedExtensions,
+                    defaultExtension = defaultExtension,
+                )
+            },
+        )
+        DesktopFileDialogBackend.AWT_FILE_DIALOG -> showAwtSaveFileDialog(
+            title = title,
+            suggestedFileName = suggestedFileName,
+            allowedExtensions = allowedExtensions,
+            defaultExtension = defaultExtension,
+        )
     }
 }
 
