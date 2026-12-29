@@ -7,6 +7,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -41,6 +42,9 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
+import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -49,8 +53,19 @@ import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLocalization
 import androidx.compose.ui.platform.asAwtTransferable
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.copyText
+import androidx.compose.ui.semantics.cutText
+import androidx.compose.ui.semantics.editableText
+import androidx.compose.ui.semantics.insertTextAtCursor
+import androidx.compose.ui.semantics.isEditable
+import androidx.compose.ui.semantics.pasteText
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setSelection
+import androidx.compose.ui.semantics.setText
+import androidx.compose.ui.semantics.textSelectionRange
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
@@ -64,12 +79,21 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import com.example.looma.core.note.normalizeLineEndings
+import com.example.looma.core.ui.components.LoomaContextMenuItem
+import com.example.looma.core.ui.components.PlatformContextMenuArea
 import com.example.looma.core.ui.theme.LoomaTokens
+import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.editor_redo
+import com.example.looma.shared.resources.editor_undo
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.StringSelection
 import java.text.BreakIterator
 import java.util.Locale
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.stringResource
 import kotlin.math.roundToInt
 
 class DesktopEditorFocusCallbacks(
@@ -200,6 +224,9 @@ internal actual fun PlatformEditorSurface(
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val clipboard = LocalClipboard.current
+    val localization = LocalLocalization.current
+    val undoLabel = stringResource(Res.string.editor_undo)
+    val redoLabel = stringResource(Res.string.editor_redo)
     val scope = rememberCoroutineScope()
     val focusHost = LocalDesktopEditorFocusHost.current
 
@@ -260,6 +287,9 @@ internal actual fun PlatformEditorSurface(
     val selection = buffer.selection
     val composition = imeController.composition
     val scrollOffsetY = viewport.scrollOffsetY
+    val semanticEditableText = remember(buffer, version) {
+        AnnotatedString(buffer.snapshot())
+    }
 
     val focusCallbacks = remember(buffer, imeController, navigationState) {
         DesktopEditorFocusCallbacks(
@@ -363,198 +393,430 @@ internal actual fun PlatformEditorSurface(
         }
     }
 
-    Box(
-        modifier = modifier
-            .testTag("desktop_editor_surface")
-            .alpha(targetAlpha)
-            .background(noteCanvas)
-            .clipToBounds()
-            .focusRequester(focusRequester)
-            .onFocusChanged { focusState ->
-                isFocused = focusState.isFocused
-                if (!focusState.isFocused) {
-                    imeController.cancelComposition()
+    Box(modifier = modifier) {
+        PlatformContextMenuArea(
+            items = {
+                if (!active) {
+                    emptyList()
+                } else {
+                    val currentSel = buffer.selection
+                    val minSel = minOf(currentSel.start, currentSel.end)
+                    val maxSel = maxOf(currentSel.start, currentSel.end)
+                    buildDesktopEditorContextMenuItems(
+                        active = active,
+                        hasSelection = minSel < maxSel,
+                        hasContent = buffer.length > 0,
+                        canUndo = buffer.canUndo,
+                        canRedo = buffer.canRedo,
+                        cutLabel = localization.cut,
+                        copyLabel = localization.copy,
+                        pasteLabel = localization.paste,
+                        selectAllLabel = localization.selectAll,
+                        undoLabel = undoLabel,
+                        redoLabel = redoLabel,
+                        onCut = {
+                            val sel = buffer.selection
+                            val from = minOf(sel.start, sel.end)
+                            val to = maxOf(sel.start, sel.end)
+                            if (from < to) {
+                                imeController.cancelComposition()
+                                navigationState.preferredX = null
+                                val text = buffer.snapshot().substring(from, to)
+                                scope.launch {
+                                    writeClipboardPlainText(clipboard, text)
+                                }
+                                buffer.replaceRange(from, to, "", isolateUndo = true)
+                                viewport.syncLayout()
+                                viewport.ensureOffsetVisible(buffer.selection.end)
+                            }
+                        },
+                        onCopy = {
+                            val sel = buffer.selection
+                            val from = minOf(sel.start, sel.end)
+                            val to = maxOf(sel.start, sel.end)
+                            if (from < to) {
+                                val text = buffer.snapshot().substring(from, to)
+                                scope.launch {
+                                    writeClipboardPlainText(clipboard, text)
+                                }
+                            }
+                        },
+                        onPaste = {
+                            imeController.cancelComposition()
+                            navigationState.preferredX = null
+                            scope.launch {
+                                val pasted = readClipboardPlainText(clipboard)
+                                if (!pasted.isNullOrEmpty()) {
+                                    val normalized = normalizeLineEndings(pasted)
+                                    val sel = buffer.selection
+                                    val from = minOf(sel.start, sel.end)
+                                    val to = maxOf(sel.start, sel.end)
+                                    buffer.replaceRange(from, to, normalized, isolateUndo = true)
+                                    viewport.syncLayout()
+                                    viewport.ensureOffsetVisible(buffer.selection.end)
+                                }
+                            }
+                        },
+                        onSelectAll = {
+                            imeController.cancelComposition()
+                            navigationState.preferredX = null
+                            buffer.setSelection(TextRange(0, buffer.length))
+                        },
+                        onUndo = {
+                            navigationState.preferredX = null
+                            buffer.undo()
+                        },
+                        onRedo = {
+                            navigationState.preferredX = null
+                            buffer.redo()
+                        },
+                    )
                 }
-            }
-            .focusable(enabled = active)
-            .desktopTextInput(
-                active = active,
-                isFocused = isFocused,
-                imeController = imeController,
-                sessionGeneration = imeController.sessionGeneration,
-                caretRectInLocal = computeCaretRectInLocal,
-                scrollOffsetY = { viewport.scrollOffsetY },
-            )
-            .onSizeChanged { size ->
-                viewport.updateViewportSize(size.width, size.height)
-                onFirstRowBaselineChanged(layoutEngine.firstRowBaselinePx)
-            }
-            .onPointerEvent(PointerEventType.Scroll) { event ->
-                val deltaY = event.changes.firstOrNull()?.scrollDelta?.y ?: 0f
-                if (deltaY != 0f) {
-                    viewport.scrollByWheel(deltaY * wheelStepPx)
-                }
-            }
-            .pointerInput(active, viewport, imeController) {
-                if (!active) return@pointerInput
-                var lastTapTimeMs = 0L
-                var lastTapOffset = -1
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    imeController.cancelComposition()
-                    navigationState.preferredX = null
-                    runCatching { focusRequester.requestFocus() }
-                    viewport.syncLayout()
-                    val docY = down.position.y + viewport.scrollOffsetY
-                    val anchor = layoutEngine.charOffsetForPosition(down.position.x, docY)
-                    val now = System.currentTimeMillis()
-                    if (now - lastTapTimeMs < DOUBLE_CLICK_MS && anchor == lastTapOffset) {
-                        val wordRange = wordBoundsAt(buffer.snapshot(), anchor)
-                        buffer.setSelection(wordRange)
-                        lastTapTimeMs = 0L
-                    } else {
-                        buffer.setSelection(TextRange(anchor))
-                        lastTapTimeMs = now
-                        lastTapOffset = anchor
+            },
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("desktop_editor_surface")
+                .semantics(mergeDescendants = false) {
+                    editableText = semanticEditableText
+                    textSelectionRange = selection
+                    isEditable = active
+                    setText { text ->
+                        if (!active) return@setText false
+                        imeController.cancelComposition()
+                        navigationState.preferredX = null
+                        buffer.replaceRange(0, buffer.length, text.text, isolateUndo = true)
+                        viewport.syncLayout()
+                        viewport.ensureOffsetVisible(buffer.selection.end)
+                        true
                     }
-                    down.consume()
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed) break
-                        val dragY = change.position.y + viewport.scrollOffsetY
-                        val current = layoutEngine.charOffsetForPosition(change.position.x, dragY)
-                        buffer.setSelection(TextRange(anchor, current))
-                        change.consume()
+                    insertTextAtCursor { text ->
+                        if (!active) return@insertTextAtCursor false
+                        imeController.cancelComposition()
+                        navigationState.preferredX = null
+                        val currentSel = buffer.selection
+                        val minSel = minOf(currentSel.start, currentSel.end)
+                        val maxSel = maxOf(currentSel.start, currentSel.end)
+                        buffer.replaceRange(minSel, maxSel, text.text)
+                        viewport.syncLayout()
+                        viewport.ensureOffsetVisible(buffer.selection.end)
+                        true
                     }
-                }
-            }
-            .onKeyEvent { keyEvent ->
-                if (!active) return@onKeyEvent false
-                val awtEvent = keyEvent.awtEventOrNull
-                if (awtEvent != null && awtEvent.id == java.awt.event.KeyEvent.KEY_TYPED) {
-                    if (keyEvent.isCtrlPressed || keyEvent.isMetaPressed || keyEvent.isAltPressed) {
-                        return@onKeyEvent false
+                    setSelection { start, end, _ ->
+                        if (!active) return@setSelection false
+                        imeController.cancelComposition()
+                        navigationState.preferredX = null
+                        val clampedStart = start.coerceIn(0, buffer.length)
+                        val clampedEnd = end.coerceIn(0, buffer.length)
+                        buffer.setSelection(TextRange(clampedStart, clampedEnd))
+                        viewport.ensureOffsetVisible(clampedEnd)
+                        true
                     }
-                    val ch = awtEvent.keyChar
-                    if (!isPrintableChar(ch)) return@onKeyEvent false
-                    if (imeController.hasActiveComposition) return@onKeyEvent false
-                    navigationState.preferredX = null
-                    val sel = buffer.selection
-                    val minSel = minOf(sel.start, sel.end)
-                    val maxSel = maxOf(sel.start, sel.end)
-                    buffer.replaceRange(minSel, maxSel, ch.toString())
-                    viewport.syncLayout()
-                    viewport.ensureOffsetVisible(buffer.selection.end)
-                    return@onKeyEvent true
-                }
-                if (keyEvent.type != KeyEventType.KeyDown) return@onKeyEvent false
-                handleDesktopKeyEvent(
-                    event = keyEvent,
-                    buffer = buffer,
-                    viewport = viewport,
-                    layout = layoutEngine,
-                    requestPasteText = { applyPaste ->
+                    copyText {
+                        val currentSel = buffer.selection
+                        val minSel = minOf(currentSel.start, currentSel.end)
+                        val maxSel = maxOf(currentSel.start, currentSel.end)
+                        if (minSel >= maxSel) return@copyText false
+                        val copied = buffer.snapshot().substring(minSel, maxSel)
                         scope.launch {
-                            applyPaste(readClipboardPlainText(clipboard))
+                            writeClipboardPlainText(clipboard, copied)
                         }
-                    },
-                    setClipboardText = { text ->
+                        true
+                    }
+                    cutText {
+                        if (!active) return@cutText false
+                        val currentSel = buffer.selection
+                        val minSel = minOf(currentSel.start, currentSel.end)
+                        val maxSel = maxOf(currentSel.start, currentSel.end)
+                        if (minSel >= maxSel) return@cutText false
+                        imeController.cancelComposition()
+                        navigationState.preferredX = null
+                        val cut = buffer.snapshot().substring(minSel, maxSel)
                         scope.launch {
-                            writeClipboardPlainText(clipboard, text)
+                            writeClipboardPlainText(clipboard, cut)
                         }
-                    },
-                    navigationState = navigationState,
-                    onCancelComposition = { imeController.cancelComposition() },
-                    allowKeyDownTextInput = awtEvent == null,
+                        buffer.replaceRange(minSel, maxSel, "", isolateUndo = true)
+                        viewport.syncLayout()
+                        viewport.ensureOffsetVisible(buffer.selection.end)
+                        true
+                    }
+                    pasteText {
+                        if (!active) return@pasteText false
+                        imeController.cancelComposition()
+                        navigationState.preferredX = null
+                        scope.launch {
+                            val pasted = readClipboardPlainText(clipboard)
+                            if (!pasted.isNullOrEmpty()) {
+                                val normalized = normalizeLineEndings(pasted)
+                                val currentSel = buffer.selection
+                                val pasteStart = minOf(currentSel.start, currentSel.end)
+                                val pasteEnd = maxOf(currentSel.start, currentSel.end)
+                                buffer.replaceRange(pasteStart, pasteEnd, normalized, isolateUndo = true)
+                                viewport.syncLayout()
+                                viewport.ensureOffsetVisible(buffer.selection.end)
+                            }
+                        }
+                        true
+                    }
+                }
+                .alpha(targetAlpha)
+                .background(noteCanvas)
+                .clipToBounds()
+                .focusRequester(focusRequester)
+                .onFocusChanged { focusState ->
+                    isFocused = focusState.isFocused
+                    if (!focusState.isFocused) {
+                        imeController.cancelComposition()
+                    }
+                }
+                .focusable(enabled = active)
+                .desktopTextInput(
+                    active = active,
+                    isFocused = isFocused,
+                    imeController = imeController,
+                    sessionGeneration = imeController.sessionGeneration,
+                    caretRectInLocal = computeCaretRectInLocal,
+                    scrollOffsetY = { viewport.scrollOffsetY },
                 )
-            }
-            .drawBehind {
-                viewport.layoutRevision
-                viewport.syncLayout()
-                val visible = layoutEngine.visibleParagraphs(
-                    scrollTopPx = scrollOffsetY.toFloat(),
-                    viewportHeightPx = size.height,
-                )
-                val selStart = minOf(selection.start, selection.end)
-                val selEnd = maxOf(selection.start, selection.end)
-                val activeComp = composition?.takeIf { it.text.isNotEmpty() }
-                var composingCaretRect: Rect? = null
-                for (item in visible) {
-                    val span = item.span
-                    val drawTop = item.topPx - scrollOffsetY
-                    if (activeComp != null && activeComp.anchor in span.startOffset..span.endOffset) {
-                        val localAnchor = (activeComp.anchor - span.startOffset).coerceIn(0, span.text.length)
-                        val compResult = measureComposingParagraph(
-                            textMeasurer = textMeasurer,
-                            style = bodyStyle,
-                            paragraphText = span.text,
-                            localAnchor = localAnchor,
-                            composingText = activeComp.text,
-                            maxWidthPx = viewport.viewportWidthPx.coerceAtLeast(1),
+                .onSizeChanged { size ->
+                    viewport.updateViewportSize(size.width, size.height)
+                    onFirstRowBaselineChanged(layoutEngine.firstRowBaselinePx)
+                }
+                .onPointerEvent(PointerEventType.Scroll) { event ->
+                    val deltaY = event.changes.firstOrNull()?.scrollDelta?.y ?: 0f
+                    if (deltaY != 0f) {
+                        viewport.scrollByWheel(deltaY * wheelStepPx)
+                    }
+                }
+                .pointerInput(active, viewport, imeController, defaultLineHeightPx) {
+                    if (!active) return@pointerInput
+                    var lastTapTimeMs = 0L
+                    var lastTapOffset = -1
+                    var tapCount = 0
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        if (currentEvent.buttons.isSecondaryPressed || currentEvent.buttons.isTertiaryPressed) {
+                            return@awaitEachGesture
+                        }
+                        imeController.cancelComposition()
+                        navigationState.preferredX = null
+                        runCatching { focusRequester.requestFocus() }
+                        viewport.syncLayout()
+                        val docY = down.position.y + viewport.scrollOffsetY
+                        val anchor = layoutEngine.charOffsetForPosition(down.position.x, docY)
+                        val now = System.currentTimeMillis()
+                        val isShift = currentEvent.keyboardModifiers.isShiftPressed
+                        if (isShift) {
+                            tapCount = 1
+                            lastTapTimeMs = 0L
+                            lastTapOffset = -1
+                        } else if (now - lastTapTimeMs < DOUBLE_CLICK_MS && anchor == lastTapOffset) {
+                            tapCount = if (tapCount >= 3) 1 else tapCount + 1
+                            lastTapTimeMs = now
+                        } else {
+                            tapCount = 1
+                            lastTapTimeMs = now
+                            lastTapOffset = anchor
+                        }
+                        val (dragAnchor, initialSelection) = resolvePointerClickSelection(
+                            text = buffer.snapshot(),
+                            currentSelection = buffer.selection,
+                            clickedOffset = anchor,
+                            clickCount = tapCount,
+                            shiftPressed = isShift,
                         )
+                        buffer.setSelection(initialSelection)
+                        down.consume()
+                        var lastPointerPos = down.position
+                        var hasDragged = false
+                        var autoScrollJob: Job? = null
+                        fun stopAutoScroll() {
+                            autoScrollJob?.cancel()
+                            autoScrollJob = null
+                        }
+                        fun updateSelectionAt(pos: Offset) {
+                            val dragY = pos.y + viewport.scrollOffsetY
+                            val current = layoutEngine.charOffsetForPosition(pos.x, dragY)
+                            buffer.setSelection(TextRange(dragAnchor, current))
+                        }
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) break
+                                lastPointerPos = change.position
+                                if (!hasDragged && lastPointerPos != down.position) {
+                                    hasDragged = true
+                                }
+                                if (hasDragged) {
+                                    updateSelectionAt(lastPointerPos)
+                                    val edgeDelta = computeDragEdgeAutoScrollDelta(
+                                        pointerY = lastPointerPos.y,
+                                        viewportHeightPx = viewport.viewportHeightPx.toFloat(),
+                                        lineHeightPx = defaultLineHeightPx,
+                                    )
+                                    if (edgeDelta != 0f) {
+                                        if (autoScrollJob?.isActive != true) {
+                                            autoScrollJob = scope.launch {
+                                                while (isActive) {
+                                                    val delta = computeDragEdgeAutoScrollDelta(
+                                                        pointerY = lastPointerPos.y,
+                                                        viewportHeightPx = viewport.viewportHeightPx.toFloat(),
+                                                        lineHeightPx = defaultLineHeightPx,
+                                                    )
+                                                    if (delta == 0f) break
+                                                    viewport.scrollByWheel(delta)
+                                                    updateSelectionAt(lastPointerPos)
+                                                    delay(DRAG_AUTOSCROLL_INTERVAL_MS)
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        stopAutoScroll()
+                                    }
+                                }
+                                change.consume()
+                            }
+                        } finally {
+                            stopAutoScroll()
+                        }
+                    }
+                }
+                .onKeyEvent { keyEvent ->
+                    if (!active) return@onKeyEvent false
+                    val awtEvent = keyEvent.awtEventOrNull
+                    if (awtEvent != null && awtEvent.id == java.awt.event.KeyEvent.KEY_TYPED) {
+                        val ch = awtEvent.keyChar
+                        if (
+                            !shouldAcceptTypedKeyEvent(
+                                isCtrlPressed = keyEvent.isCtrlPressed,
+                                isAltPressed = keyEvent.isAltPressed,
+                                isMetaPressed = keyEvent.isMetaPressed,
+                                ch = ch,
+                            )
+                        ) {
+                            return@onKeyEvent false
+                        }
+                        if (imeController.hasActiveComposition) return@onKeyEvent false
+                        navigationState.preferredX = null
+                        val sel = buffer.selection
+                        val minSel = minOf(sel.start, sel.end)
+                        val maxSel = maxOf(sel.start, sel.end)
+                        buffer.replaceRange(minSel, maxSel, ch.toString())
+                        viewport.syncLayout()
+                        viewport.ensureOffsetVisible(buffer.selection.end)
+                        return@onKeyEvent true
+                    }
+                    if (keyEvent.type != KeyEventType.KeyDown) return@onKeyEvent false
+                    handleDesktopKeyEvent(
+                        event = keyEvent,
+                        buffer = buffer,
+                        viewport = viewport,
+                        layout = layoutEngine,
+                        requestPasteText = { applyPaste ->
+                            scope.launch {
+                                applyPaste(readClipboardPlainText(clipboard))
+                            }
+                        },
+                        setClipboardText = { text ->
+                            scope.launch {
+                                writeClipboardPlainText(clipboard, text)
+                            }
+                        },
+                        navigationState = navigationState,
+                        onCancelComposition = { imeController.cancelComposition() },
+                        allowKeyDownTextInput = awtEvent == null,
+                    )
+                }
+                .drawBehind {
+                    viewport.layoutRevision
+                    viewport.syncLayout()
+                    val visible = layoutEngine.visibleParagraphs(
+                        scrollTopPx = scrollOffsetY.toFloat(),
+                        viewportHeightPx = size.height,
+                    )
+                    val selStart = minOf(selection.start, selection.end)
+                    val selEnd = maxOf(selection.start, selection.end)
+                    val activeComp = composition?.takeIf { it.text.isNotEmpty() }
+                    var composingCaretRect: Rect? = null
+                    for (item in visible) {
+                        val span = item.span
+                        val drawTop = item.topPx - scrollOffsetY
+                        if (activeComp != null && activeComp.anchor in span.startOffset..span.endOffset) {
+                            val localAnchor = (activeComp.anchor - span.startOffset).coerceIn(0, span.text.length)
+                            val compResult = measureComposingParagraph(
+                                textMeasurer = textMeasurer,
+                                style = bodyStyle,
+                                paragraphText = span.text,
+                                localAnchor = localAnchor,
+                                composingText = activeComp.text,
+                                maxWidthPx = viewport.viewportWidthPx.coerceAtLeast(1),
+                            )
+                            drawText(
+                                textLayoutResult = compResult,
+                                color = colorScheme.onSurface,
+                                topLeft = Offset(0f, drawTop),
+                            )
+                            val cursorIdx = (localAnchor + activeComp.cursor).coerceIn(0, compResult.layoutInput.text.length)
+                            val cursorBox = compResult.getCursorRect(cursorIdx)
+                            composingCaretRect = Rect(
+                                left = cursorBox.left,
+                                top = drawTop + cursorBox.top,
+                                right = cursorBox.left + cursorWidthPx,
+                                bottom = drawTop + cursorBox.bottom.coerceAtLeast(cursorBox.top + defaultLineHeightPx),
+                            )
+                            continue
+                        }
+                        val result = item.measured.payload as? TextLayoutResult ?: continue
+                        if (selStart < selEnd && selEnd > span.startOffset && selStart < span.endOffset) {
+                            val localStart = (selStart - span.startOffset).coerceIn(0, span.text.length)
+                            val localEnd = (selEnd - span.startOffset).coerceIn(0, span.text.length)
+                            for (line in item.measured.lines) {
+                                val segStart = maxOf(localStart, line.localStart)
+                                val segEnd = minOf(localEnd, line.localEnd)
+                                if (segStart < segEnd) {
+                                    val leftX = item.measured.xForLocalOffset(segStart)
+                                    val rightX = item.measured.xForLocalOffset(segEnd)
+                                    drawRect(
+                                        color = colorScheme.primaryContainer,
+                                        topLeft = Offset(leftX, drawTop + line.topPx),
+                                        size = Size((rightX - leftX).coerceAtLeast(2f), line.bottomPx - line.topPx),
+                                    )
+                                }
+                            }
+                        }
                         drawText(
-                            textLayoutResult = compResult,
+                            textLayoutResult = result,
                             color = colorScheme.onSurface,
                             topLeft = Offset(0f, drawTop),
                         )
-                        val cursorIdx = (localAnchor + activeComp.cursor).coerceIn(0, compResult.layoutInput.text.length)
-                        val cursorBox = compResult.getCursorRect(cursorIdx)
-                        composingCaretRect = Rect(
-                            left = cursorBox.left,
-                            top = drawTop + cursorBox.top,
-                            right = cursorBox.left + cursorWidthPx,
-                            bottom = drawTop + cursorBox.bottom.coerceAtLeast(cursorBox.top + defaultLineHeightPx),
-                        )
-                        continue
                     }
-                    val result = item.measured.payload as? TextLayoutResult ?: continue
-                    if (selStart < selEnd && selEnd > span.startOffset && selStart < span.endOffset) {
-                        val localStart = (selStart - span.startOffset).coerceIn(0, span.text.length)
-                        val localEnd = (selEnd - span.startOffset).coerceIn(0, span.text.length)
-                        for (line in item.measured.lines) {
-                            val segStart = maxOf(localStart, line.localStart)
-                            val segEnd = minOf(localEnd, line.localEnd)
-                            if (segStart < segEnd) {
-                                val leftX = item.measured.xForLocalOffset(segStart)
-                                val rightX = item.measured.xForLocalOffset(segEnd)
-                                drawRect(
-                                    color = colorScheme.primaryContainer,
-                                    topLeft = Offset(leftX, drawTop + line.topPx),
-                                    size = Size((rightX - leftX).coerceAtLeast(2f), line.bottomPx - line.topPx),
-                                )
-                            }
+                    if (isFocused && active) {
+                        val caretRect = composingCaretRect ?: run {
+                            val caretOffset = selection.end.coerceIn(0, buffer.length)
+                            val caretX = layoutEngine.xOffsetForChar(caretOffset)
+                            val caretTop = layoutEngine.verticalTopFor(caretOffset) - scrollOffsetY
+                            val caretBottom = layoutEngine.verticalBottomFor(caretOffset) - scrollOffsetY
+                            Rect(
+                                left = caretX,
+                                top = caretTop,
+                                right = caretX + cursorWidthPx,
+                                bottom = caretBottom.coerceAtLeast(caretTop + defaultLineHeightPx),
+                            )
+                        }
+                        if (caretRect.bottom >= 0f && caretRect.top <= size.height) {
+                            drawRect(
+                                color = colorScheme.primary,
+                                topLeft = Offset(caretRect.left, caretRect.top),
+                                size = Size(cursorWidthPx, (caretRect.bottom - caretRect.top).coerceAtLeast(defaultLineHeightPx)),
+                            )
                         }
                     }
-                    drawText(
-                        textLayoutResult = result,
-                        color = colorScheme.onSurface,
-                        topLeft = Offset(0f, drawTop),
-                    )
-                }
-                if (isFocused && active) {
-                    val caretRect = composingCaretRect ?: run {
-                        val caretOffset = selection.end.coerceIn(0, buffer.length)
-                        val caretX = layoutEngine.xOffsetForChar(caretOffset)
-                        val caretTop = layoutEngine.verticalTopFor(caretOffset) - scrollOffsetY
-                        val caretBottom = layoutEngine.verticalBottomFor(caretOffset) - scrollOffsetY
-                        Rect(
-                            left = caretX,
-                            top = caretTop,
-                            right = caretX + cursorWidthPx,
-                            bottom = caretBottom.coerceAtLeast(caretTop + defaultLineHeightPx),
-                        )
-                    }
-                    if (caretRect.bottom >= 0f && caretRect.top <= size.height) {
-                        drawRect(
-                            color = colorScheme.primary,
-                            topLeft = Offset(caretRect.left, caretRect.top),
-                            size = Size(cursorWidthPx, (caretRect.bottom - caretRect.top).coerceAtLeast(defaultLineHeightPx)),
-                        )
-                    }
-                }
-            },
-    )
+                },
+            )
+        }
+    }
 }
 
 internal fun handleDesktopKeyEvent(
@@ -568,7 +830,12 @@ internal fun handleDesktopKeyEvent(
     onCancelComposition: () -> Boolean = { false },
     allowKeyDownTextInput: Boolean = false,
 ): Boolean {
-    val primaryModifier = event.isCtrlPressed || event.isMetaPressed
+    val altGr = isAltGrModifier(
+        isCtrlPressed = event.isCtrlPressed,
+        isAltPressed = event.isAltPressed,
+        isMetaPressed = event.isMetaPressed,
+    )
+    val primaryModifier = (event.isCtrlPressed || event.isMetaPressed) && !altGr
     val shift = event.isShiftPressed
     val selection = buffer.selection
     val minSel = minOf(selection.start, selection.end)
@@ -809,6 +1076,9 @@ internal fun handleDesktopKeyEvent(
             return true
         }
         Key.Tab -> {
+            if (shift || event.isCtrlPressed || event.isMetaPressed || event.isAltPressed) {
+                return false
+            }
             navigationState.preferredX = null
             buffer.replaceRange(minSel, maxSel, "\t")
             viewport.syncLayout()
@@ -817,7 +1087,7 @@ internal fun handleDesktopKeyEvent(
         }
     }
 
-    if (allowKeyDownTextInput && !event.isAltPressed) {
+    if (allowKeyDownTextInput && !event.isMetaPressed && (altGr || (!event.isCtrlPressed && !event.isAltPressed))) {
         val codePoint = event.utf16CodePoint
         if (codePoint >= 32 && codePoint != 127) {
             navigationState.preferredX = null
@@ -923,7 +1193,107 @@ private fun isWhitespaceRange(text: String, start: Int, end: Int): Boolean {
     return true
 }
 
+internal fun isAltGrModifier(
+    isCtrlPressed: Boolean,
+    isAltPressed: Boolean,
+    isMetaPressed: Boolean,
+): Boolean = isCtrlPressed && isAltPressed && !isMetaPressed
+
+internal fun shouldAcceptTypedKeyEvent(
+    isCtrlPressed: Boolean,
+    isAltPressed: Boolean,
+    isMetaPressed: Boolean,
+    ch: Char,
+): Boolean {
+    if (!isPrintableChar(ch)) return false
+    if (isMetaPressed) return false
+    val altGr = isAltGrModifier(isCtrlPressed, isAltPressed, isMetaPressed)
+    if (!altGr && (isCtrlPressed || isAltPressed)) return false
+    return true
+}
+
+internal fun paragraphBoundsAt(text: String, offset: Int): TextRange {
+    if (text.isEmpty()) return TextRange.Zero
+    val pos = offset.coerceIn(0, text.length)
+    val start = if (pos == 0) 0 else text.lastIndexOf('\n', pos - 1).let { if (it < 0) 0 else it + 1 }
+    val end = text.indexOf('\n', pos).let { if (it < 0) text.length else it }
+    return TextRange(start, end)
+}
+
+internal fun resolvePointerClickSelection(
+    text: String,
+    currentSelection: TextRange,
+    clickedOffset: Int,
+    clickCount: Int,
+    shiftPressed: Boolean,
+    locale: Locale = Locale.getDefault(),
+): Pair<Int, TextRange> {
+    val clampedOffset = clickedOffset.coerceIn(0, text.length)
+    if (shiftPressed) {
+        val anchor = currentSelection.start.coerceIn(0, text.length)
+        return anchor to TextRange(anchor, clampedOffset)
+    }
+    return when (clickCount) {
+        2 -> {
+            val word = wordBoundsAt(text, clampedOffset, locale)
+            word.start to word
+        }
+        3 -> {
+            val paragraph = paragraphBoundsAt(text, clampedOffset)
+            paragraph.start to paragraph
+        }
+        else -> clampedOffset to TextRange(clampedOffset)
+    }
+}
+
+internal fun computeDragEdgeAutoScrollDelta(
+    pointerY: Float,
+    viewportHeightPx: Float,
+    lineHeightPx: Float,
+): Float {
+    if (viewportHeightPx <= 0f || lineHeightPx <= 0f) return 0f
+    return when {
+        pointerY < 0f -> {
+            val overshoot = (-pointerY / lineHeightPx).coerceIn(1f, 6f)
+            -lineHeightPx * 0.5f * overshoot
+        }
+        pointerY > viewportHeightPx -> {
+            val overshoot = ((pointerY - viewportHeightPx) / lineHeightPx).coerceIn(1f, 6f)
+            lineHeightPx * 0.5f * overshoot
+        }
+        else -> 0f
+    }
+}
+
+internal fun buildDesktopEditorContextMenuItems(
+    active: Boolean,
+    hasSelection: Boolean,
+    hasContent: Boolean,
+    canUndo: Boolean,
+    canRedo: Boolean,
+    cutLabel: String,
+    copyLabel: String,
+    pasteLabel: String,
+    selectAllLabel: String,
+    undoLabel: String,
+    redoLabel: String,
+    onCut: () -> Unit,
+    onCopy: () -> Unit,
+    onPaste: () -> Unit,
+    onSelectAll: () -> Unit,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit,
+): List<LoomaContextMenuItem> = listOf(
+    LoomaContextMenuItem(label = cutLabel, enabled = active && hasSelection, onClick = onCut),
+    LoomaContextMenuItem(label = copyLabel, enabled = hasSelection, onClick = onCopy),
+    LoomaContextMenuItem(label = pasteLabel, enabled = active, onClick = onPaste),
+    LoomaContextMenuItem(label = selectAllLabel, enabled = hasContent, onClick = onSelectAll),
+    LoomaContextMenuItem(label = undoLabel, enabled = active && canUndo, onClick = onUndo),
+    LoomaContextMenuItem(label = redoLabel, enabled = active && canRedo, onClick = onRedo),
+)
+
 private fun isPrintableChar(ch: Char): Boolean =
     ch != java.awt.event.KeyEvent.CHAR_UNDEFINED && !Character.isISOControl(ch) && ch.code != 127
 
 private const val DOUBLE_CLICK_MS = 350L
+private const val DRAG_AUTOSCROLL_INTERVAL_MS = 32L
