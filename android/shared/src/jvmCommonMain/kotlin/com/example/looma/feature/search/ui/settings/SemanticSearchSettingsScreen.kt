@@ -2,18 +2,28 @@ package com.example.looma.feature.search.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedSecureTextField
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextFieldLabelPosition
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -46,6 +56,22 @@ import com.example.looma.shared.resources.settings_semantic_download_cancelled
 import com.example.looma.shared.resources.settings_semantic_download_failed
 import com.example.looma.shared.resources.settings_semantic_download_queued
 import com.example.looma.shared.resources.settings_semantic_downloading
+import com.example.looma.shared.resources.settings_semantic_http_api_key
+import com.example.looma.shared.resources.settings_semantic_http_base_url
+import com.example.looma.shared.resources.settings_semantic_http_base_url_hint
+import com.example.looma.shared.resources.settings_semantic_http_details
+import com.example.looma.shared.resources.settings_semantic_http_dimensions
+import com.example.looma.shared.resources.settings_semantic_http_model_id
+import com.example.looma.shared.resources.settings_semantic_http_model_id_hint
+import com.example.looma.shared.resources.settings_semantic_http_model_ready
+import com.example.looma.shared.resources.settings_semantic_http_save
+import com.example.looma.shared.resources.settings_semantic_http_save_failed
+import com.example.looma.shared.resources.settings_semantic_http_saved
+import com.example.looma.shared.resources.settings_semantic_http_section
+import com.example.looma.shared.resources.settings_semantic_http_status_unconfigured
+import com.example.looma.shared.resources.settings_semantic_http_test
+import com.example.looma.shared.resources.settings_semantic_http_test_failed
+import com.example.looma.shared.resources.settings_semantic_http_testing
 import com.example.looma.shared.resources.settings_semantic_index
 import com.example.looma.shared.resources.settings_semantic_index_cancelled
 import com.example.looma.shared.resources.settings_semantic_index_checking
@@ -78,6 +104,7 @@ import com.example.looma.core.ui.components.FeatureProgress
 import com.example.looma.core.ui.components.FeatureStatus
 import com.example.looma.core.ui.components.FeatureStatusCard
 import com.example.looma.core.ui.components.FeatureStatusTone
+import com.example.looma.core.ui.components.SectionHeader
 import com.example.looma.core.ui.format.formatFileSize
 import com.example.looma.core.ui.platform.rememberNotificationPermissionRequester
 import com.example.looma.core.ui.theme.LoomaTheme
@@ -93,6 +120,9 @@ internal data class SemanticOperationUiState(
 @Immutable
 internal data class SemanticSearchSettingsUiState(
     val supported: Boolean,
+    val bundledModelDownloads: Boolean = true,
+    val httpEmbeddingSupported: Boolean = false,
+    val httpEmbedding: LocalHttpEmbeddingUiState = LocalHttpEmbeddingUiState(),
     val vaultName: String,
     val model: SemanticOperationUiState,
     val index: SemanticOperationUiState,
@@ -115,16 +145,24 @@ fun SemanticSearchSettingsRoute(
     val modelAction by viewModel.model.action.collectAsStateWithLifecycle()
     val indexStatus by viewModel.index.status.collectAsStateWithLifecycle()
     val indexAction by viewModel.index.action.collectAsStateWithLifecycle()
+    val httpEmbedding by viewModel.httpEmbedding.collectAsStateWithLifecycle()
 
     val requestNotifications = rememberNotificationPermissionRequester()
 
     SemanticSearchSettingsScreen(
         state = SemanticSearchSettingsUiState(
             supported = viewModel.supported,
+            bundledModelDownloads = viewModel.bundledModelDownloads,
+            httpEmbeddingSupported = viewModel.httpEmbeddingSupported,
+            httpEmbedding = httpEmbedding,
             vaultName = vaultName,
             model = SemanticOperationUiState(status = modelStatus, action = modelAction),
             index = SemanticOperationUiState(status = indexStatus, action = indexAction),
         ),
+        embeddingBaseUrl = viewModel.embeddingBaseUrl,
+        embeddingModelId = viewModel.embeddingModelId,
+        embeddingApiKey = viewModel.embeddingApiKey,
+        embeddingDimensions = viewModel.embeddingDimensions,
         onStartModel = {
             viewModel.model.enqueue()
             requestNotifications()
@@ -136,6 +174,8 @@ fun SemanticSearchSettingsRoute(
             requestNotifications()
         },
         onCancelIndex = viewModel.index::cancel,
+        onTestHttpEmbedding = viewModel::testEmbeddingEndpoint,
+        onSaveHttpEmbedding = viewModel::saveEmbeddingEndpoint,
         onNavigateUp = onNavigateUp,
         modifier = modifier,
     )
@@ -144,11 +184,17 @@ fun SemanticSearchSettingsRoute(
 @Composable
 internal fun SemanticSearchSettingsScreen(
     state: SemanticSearchSettingsUiState,
+    embeddingBaseUrl: TextFieldState = remember { TextFieldState() },
+    embeddingModelId: TextFieldState = remember { TextFieldState() },
+    embeddingApiKey: TextFieldState = remember { TextFieldState() },
+    embeddingDimensions: TextFieldState = remember { TextFieldState() },
     onStartModel: () -> Unit,
     onCancelModel: () -> Unit,
     onDeleteModel: () -> Unit,
     onStartIndex: () -> Unit,
     onCancelIndex: () -> Unit,
+    onTestHttpEmbedding: () -> Unit = {},
+    onSaveHttpEmbedding: () -> Unit = {},
     onNavigateUp: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -213,6 +259,18 @@ internal fun SemanticSearchSettingsScreen(
                 modifier = Modifier.padding(top = 16.dp, start = 4.dp, end = 4.dp),
             )
         }
+        if (available && state.httpEmbeddingSupported) {
+            SectionHeader(title = stringResource(Res.string.settings_semantic_http_section))
+            LocalHttpEmbeddingSection(
+                state = state.httpEmbedding,
+                baseUrl = embeddingBaseUrl,
+                modelId = embeddingModelId,
+                apiKey = embeddingApiKey,
+                dimensions = embeddingDimensions,
+                onTest = onTestHttpEmbedding,
+                onSave = onSaveHttpEmbedding,
+            )
+        }
         if (available) {
             Spacer(Modifier.height(24.dp))
             Column(
@@ -220,7 +278,13 @@ internal fun SemanticSearchSettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = stringResource(Res.string.settings_semantic_model_details),
+                    text = stringResource(
+                        if (state.httpEmbeddingSupported) {
+                            Res.string.settings_semantic_http_details
+                        } else {
+                            Res.string.settings_semantic_model_details
+                        },
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -243,10 +307,21 @@ private fun semanticStatus(
     val model = state.model.status ?: return null
     return when (model) {
         SemanticWorkState.Unavailable -> unavailableSemanticStatus()
-        SemanticWorkState.Ready -> indexStatus(state.vaultName, state.index.status)
-        else -> modelStatus(model, formattedModelSize)
+        SemanticWorkState.Ready -> indexStatus(state.vaultName, state.index.status, state.httpEmbeddingSupported)
+        else -> if (state.httpEmbeddingSupported) {
+            httpModelStatus()
+        } else {
+            modelStatus(model, formattedModelSize)
+        }
     }
 }
+
+@Composable
+private fun httpModelStatus(): FeatureStatus = FeatureStatus(
+    label = stringResource(Res.string.settings_semantic_step, 1, 2),
+    title = stringResource(Res.string.settings_semantic_http_section),
+    detail = stringResource(Res.string.settings_semantic_http_status_unconfigured),
+)
 
 @Composable
 private fun unavailableSemanticStatus(): FeatureStatus = FeatureStatus(
@@ -297,9 +372,20 @@ private fun modelStatus(model: SemanticWorkState, modelSize: String): FeatureSta
 }
 
 @Composable
-private fun indexStatus(vaultName: String, index: SemanticWorkState?): FeatureStatus {
+private fun indexStatus(
+    vaultName: String,
+    index: SemanticWorkState?,
+    httpEmbeddingSupported: Boolean,
+): FeatureStatus {
     val step = stringResource(Res.string.settings_semantic_step, 2, 2)
     val title = vaultName.ifBlank { stringResource(Res.string.settings_semantic_index) }
+    val modelReadyDetail = stringResource(
+        if (httpEmbeddingSupported) {
+            Res.string.settings_semantic_http_model_ready
+        } else {
+            Res.string.settings_semantic_model_ready
+        },
+    )
     return when (index) {
         null -> FeatureStatus(step, title, stringResource(Res.string.settings_semantic_index_checking))
         SemanticWorkState.Unavailable -> FeatureStatus(
@@ -350,14 +436,14 @@ private fun indexStatus(vaultName: String, index: SemanticWorkState?): FeatureSt
         SemanticWorkState.Partial -> FeatureStatus(
             label = stringResource(Res.string.settings_semantic_status_ready),
             title = title,
-            detail = stringResource(Res.string.settings_semantic_model_ready),
+            detail = modelReadyDetail,
             note = stringResource(Res.string.semantic_index_partial),
         )
 
         SemanticWorkState.Ready -> FeatureStatus(
             label = stringResource(Res.string.settings_semantic_status_ready),
             title = title,
-            detail = stringResource(Res.string.settings_semantic_model_ready),
+            detail = modelReadyDetail,
             note = stringResource(Res.string.settings_semantic_index_ready),
         )
     }
@@ -385,18 +471,20 @@ private fun FlowRowScope.SemanticActions(
     val indexSubmitting = state.index.action == SemanticSettingsAction.Submitting
     when {
         model == null -> Unit
-        model.active -> FeatureAction(
+        model.active && state.bundledModelDownloads -> FeatureAction(
             text = stringResource(Res.string.dialog_cancel),
             onClick = onCancelModel,
             style = FeatureActionStyle.Tonal,
             enabled = !modelSubmitting,
         )
 
-        model != SemanticWorkState.Ready -> FeatureAction(
-            text = stringResource(if (model.retryable) Res.string.settings_semantic_retry else Res.string.settings_semantic_download),
-            onClick = onStartModel,
-            enabled = !modelSubmitting,
-        )
+        model != SemanticWorkState.Ready -> if (state.bundledModelDownloads) {
+            FeatureAction(
+                text = stringResource(if (model.retryable) Res.string.settings_semantic_retry else Res.string.settings_semantic_download),
+                onClick = onStartModel,
+                enabled = !modelSubmitting,
+            )
+        }
 
         index.active -> FeatureAction(
             text = stringResource(Res.string.dialog_cancel),
@@ -406,12 +494,14 @@ private fun FlowRowScope.SemanticActions(
         )
 
         else -> {
-            FeatureAction(
-                text = stringResource(Res.string.settings_semantic_delete_model),
-                onClick = onRequestDeleteModel,
-                style = FeatureActionStyle.Tonal,
-                enabled = !modelSubmitting && !indexSubmitting,
-            )
+            if (state.bundledModelDownloads) {
+                FeatureAction(
+                    text = stringResource(Res.string.settings_semantic_delete_model),
+                    onClick = onRequestDeleteModel,
+                    style = FeatureActionStyle.Tonal,
+                    enabled = !modelSubmitting && !indexSubmitting,
+                )
+            }
             if (index != null && index != SemanticWorkState.Unavailable) {
                 FeatureAction(
                     text = stringResource(
@@ -425,6 +515,114 @@ private fun FlowRowScope.SemanticActions(
                     enabled = !indexSubmitting && !modelSubmitting,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun LocalHttpEmbeddingSection(
+    state: LocalHttpEmbeddingUiState,
+    baseUrl: TextFieldState,
+    modelId: TextFieldState,
+    apiKey: TextFieldState,
+    dimensions: TextFieldState,
+    onTest: () -> Unit,
+    onSave: () -> Unit,
+) {
+    val busy = state.testing || state.saving
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        OutlinedTextField(
+            state = baseUrl,
+            label = { Text(stringResource(Res.string.settings_semantic_http_base_url)) },
+            placeholder = { Text(stringResource(Res.string.settings_semantic_http_base_url_hint)) },
+            labelPosition = TextFieldLabelPosition.Inside(),
+            shape = OutlinedTextFieldDefaults.roundedShape,
+            lineLimits = TextFieldLineLimits.SingleLine,
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            state = modelId,
+            label = { Text(stringResource(Res.string.settings_semantic_http_model_id)) },
+            placeholder = { Text(stringResource(Res.string.settings_semantic_http_model_id_hint)) },
+            labelPosition = TextFieldLabelPosition.Inside(),
+            shape = OutlinedTextFieldDefaults.roundedShape,
+            lineLimits = TextFieldLineLimits.SingleLine,
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedSecureTextField(
+            state = apiKey,
+            label = { Text(stringResource(Res.string.settings_semantic_http_api_key)) },
+            labelPosition = TextFieldLabelPosition.Inside(),
+            shape = OutlinedTextFieldDefaults.roundedShape,
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            state = dimensions,
+            label = { Text(stringResource(Res.string.settings_semantic_http_dimensions)) },
+            labelPosition = TextFieldLabelPosition.Inside(),
+            shape = OutlinedTextFieldDefaults.roundedShape,
+            lineLimits = TextFieldLineLimits.SingleLine,
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OutlinedButton(
+                onClick = onTest,
+                enabled = !busy && baseUrl.text.toString().isNotBlank() && modelId.text.toString().isNotBlank(),
+                shapes = ButtonDefaults.shapes(),
+            ) {
+                Text(
+                    stringResource(
+                        if (state.testing) {
+                            Res.string.settings_semantic_http_testing
+                        } else {
+                            Res.string.settings_semantic_http_test
+                        },
+                    ),
+                )
+            }
+            Button(
+                onClick = onSave,
+                enabled = !busy,
+                shapes = ButtonDefaults.shapes(),
+            ) {
+                Text(stringResource(Res.string.settings_semantic_http_save))
+            }
+        }
+        state.testStatus?.let { result ->
+            Text(
+                text = result.message.ifBlank {
+                    stringResource(Res.string.settings_semantic_http_test_failed)
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = if (result.ok) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.error
+                },
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        }
+        if (state.savedNotice) {
+            Text(
+                text = stringResource(Res.string.settings_semantic_http_saved),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        } else if (state.saveFailed) {
+            Text(
+                text = stringResource(Res.string.settings_semantic_http_save_failed),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
         }
     }
 }

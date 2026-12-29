@@ -17,6 +17,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DesktopUnifiedNavHostTest {
@@ -60,6 +61,7 @@ class DesktopUnifiedNavHostTest {
             val providersFactory: ViewModelProvider.Factory = container.agent.modelProvidersViewModelFactory()
             val providersVm = providersFactory.create(ModelProvidersViewModel::class, CreationExtras.Empty)
             assertFalse(providersVm.uiState.value.localModelsSupported)
+            assertTrue(providersVm.uiState.value.httpInferenceSupported)
         } finally {
             scope.cancel()
             desktopApp.close()

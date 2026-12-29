@@ -84,7 +84,10 @@ class DesktopSemanticWorkPort(
             notifyModelChanged()
             return
         }
-        val downloader = downloadModel ?: throw SemanticModelMissingException()
+        val downloader = downloadModel ?: run {
+            notifyModelChanged()
+            return
+        }
         runner.enqueue(
             key = MODEL_WORK_NAME,
             policy = UniqueWorkPolicy.KEEP,

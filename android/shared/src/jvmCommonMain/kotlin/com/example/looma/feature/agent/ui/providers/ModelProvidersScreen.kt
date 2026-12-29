@@ -2,6 +2,7 @@ package com.example.looma.feature.agent.ui.providers
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -9,15 +10,23 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularWavyProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedSecureTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextFieldLabelPosition
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -40,6 +49,26 @@ import com.example.looma.shared.resources.ic_download
 import com.example.looma.shared.resources.ic_memory
 import com.example.looma.shared.resources.ic_neurology
 import com.example.looma.shared.resources.ic_upload_file
+import com.example.looma.shared.resources.local_http_inference_api_key
+import com.example.looma.shared.resources.local_http_inference_base_url
+import com.example.looma.shared.resources.local_http_inference_base_url_hint
+import com.example.looma.shared.resources.local_http_inference_model_id
+import com.example.looma.shared.resources.local_http_inference_model_id_hint
+import com.example.looma.shared.resources.local_http_inference_save
+import com.example.looma.shared.resources.local_http_inference_save_failed
+import com.example.looma.shared.resources.local_http_inference_saved
+import com.example.looma.shared.resources.local_http_inference_section
+import com.example.looma.shared.resources.local_http_inference_select
+import com.example.looma.shared.resources.local_http_inference_selected
+import com.example.looma.shared.resources.local_http_inference_status_active
+import com.example.looma.shared.resources.local_http_inference_status_ready
+import com.example.looma.shared.resources.local_http_inference_status_unconfigured
+import com.example.looma.shared.resources.local_http_inference_test
+import com.example.looma.shared.resources.local_http_inference_test_failed
+import com.example.looma.shared.resources.local_http_inference_testing
+import com.example.looma.shared.resources.local_http_inference_thinking_models
+import com.example.looma.shared.resources.local_http_inference_unconfigured_detail
+import com.example.looma.shared.resources.local_http_inference_unconfigured_title
 import com.example.looma.shared.resources.models_hero_subtitle
 import com.example.looma.shared.resources.models_hero_title
 import com.example.looma.shared.resources.models_imported_name
@@ -104,6 +133,10 @@ internal fun ModelProvidersRoute(
     )
     ModelProvidersScreen(
         state = state,
+        localInferenceBaseUrl = viewModel.localInferenceBaseUrl,
+        localInferenceModelId = viewModel.localInferenceModelId,
+        localInferenceApiKey = viewModel.localInferenceApiKey,
+        localInferenceThinkingModels = viewModel.localInferenceThinkingModels,
         onAdd = onAdd,
         onEdit = onEdit,
         onSelectLocal = viewModel::selectLocalModel,
@@ -111,6 +144,9 @@ internal fun ModelProvidersRoute(
         onCancelDownloadLocal = viewModel::cancelDownloadLocal,
         onDeleteLocal = viewModel::deleteLocal,
         onImportLocal = pickLocalModel,
+        onTestLocalHttp = viewModel::testLocalHttpInference,
+        onSaveLocalHttp = viewModel::saveLocalHttpInference,
+        onSelectLocalHttp = viewModel::selectLocalHttpInference,
         onNavigateUp = onNavigateUp,
         modifier = modifier,
     )
@@ -119,6 +155,10 @@ internal fun ModelProvidersRoute(
 @Composable
 internal fun ModelProvidersScreen(
     state: ModelProvidersUiState,
+    localInferenceBaseUrl: TextFieldState,
+    localInferenceModelId: TextFieldState,
+    localInferenceApiKey: TextFieldState,
+    localInferenceThinkingModels: TextFieldState,
     onAdd: () -> Unit,
     onEdit: (String) -> Unit,
     onSelectLocal: (String) -> Unit,
@@ -126,6 +166,9 @@ internal fun ModelProvidersScreen(
     onCancelDownloadLocal: (String) -> Unit,
     onDeleteLocal: (String) -> Unit,
     onImportLocal: () -> Unit,
+    onTestLocalHttp: () -> Unit,
+    onSaveLocalHttp: () -> Unit,
+    onSelectLocalHttp: () -> Unit,
     onNavigateUp: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -178,9 +221,27 @@ internal fun ModelProvidersScreen(
             }
         }
 
+        if (state.httpInferenceSupported) {
+            SectionHeader(
+                title = stringResource(Res.string.local_http_inference_section),
+                first = !state.localModelsSupported,
+            )
+            LocalHttpInferenceSection(
+                state = state.httpInference,
+                selectedLocalModelId = state.selectedLocalModelId,
+                baseUrl = localInferenceBaseUrl,
+                modelId = localInferenceModelId,
+                apiKey = localInferenceApiKey,
+                thinkingModels = localInferenceThinkingModels,
+                onTest = onTestLocalHttp,
+                onSave = onSaveLocalHttp,
+                onSelect = onSelectLocalHttp,
+            )
+        }
+
         SectionHeader(
             title = stringResource(Res.string.provider_section_connections),
-            first = !state.localModelsSupported,
+            first = !state.localModelsSupported && !state.httpInferenceSupported,
         )
         when {
             !state.loaded -> Column(
@@ -390,5 +451,140 @@ private fun ConnectionItem(
         trailingContent = { ConnectionStatusBadge(connection.status) },
     ) {
         Text(connection.name)
+    }
+}
+
+@Composable
+private fun LocalHttpInferenceSection(
+    state: LocalHttpInferenceUiState,
+    selectedLocalModelId: String?,
+    baseUrl: TextFieldState,
+    modelId: TextFieldState,
+    apiKey: TextFieldState,
+    thinkingModels: TextFieldState,
+    onTest: () -> Unit,
+    onSave: () -> Unit,
+    onSelect: () -> Unit,
+) {
+    val busy = state.testing || state.saving
+    val isSelected = state.saved.isConfigured && selectedLocalModelId == state.saved.resolvedModelId
+    val status = when {
+        isSelected -> FeatureStatus(
+            label = stringResource(Res.string.local_http_inference_status_active),
+            title = state.saved.resolvedModelId,
+            detail = state.saved.baseUrl,
+        )
+        state.saved.isConfigured -> FeatureStatus(
+            label = stringResource(Res.string.local_http_inference_status_ready),
+            title = state.saved.resolvedModelId,
+            detail = state.saved.baseUrl,
+        )
+        else -> FeatureStatus(
+            label = stringResource(Res.string.local_http_inference_status_unconfigured),
+            title = stringResource(Res.string.local_http_inference_unconfigured_title),
+            detail = stringResource(Res.string.local_http_inference_unconfigured_detail),
+        )
+    }
+    FeatureStatusCard(status = status)
+    Spacer(Modifier.height(16.dp))
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        ProviderTextField(
+            state = baseUrl,
+            label = stringResource(Res.string.local_http_inference_base_url),
+            placeholder = stringResource(Res.string.local_http_inference_base_url_hint),
+            enabled = !busy,
+        )
+        ProviderTextField(
+            state = modelId,
+            label = stringResource(Res.string.local_http_inference_model_id),
+            placeholder = stringResource(Res.string.local_http_inference_model_id_hint),
+            enabled = !busy,
+        )
+        OutlinedSecureTextField(
+            state = apiKey,
+            label = { Text(stringResource(Res.string.local_http_inference_api_key)) },
+            labelPosition = TextFieldLabelPosition.Inside(),
+            shape = OutlinedTextFieldDefaults.roundedShape,
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        ProviderTextField(
+            state = thinkingModels,
+            label = stringResource(Res.string.local_http_inference_thinking_models),
+            enabled = !busy,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OutlinedButton(
+                onClick = onTest,
+                enabled = !busy && baseUrl.text.toString().isNotBlank(),
+                shapes = ButtonDefaults.shapes(),
+            ) {
+                Text(
+                    stringResource(
+                        if (state.testing) {
+                            Res.string.local_http_inference_testing
+                        } else {
+                            Res.string.local_http_inference_test
+                        },
+                    ),
+                )
+            }
+            Button(
+                onClick = onSave,
+                enabled = !busy,
+                shapes = ButtonDefaults.shapes(),
+            ) {
+                Text(stringResource(Res.string.local_http_inference_save))
+            }
+            if (state.saved.isConfigured) {
+                FilledTonalButton(
+                    onClick = onSelect,
+                    enabled = !busy && !isSelected,
+                    shapes = ButtonDefaults.shapes(),
+                ) {
+                    Text(
+                        stringResource(
+                            if (isSelected) {
+                                Res.string.local_http_inference_selected
+                            } else {
+                                Res.string.local_http_inference_select
+                            },
+                        ),
+                    )
+                }
+            }
+        }
+        state.testStatus?.let { result ->
+            Text(
+                text = result.message.ifBlank {
+                    stringResource(Res.string.local_http_inference_test_failed)
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = if (result.ok) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.error
+                },
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        }
+        if (state.savedNotice) {
+            Text(
+                text = stringResource(Res.string.local_http_inference_saved),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        } else if (state.saveFailed) {
+            Text(
+                text = stringResource(Res.string.local_http_inference_save_failed),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        }
     }
 }

@@ -4,6 +4,7 @@ import com.example.looma.core.http.createLoomaHttpClient
 import com.example.looma.core.index.IndexChange
 import com.example.looma.core.index.IndexStorePort
 import com.example.looma.core.index.NoteIndex
+import com.example.looma.core.localmodel.LocalHttpAiSettingsPort
 import com.example.looma.core.media.ImageCompressor
 import com.example.looma.core.note.NoteFiles
 import com.example.looma.core.note.NoteStore
@@ -83,6 +84,8 @@ interface LoomaPlatformBindings {
         appPaths?.let(::AgentProviderStore)
 
     fun createLocalModelRepository(): LocalModelRepository? = null
+
+    fun createLocalHttpAiSettingsPort(): LocalHttpAiSettingsPort? = null
 
     fun createAgentRuntime(
         notes: NoteStore,
@@ -184,6 +187,13 @@ class LoomaGraph(
     val localModelRepository: LocalModelRepository? by lazy {
         if (bindings.localAiCapabilities.bundledModelDownloads) {
             bindings.createLocalModelRepository()
+        } else {
+            null
+        }
+    }
+    val localHttpAiSettings: LocalHttpAiSettingsPort? by lazy {
+        if (bindings.localAiCapabilities.httpInferenceEndpoint || bindings.localAiCapabilities.httpEmbeddingEndpoint) {
+            bindings.createLocalHttpAiSettingsPort()
         } else {
             null
         }
