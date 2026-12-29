@@ -39,11 +39,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 
-class LoomaApp : Application(), SingletonImageLoader.Factory {
+class LoomaApp : Application(), SingletonImageLoader.Factory, LoomaAppContainer {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val appPaths by lazy { AppPaths(this) }
-    val vaultStorage by lazy { VaultStorageAccess(this) }
-    val vaults by lazy { VaultRepository(appPaths, vaultStorage, appScope) }
+    override val vaultStorage by lazy { VaultStorageAccess(this) }
+    override val vaults by lazy { VaultRepository(appPaths, vaultStorage, appScope) }
 
     val memoryMonitor by lazy { AndroidSystemMemoryMonitor(this) }
     val localModels by lazy {
@@ -99,24 +99,24 @@ class LoomaApp : Application(), SingletonImageLoader.Factory {
     }
 
     val notes: NoteStore get() = graph.notes
-    val noteIndex: NoteIndex get() = graph.noteIndex
+    override val noteIndex: NoteIndex get() = graph.noteIndex
 
     val httpClient: HttpClient get() = graph.httpClient
     val s3Client: S3Client get() = graph.s3Client
-    val imageBed by lazy {
+    override val imageBed by lazy {
         ImageBedModule(
             preferences = checkNotNull(graph.imageBedPreferences),
             uploader = graph.s3ImageBedUploader,
             inserter = checkNotNull(graph.imageInserter),
         )
     }
-    val sync by lazy {
+    override val sync by lazy {
         SyncModule(repository = checkNotNull(graph.syncRepository))
     }
 
-    val home by lazy { HomeModule(notes, noteIndex, vaultStorage) }
-    val note by lazy { NoteModule(this, notes, noteIndex, imageBed.inserter) }
-    val settings by lazy {
+    override val home by lazy { HomeModule(notes, noteIndex, vaultStorage) }
+    override val note by lazy { NoteModule(appPaths, notes, noteIndex, imageBed.inserter) }
+    override val settings by lazy {
         SettingsModule(
             preferences = checkNotNull(graph.appearancePreferences),
             vaults = vaults,
@@ -136,8 +136,8 @@ class LoomaApp : Application(), SingletonImageLoader.Factory {
             evictSharedCaches = graph::evictSearchCaches,
         )
     }
-    val search: SearchModule by searchLazy
-    val agent by lazy {
+    override val search: SearchModule by searchLazy
+    override val agent by lazy {
         AgentModule(
             context = this,
             notes = notes,

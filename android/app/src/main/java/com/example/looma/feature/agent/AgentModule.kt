@@ -3,6 +3,7 @@ package com.example.looma.feature.agent
 import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModelProvider
+import com.example.looma.AgentFeatureContainer
 import com.example.looma.core.index.NoteIndex
 import com.example.looma.core.localmodel.LocalModelSession
 import com.example.looma.core.note.NoteStore
@@ -37,7 +38,7 @@ class AgentModule(
     appScope: CoroutineScope,
     providerRepository: AgentProviderRepository? = null,
     sharedLocalModels: LocalModelRepository? = null,
-) {
+) : AgentFeatureContainer {
     private val appContext = context.applicationContext
     private val appPaths = AppPaths(appContext)
     private val builtInSkills by lazy { createBundledSkillSource(appPaths) }
@@ -86,10 +87,10 @@ class AgentModule(
         )
     }
 
-    fun agentViewModelFactory(): ViewModelProvider.Factory = cachedAgentViewModelFactory
+    override fun agentViewModelFactory(): ViewModelProvider.Factory = cachedAgentViewModelFactory
 
-    fun modelProvidersViewModelFactory(): ViewModelProvider.Factory = cachedModelProvidersViewModelFactory
+    override fun modelProvidersViewModelFactory(): ViewModelProvider.Factory = cachedModelProvidersViewModelFactory
 
-    fun modelProviderEditViewModelFactory(connectionId: String?): ViewModelProvider.Factory =
+    override fun modelProviderEditViewModelFactory(connectionId: String?): ViewModelProvider.Factory =
         ModelProviderEditViewModel.factory(repository, connectionId)
 }
