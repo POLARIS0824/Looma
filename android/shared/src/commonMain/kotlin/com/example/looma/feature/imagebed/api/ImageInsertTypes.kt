@@ -1,5 +1,7 @@
 package com.example.looma.feature.imagebed.api
 
+const val MAX_IMAGE_BYTES = 12 * 1024 * 1024
+
 enum class ImageInsertFailure {
     NotConfigured,
     Unsupported,

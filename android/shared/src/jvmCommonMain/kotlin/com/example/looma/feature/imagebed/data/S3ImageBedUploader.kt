@@ -21,7 +21,7 @@ import java.security.MessageDigest
 import java.time.Instant
 import java.time.ZoneId
 
-const val MAX_IMAGE_BYTES = 12 * 1024 * 1024
+const val MAX_IMAGE_BYTES = com.example.looma.feature.imagebed.api.MAX_IMAGE_BYTES
 
 class ImageBedUploadException(
     val failure: ImageInsertFailure,

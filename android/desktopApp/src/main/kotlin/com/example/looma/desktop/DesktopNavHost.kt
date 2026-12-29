@@ -1,5 +1,10 @@
 package com.example.looma.desktop
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,6 +14,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -23,6 +29,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.looma.LaunchGate
 import com.example.looma.core.ui.components.LocalDesktopNoticeHandler
@@ -30,12 +37,19 @@ import com.example.looma.core.ui.input.DesktopShortcut
 import com.example.looma.core.ui.input.desktopShortcuts
 import com.example.looma.core.vault.VaultStatus
 import com.example.looma.feature.note.ui.editor.DesktopEditorFocusHost
+import com.example.looma.feature.note.ui.editor.DesktopNoteMediaDropHost
 import com.example.looma.feature.note.ui.editor.LocalDesktopEditorFocusHost
+import com.example.looma.feature.note.ui.editor.LocalDesktopNoteMediaDropHost
 import com.example.looma.navigation.LoomaNavController
 import com.example.looma.navigation.LoomaNavGraph
 import com.example.looma.shared.resources.Res
 import com.example.looma.shared.resources.desktop_action_close
+import com.example.looma.shared.resources.desktop_drop_overlay_images
+import com.example.looma.shared.resources.desktop_drop_overlay_markdown
+import com.example.looma.shared.resources.desktop_drop_overlay_mixed
 import com.example.looma.shared.resources.desktop_error_create_note
+import com.example.looma.shared.resources.desktop_error_drop_image_requires_edit_mode
+import com.example.looma.shared.resources.desktop_error_drop_unsupported_files
 import com.example.looma.shared.resources.desktop_error_import_files
 import com.example.looma.shared.resources.desktop_menu_keyboard_shortcuts
 import com.example.looma.shared.resources.desktop_shortcut_back
@@ -49,6 +63,7 @@ import com.example.looma.shared.resources.desktop_shortcut_select_all
 import com.example.looma.shared.resources.desktop_shortcut_toggle_mode
 import com.example.looma.shared.resources.desktop_shortcut_zoom
 import com.example.looma.shared.resources.desktop_status_imported_files
+import com.example.looma.shared.resources.desktop_status_skipped_existing_files
 import com.example.looma.shared.resources.desktop_status_vault_refreshed
 import java.io.File
 import kotlinx.coroutines.launch
@@ -62,7 +77,8 @@ class DesktopHostActions(
     val onNavigateBack: () -> Unit,
     val onOpenSettings: () -> Unit,
     val onShowShortcuts: () -> Unit,
-    val onImportFiles: (List<File>) -> Unit,
+    val onDropFiles: (ClassifiedDroppedFiles) -> Unit,
+    val onUnsupportedDrop: (List<File>) -> Unit = {},
     val onWindowFocusGained: () -> Unit = {},
 )
 
@@ -71,6 +87,7 @@ fun DesktopNavHost(
     container: DesktopAppContainer,
     desktopApp: DesktopAppGraph,
     appearanceLoaded: Boolean = true,
+    dragOverlayState: DesktopDragOverlayState = DesktopDragOverlayState.Hidden,
     onZoomIn: () -> Unit = {},
     onZoomOut: () -> Unit = {},
     onZoomReset: () -> Unit = {},
@@ -83,6 +100,7 @@ fun DesktopNavHost(
     val navController = remember { LoomaNavController() }
     val snackbarHostState = remember { SnackbarHostState() }
     val editorFocusHost = remember { DesktopEditorFocusHost() }
+    val noteMediaDropHost = remember { DesktopNoteMediaDropHost() }
     var showShortcutsDialog by remember { mutableStateOf(false) }
 
     val vaultStatus by desktopApp.vaultProvider.status.collectAsState()
@@ -132,16 +150,21 @@ fun DesktopNavHost(
         }
     }
 
-    val importFiles: (List<File>) -> Unit = { files ->
-        if (desktopApp.vaultProvider.status.value is VaultStatus.Ready) {
+    val handleDroppedFiles: (ClassifiedDroppedFiles) -> Unit = { classified ->
+        if (classified.markdownFiles.isNotEmpty() && desktopApp.vaultProvider.status.value is VaultStatus.Ready) {
             scope.launch {
-                runCatching { importMarkdownFiles(files, desktopApp.graph.notes) }
-                    .onSuccess { imported ->
-                        if (imported.isNotEmpty()) {
+                runCatching { importMarkdownFilesDetailed(classified.markdownFiles, desktopApp.graph.notes) }
+                    .onSuccess { result ->
+                        if (result.imported.isNotEmpty()) {
                             desktopApp.graph.noteIndex.refresh(force = false)
-                            navController.openNote(imported.first())
+                            navController.openNote(result.imported.first())
                             snackbarHostState.showSnackbar(
-                                getString(Res.string.desktop_status_imported_files, imported.size),
+                                getString(Res.string.desktop_status_imported_files, result.imported.size),
+                            )
+                        } else if (result.skippedExisting.isNotEmpty()) {
+                            navController.openNote(result.skippedExisting.first())
+                            snackbarHostState.showSnackbar(
+                                getString(Res.string.desktop_status_skipped_existing_files, result.skippedExisting.size),
                             )
                         }
                     }
@@ -151,9 +174,37 @@ fun DesktopNavHost(
                     }
             }
         }
+        if (classified.imageFiles.isNotEmpty()) {
+            if (!noteMediaDropHost.hasActiveEditor) {
+                scope.launch {
+                    snackbarHostState.showSnackbar(
+                        getString(Res.string.desktop_error_drop_image_requires_edit_mode),
+                    )
+                }
+            } else {
+                scope.launch {
+                    val items = readDroppedImageFiles(classified.imageFiles)
+                    if (!noteMediaDropHost.dispatch(items)) {
+                        snackbarHostState.showSnackbar(
+                            getString(Res.string.desktop_error_drop_image_requires_edit_mode),
+                        )
+                    }
+                }
+            }
+        }
     }
 
-    val hostActions = remember(desktopApp, navController, syncController) {
+    val handleUnsupportedDrop: (List<File>) -> Unit = { files ->
+        if (files.isNotEmpty()) {
+            scope.launch {
+                snackbarHostState.showSnackbar(
+                    getString(Res.string.desktop_error_drop_unsupported_files),
+                )
+            }
+        }
+    }
+
+    val hostActions = remember(desktopApp, navController, syncController, noteMediaDropHost) {
         DesktopHostActions(
             onNewNote = createNote,
             onOpenVault = navController::openVaultSetup,
@@ -161,7 +212,8 @@ fun DesktopNavHost(
             onNavigateBack = navController::navigateUp,
             onOpenSettings = navController::openSettings,
             onShowShortcuts = { showShortcutsDialog = true },
-            onImportFiles = importFiles,
+            onDropFiles = handleDroppedFiles,
+            onUnsupportedDrop = handleUnsupportedDrop,
             onWindowFocusGained = {
                 scope.launch {
                     syncController.onWindowFocusGained(desktopApp.vaultProvider.status.value)
@@ -180,6 +232,7 @@ fun DesktopNavHost(
             scope.launch { snackbarHostState.showSnackbar(message) }
         },
         LocalDesktopEditorFocusHost provides editorFocusHost,
+        LocalDesktopNoteMediaDropHost provides noteMediaDropHost,
     ) {
         Box(
             modifier = modifier
@@ -225,6 +278,11 @@ fun DesktopNavHost(
                 navController = navController,
                 modifier = Modifier.fillMaxSize(),
             )
+            DesktopDropOverlay(
+                state = dragOverlayState,
+                hasActiveEditor = noteMediaDropHost.hasActiveEditor,
+                modifier = Modifier.fillMaxSize(),
+            )
             SnackbarHost(
                 hostState = snackbarHostState,
                 modifier = Modifier
@@ -234,6 +292,73 @@ fun DesktopNavHost(
         }
         if (showShortcutsDialog) {
             DesktopShortcutsDialog(onDismiss = { showShortcutsDialog = false })
+        }
+    }
+}
+
+@Composable
+internal fun DesktopDropOverlay(
+    state: DesktopDragOverlayState,
+    hasActiveEditor: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val motion = MaterialTheme.motionScheme
+    AnimatedVisibility(
+        visible = state is DesktopDragOverlayState.Active,
+        enter = fadeIn(motion.fastEffectsSpec()),
+        exit = fadeOut(motion.fastEffectsSpec()),
+        modifier = modifier,
+    ) {
+        val activeState = state as? DesktopDragOverlayState.Active ?: return@AnimatedVisibility
+        val isImageWithoutEditor = activeState.kind == DesktopDropKind.Image && !hasActiveEditor
+        val message = when (activeState.kind) {
+            DesktopDropKind.Image -> if (hasActiveEditor) {
+                stringResource(Res.string.desktop_drop_overlay_images)
+            } else {
+                stringResource(Res.string.desktop_error_drop_image_requires_edit_mode)
+            }
+            DesktopDropKind.Markdown -> stringResource(Res.string.desktop_drop_overlay_markdown)
+            DesktopDropKind.Mixed, DesktopDropKind.Generic -> stringResource(Res.string.desktop_drop_overlay_mixed)
+        }
+        val borderColor = if (isImageWithoutEditor) {
+            MaterialTheme.colorScheme.outline
+        } else {
+            MaterialTheme.colorScheme.primary
+        }
+        val containerColor = if (isImageWithoutEditor) {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        } else {
+            MaterialTheme.colorScheme.primaryContainer
+        }
+        val contentColor = if (isImageWithoutEditor) {
+            MaterialTheme.colorScheme.onSurface
+        } else {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(16.dp)
+                .border(
+                    border = BorderStroke(2.dp, borderColor),
+                    shape = MaterialTheme.shapes.extraLarge,
+                )
+                .testTag("desktop_drop_overlay"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Surface(
+                shape = MaterialTheme.shapes.large,
+                color = containerColor,
+                contentColor = contentColor,
+                tonalElevation = 6.dp,
+                shadowElevation = 4.dp,
+            ) {
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
+                )
+            }
         }
     }
 }

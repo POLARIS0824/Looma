@@ -33,6 +33,8 @@ import androidx.compose.ui.unit.dp
 import com.example.looma.core.ui.components.PageMaxWidth
 import com.example.looma.core.ui.components.pageMargin
 import com.example.looma.core.ui.theme.LoomaTokens
+import com.example.looma.feature.imagebed.api.ImageInsertFailure
+import com.example.looma.feature.imagebed.api.PickedMedia
 import com.example.looma.feature.note.ui.components.NoteEditorScrollbar
 import com.example.looma.shared.resources.Res
 import com.example.looma.shared.resources.editor_placeholder
@@ -50,6 +52,11 @@ class EditorHeaderGeometry {
     var onGeometryChanged: (() -> Unit)? = null
 }
 
+sealed interface EditorMediaPasteItem {
+    data class Media(val media: PickedMedia) : EditorMediaPasteItem
+    data class Failed(val failure: ImageInsertFailure, val detail: String? = null) : EditorMediaPasteItem
+}
+
 @Composable
 internal expect fun PlatformEditorSurface(
     controller: NoteEditorController,
@@ -59,6 +66,7 @@ internal expect fun PlatformEditorSurface(
     onFirstRowBaselineChanged: (Int) -> Unit,
     onScrollChanged: (offsetY: Int) -> Unit,
     modifier: Modifier,
+    onPasteMedia: ((List<EditorMediaPasteItem>) -> Unit)? = null,
 )
 
 @Composable
@@ -69,6 +77,7 @@ fun NoteBodyEditor(
     modifier: Modifier = Modifier,
     hideUntilScrolled: Boolean = false,
     header: (@Composable () -> Unit)? = null,
+    onPasteMedia: ((List<EditorMediaPasteItem>) -> Unit)? = null,
 ) {
     val density = LocalDensity.current
     val latestOnScroll by rememberUpdatedState(onScrollChanged)
@@ -100,6 +109,7 @@ fun NoteBodyEditor(
                     },
                     onScrollChanged = { y -> latestOnScroll(y) },
                     modifier = Modifier.layoutId(EditorSlotId),
+                    onPasteMedia = onPasteMedia,
                 )
                 if (controller.buffer.isEmpty) {
                     val baselineDp = if (firstRowBaselinePx > 0) {

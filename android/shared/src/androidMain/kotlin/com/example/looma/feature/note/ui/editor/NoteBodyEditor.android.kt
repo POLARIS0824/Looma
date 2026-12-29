@@ -22,6 +22,7 @@ internal actual fun PlatformEditorSurface(
     onFirstRowBaselineChanged: (Int) -> Unit,
     onScrollChanged: (offsetY: Int) -> Unit,
     modifier: Modifier,
+    onPasteMedia: ((List<EditorMediaPasteItem>) -> Unit)?,
 ) {
     val typeface = rememberNoteBodyTypeface()
     val bodyStyle = LoomaTokens.type.noteBody

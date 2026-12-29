@@ -684,7 +684,13 @@
     <string name="desktop_status_vault_refreshed">笔记库已刷新</string>
     <string name="desktop_error_refresh_vault">刷新笔记库失败</string>
     <string name="desktop_status_imported_files">已导入 %1$d 个 Markdown 文件</string>
+    <string name="desktop_status_skipped_existing_files">已跳过 %1$d 个已存在的 Markdown 文件</string>
     <string name="desktop_error_import_files">导入文件失败</string>
+    <string name="desktop_error_drop_image_requires_edit_mode">请在编辑模式下打开笔记后再拖入图片</string>
+    <string name="desktop_error_drop_unsupported_files">不支持的文件类型，请拖入 Markdown 或图片文件。</string>
+    <string name="desktop_drop_overlay_images">松开以将图片插入当前笔记</string>
+    <string name="desktop_drop_overlay_markdown">松开以将 Markdown 文件导入笔记库</string>
+    <string name="desktop_drop_overlay_mixed">松开以导入 Markdown 文件或插入图片</string>
     <string name="desktop_status_moved_to_trash">已将 %1$d 篇笔记移入回收站</string>
     <string name="desktop_error_delete_notes">删除笔记失败</string>
     <string name="desktop_status_copied">已复制 %1$s</string>
