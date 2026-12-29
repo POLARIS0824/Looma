@@ -1,18 +1,40 @@
-@file:OptIn(ExperimentalComposeUiApi::class)
+@file:OptIn(ExperimentalComposeUiApi::class, InternalComposeUiApi::class)
 
 package com.example.looma.feature.note.ui.editor
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.InternalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.Clipboard
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.asAwtTransferable
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
+import com.example.looma.core.ui.theme.LoomaTheme
+import java.awt.datatransfer.DataFlavor
 import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 class DesktopImeAndNavigationTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
 
     private val stubMeasurer = object : DesktopParagraphMeasurer {
         override val defaultLineHeightPx: Float = 20f
@@ -210,5 +232,410 @@ class DesktopImeAndNavigationTest {
         assertEquals("a\nb\nc", engine.snapshot())
         assertTrue(engine.redo())
         assertEquals("a\nX\nY\nb\nc", engine.snapshot())
+    }
+
+    @Test
+    fun altGrTypedAndKeyDownFilteringAllowsPrintableSymbolsAndPreservesShortcuts() {
+        for (ch in listOf('@', '{', '}', '[', ']', '\\', '|', '~', '€')) {
+            assertTrue(
+                shouldAcceptTypedKeyEvent(
+                    isCtrlPressed = true,
+                    isAltPressed = true,
+                    isMetaPressed = false,
+                    ch = ch,
+                ),
+            )
+        }
+        assertTrue(
+            shouldAcceptTypedKeyEvent(
+                isCtrlPressed = false,
+                isAltPressed = false,
+                isMetaPressed = false,
+                ch = 'a',
+            ),
+        )
+        assertFalse(
+            shouldAcceptTypedKeyEvent(
+                isCtrlPressed = true,
+                isAltPressed = false,
+                isMetaPressed = false,
+                ch = 'a',
+            ),
+        )
+        assertFalse(
+            shouldAcceptTypedKeyEvent(
+                isCtrlPressed = false,
+                isAltPressed = true,
+                isMetaPressed = false,
+                ch = 'f',
+            ),
+        )
+        assertFalse(
+            shouldAcceptTypedKeyEvent(
+                isCtrlPressed = false,
+                isAltPressed = false,
+                isMetaPressed = true,
+                ch = 'c',
+            ),
+        )
+        assertFalse(
+            shouldAcceptTypedKeyEvent(
+                isCtrlPressed = true,
+                isAltPressed = true,
+                isMetaPressed = true,
+                ch = '@',
+            ),
+        )
+        assertFalse(
+            shouldAcceptTypedKeyEvent(
+                isCtrlPressed = true,
+                isAltPressed = true,
+                isMetaPressed = false,
+                ch = '\u0003',
+            ),
+        )
+
+        val buffer = NoteBuffer(initialText = "ab", initialSelection = TextRange(2, 2))
+        val controller = NoteEditorController(buffer)
+        val layout = DesktopEditorLayout(stubMeasurer)
+        val viewport = DesktopEditorViewport(controller = controller, layout = layout)
+        viewport.bind {}
+        viewport.updateViewportSize(600, 400)
+        var clipboardText: String? = null
+
+        val altGrAt = KeyEvent(
+            key = Key.Q,
+            type = KeyEventType.KeyDown,
+            codePoint = '@'.code,
+            isCtrlPressed = true,
+            isAltPressed = true,
+        )
+        assertTrue(
+            handleDesktopKeyEvent(
+                event = altGrAt,
+                buffer = buffer,
+                viewport = viewport,
+                layout = layout,
+                requestPasteText = { it(clipboardText) },
+                setClipboardText = { clipboardText = it },
+                allowKeyDownTextInput = true,
+            ),
+        )
+        assertEquals("ab@", buffer.snapshot())
+
+        val altF = KeyEvent(
+            key = Key.F,
+            type = KeyEventType.KeyDown,
+            codePoint = 'f'.code,
+            isAltPressed = true,
+        )
+        assertFalse(
+            handleDesktopKeyEvent(
+                event = altF,
+                buffer = buffer,
+                viewport = viewport,
+                layout = layout,
+                requestPasteText = { it(clipboardText) },
+                setClipboardText = { clipboardText = it },
+                allowKeyDownTextInput = true,
+            ),
+        )
+        assertEquals("ab@", buffer.snapshot())
+
+        val ctrlA = KeyEvent(key = Key.A, type = KeyEventType.KeyDown, isCtrlPressed = true)
+        assertTrue(
+            handleDesktopKeyEvent(
+                event = ctrlA,
+                buffer = buffer,
+                viewport = viewport,
+                layout = layout,
+                requestPasteText = { it(clipboardText) },
+                setClipboardText = { clipboardText = it },
+                allowKeyDownTextInput = true,
+            ),
+        )
+        assertEquals(TextRange(0, 3), buffer.selection)
+
+        val ctrlC = KeyEvent(key = Key.C, type = KeyEventType.KeyDown, isCtrlPressed = true)
+        assertTrue(
+            handleDesktopKeyEvent(
+                event = ctrlC,
+                buffer = buffer,
+                viewport = viewport,
+                layout = layout,
+                requestPasteText = { it(clipboardText) },
+                setClipboardText = { clipboardText = it },
+                allowKeyDownTextInput = true,
+            ),
+        )
+        assertEquals("ab@", clipboardText)
+
+        val ctrlX = KeyEvent(key = Key.X, type = KeyEventType.KeyDown, isCtrlPressed = true)
+        assertTrue(
+            handleDesktopKeyEvent(
+                event = ctrlX,
+                buffer = buffer,
+                viewport = viewport,
+                layout = layout,
+                requestPasteText = { it(clipboardText) },
+                setClipboardText = { clipboardText = it },
+                allowKeyDownTextInput = true,
+            ),
+        )
+        assertEquals("", buffer.snapshot())
+
+        val ctrlZ = KeyEvent(key = Key.Z, type = KeyEventType.KeyDown, isCtrlPressed = true)
+        assertTrue(
+            handleDesktopKeyEvent(
+                event = ctrlZ,
+                buffer = buffer,
+                viewport = viewport,
+                layout = layout,
+                requestPasteText = { it(clipboardText) },
+                setClipboardText = { clipboardText = it },
+                allowKeyDownTextInput = true,
+            ),
+        )
+        assertEquals("ab@", buffer.snapshot())
+
+        val ctrlY = KeyEvent(key = Key.Y, type = KeyEventType.KeyDown, isCtrlPressed = true)
+        assertTrue(
+            handleDesktopKeyEvent(
+                event = ctrlY,
+                buffer = buffer,
+                viewport = viewport,
+                layout = layout,
+                requestPasteText = { it(clipboardText) },
+                setClipboardText = { clipboardText = it },
+                allowKeyDownTextInput = true,
+            ),
+        )
+        assertEquals("", buffer.snapshot())
+
+        val ctrlV = KeyEvent(key = Key.V, type = KeyEventType.KeyDown, isCtrlPressed = true)
+        assertTrue(
+            handleDesktopKeyEvent(
+                event = ctrlV,
+                buffer = buffer,
+                viewport = viewport,
+                layout = layout,
+                requestPasteText = { it(clipboardText) },
+                setClipboardText = { clipboardText = it },
+                allowKeyDownTextInput = true,
+            ),
+        )
+        assertEquals("ab@", buffer.snapshot())
+    }
+
+    @Test
+    fun shiftTabAndCtrlTabReleaseFocusWhilePlainTabInsertsTab() {
+        val buffer = NoteBuffer(initialText = "hello", initialSelection = TextRange(5, 5))
+        val controller = NoteEditorController(buffer)
+        val layout = DesktopEditorLayout(stubMeasurer)
+        val viewport = DesktopEditorViewport(controller = controller, layout = layout)
+        viewport.bind {}
+        viewport.updateViewportSize(600, 400)
+
+        val shiftTab = KeyEvent(key = Key.Tab, type = KeyEventType.KeyDown, isShiftPressed = true)
+        assertFalse(
+            handleDesktopKeyEvent(
+                event = shiftTab,
+                buffer = buffer,
+                viewport = viewport,
+                layout = layout,
+                requestPasteText = {},
+                setClipboardText = {},
+            ),
+        )
+        assertEquals("hello", buffer.snapshot())
+
+        val ctrlTab = KeyEvent(key = Key.Tab, type = KeyEventType.KeyDown, isCtrlPressed = true)
+        assertFalse(
+            handleDesktopKeyEvent(
+                event = ctrlTab,
+                buffer = buffer,
+                viewport = viewport,
+                layout = layout,
+                requestPasteText = {},
+                setClipboardText = {},
+            ),
+        )
+        assertEquals("hello", buffer.snapshot())
+
+        val plainTab = KeyEvent(key = Key.Tab, type = KeyEventType.KeyDown)
+        assertTrue(
+            handleDesktopKeyEvent(
+                event = plainTab,
+                buffer = buffer,
+                viewport = viewport,
+                layout = layout,
+                requestPasteText = {},
+                setClipboardText = {},
+            ),
+        )
+        assertEquals("hello\t", buffer.snapshot())
+        assertEquals(TextRange(6, 6), buffer.selection)
+    }
+
+    @Test
+    fun paragraphBoundsShiftClickEdgeAutoScrollAndContextMenuStateWorkCorrectly() {
+        assertEquals(TextRange.Zero, paragraphBoundsAt("", 0))
+        val doc = "first para\nsecond para\n\nlast"
+        assertEquals(TextRange(0, 10), paragraphBoundsAt(doc, 0))
+        assertEquals(TextRange(0, 10), paragraphBoundsAt(doc, 10))
+        assertEquals(TextRange(11, 22), paragraphBoundsAt(doc, 14))
+        assertEquals(TextRange(23, 23), paragraphBoundsAt(doc, 23))
+        assertEquals(TextRange(24, 28), paragraphBoundsAt(doc, 28))
+
+        val (singleAnchor, singleRange) = resolvePointerClickSelection(
+            text = doc,
+            currentSelection = TextRange(2, 2),
+            clickedOffset = 7,
+            clickCount = 1,
+            shiftPressed = false,
+            locale = Locale.US,
+        )
+        assertEquals(7, singleAnchor)
+        assertEquals(TextRange(7, 7), singleRange)
+
+        val (shiftAnchor, shiftRange) = resolvePointerClickSelection(
+            text = doc,
+            currentSelection = TextRange(2, 5),
+            clickedOffset = 15,
+            clickCount = 1,
+            shiftPressed = true,
+            locale = Locale.US,
+        )
+        assertEquals(2, shiftAnchor)
+        assertEquals(TextRange(2, 15), shiftRange)
+
+        val (tripleAnchor, tripleRange) = resolvePointerClickSelection(
+            text = doc,
+            currentSelection = TextRange(0, 0),
+            clickedOffset = 14,
+            clickCount = 3,
+            shiftPressed = false,
+            locale = Locale.US,
+        )
+        assertEquals(11, tripleAnchor)
+        assertEquals(TextRange(11, 22), tripleRange)
+
+        assertEquals(0f, computeDragEdgeAutoScrollDelta(pointerY = 50f, viewportHeightPx = 200f, lineHeightPx = 20f))
+        assertTrue(computeDragEdgeAutoScrollDelta(pointerY = -20f, viewportHeightPx = 200f, lineHeightPx = 20f) < 0f)
+        assertTrue(computeDragEdgeAutoScrollDelta(pointerY = 240f, viewportHeightPx = 200f, lineHeightPx = 20f) > 0f)
+
+        val collapsedItems = buildDesktopEditorContextMenuItems(
+            active = true,
+            hasSelection = false,
+            hasContent = true,
+            canUndo = true,
+            canRedo = false,
+            cutLabel = "Cut",
+            copyLabel = "Copy",
+            pasteLabel = "Paste",
+            selectAllLabel = "Select All",
+            undoLabel = "Undo",
+            redoLabel = "Redo",
+            onCut = {},
+            onCopy = {},
+            onPaste = {},
+            onSelectAll = {},
+            onUndo = {},
+            onRedo = {},
+        ).associate { it.label to it.enabled }
+        assertEquals(false, collapsedItems["Cut"])
+        assertEquals(false, collapsedItems["Copy"])
+        assertEquals(true, collapsedItems["Paste"])
+        assertEquals(true, collapsedItems["Select All"])
+        assertEquals(true, collapsedItems["Undo"])
+        assertEquals(false, collapsedItems["Redo"])
+    }
+
+    @Test
+    fun editorSurfaceExposesAccessibilitySemanticsAndActions() {
+        val clipboard = object : Clipboard {
+            private var entry: ClipEntry? = null
+            override suspend fun getClipEntry(): ClipEntry? = entry
+            override suspend fun setClipEntry(clipEntry: ClipEntry?) {
+                entry = clipEntry
+            }
+            fun text(): String? {
+                val transferable = entry?.asAwtTransferable ?: return null
+                if (!transferable.isDataFlavorSupported(DataFlavor.stringFlavor)) return null
+                return transferable.getTransferData(DataFlavor.stringFlavor) as? String
+            }
+        }
+        val buffer = NoteBuffer(initialText = "Hello Looma", initialSelection = TextRange(0, 5))
+        val controller = NoteEditorController(buffer)
+
+        composeRule.setContent {
+            CompositionLocalProvider(LocalClipboard provides clipboard) {
+                LoomaTheme {
+                    NoteBodyEditor(
+                        controller = controller,
+                        active = true,
+                        onScrollChanged = {},
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        val surface = composeRule.onNodeWithTag("desktop_editor_surface")
+        val initialNode = surface.fetchSemanticsNode()
+        assertEquals(AnnotatedString("Hello Looma"), initialNode.config[SemanticsProperties.EditableText])
+        assertEquals(TextRange(0, 5), initialNode.config[SemanticsProperties.TextSelectionRange])
+        assertEquals(true, initialNode.config[SemanticsProperties.IsEditable])
+
+        val copyAction = initialNode.config[SemanticsActions.CopyText].action
+        assertNotNull(copyAction)
+        composeRule.runOnUiThread {
+            assertTrue(copyAction!!.invoke())
+        }
+        composeRule.waitForIdle()
+        assertEquals("Hello", clipboard.text())
+
+        val cutAction = surface.fetchSemanticsNode().config[SemanticsActions.CutText].action
+        assertNotNull(cutAction)
+        composeRule.runOnUiThread {
+            assertTrue(cutAction!!.invoke())
+        }
+        composeRule.waitForIdle()
+        assertEquals(" Looma", buffer.snapshot())
+        assertEquals(AnnotatedString(" Looma"), surface.fetchSemanticsNode().config[SemanticsProperties.EditableText])
+
+        val pasteAction = surface.fetchSemanticsNode().config[SemanticsActions.PasteText].action
+        assertNotNull(pasteAction)
+        composeRule.runOnUiThread {
+            assertTrue(pasteAction!!.invoke())
+        }
+        composeRule.waitForIdle()
+        assertEquals("Hello Looma", buffer.snapshot())
+
+        val setSelectionAction = surface.fetchSemanticsNode().config[SemanticsActions.SetSelection].action
+        assertNotNull(setSelectionAction)
+        composeRule.runOnUiThread {
+            assertTrue(setSelectionAction!!.invoke(6, 11, false))
+        }
+        composeRule.waitForIdle()
+        assertEquals(TextRange(6, 11), surface.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange])
+
+        val insertAction = surface.fetchSemanticsNode().config[SemanticsActions.InsertTextAtCursor].action
+        assertNotNull(insertAction)
+        composeRule.runOnUiThread {
+            assertTrue(insertAction!!.invoke(AnnotatedString("World")))
+        }
+        composeRule.waitForIdle()
+        assertEquals("Hello World", buffer.snapshot())
+
+        val setTextAction = surface.fetchSemanticsNode().config[SemanticsActions.SetText].action
+        assertNotNull(setTextAction)
+        composeRule.runOnUiThread {
+            assertTrue(setTextAction!!.invoke(AnnotatedString("Replaced")))
+        }
+        composeRule.waitForIdle()
+        assertEquals("Replaced", buffer.snapshot())
+        assertEquals(AnnotatedString("Replaced"), surface.fetchSemanticsNode().config[SemanticsProperties.EditableText])
     }
 }

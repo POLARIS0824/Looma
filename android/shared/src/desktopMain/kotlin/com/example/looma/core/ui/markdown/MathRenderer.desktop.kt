@@ -146,7 +146,7 @@ actual object MathRenderer {
                         if (bitmap != null) {
                             Image(
                                 bitmap = bitmap,
-                                contentDescription = null,
+                                contentDescription = payload.latex,
                                 modifier = modifier.size(
                                     width = with(density) { bitmap.width.toDp() },
                                     height = with(density) { bitmap.height.toDp() },

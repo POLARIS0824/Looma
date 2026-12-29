@@ -6,6 +6,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -82,9 +83,13 @@ class MathRendererDesktopTest {
         }
 
         composeRule.waitForIdle()
-        val bounds = composeRule.onNodeWithTag("rendered-math").getUnclippedBoundsInRoot()
+        val mathNode = composeRule.onNodeWithTag("rendered-math")
+        val bounds = mathNode.getUnclippedBoundsInRoot()
         assertTrue(bounds.right - bounds.left > 0.dp)
         assertTrue(bounds.bottom - bounds.top > 0.dp)
+        if (MathRenderer.activeBackend() == MathRenderBackend.JLaTeXMath) {
+            assertEquals(listOf("\\frac{a+b}{c}"), mathNode.fetchSemanticsNode().config[SemanticsProperties.ContentDescription])
+        }
         composeRule.onNodeWithText("$\\definitelyNotACommand{x}$").assertIsDisplayed()
     }
 }
