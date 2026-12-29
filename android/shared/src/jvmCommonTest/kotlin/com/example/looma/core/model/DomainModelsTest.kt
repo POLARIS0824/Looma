@@ -80,6 +80,8 @@ class DomainModelsTest {
         assertNull(LocalNoteLink.resolve(source, "bad\u0000.md"))
         assertNull(LocalNoteLink.resolve(NotePath("dir\u0000/current.md"), "target.md"))
         assertNull(LocalNoteLink.resolve(NotePath("/abs/current.md"), "target.md"))
+        assertNull(LocalNoteLink.resolve(NotePath("\\abs\\current.md"), "target.md"))
+        assertNull(LocalNoteLink.resolve(NotePath("C:\\abs\\current.md"), "target.md"))
         for (candidate in listOf("bad?.md", "bad*.md", "bad<name>.md", "bad|name.md")) {
             if (runCatching { Paths.get(candidate) }.isFailure) {
                 assertNull(LocalNoteLink.resolve(source, candidate))
