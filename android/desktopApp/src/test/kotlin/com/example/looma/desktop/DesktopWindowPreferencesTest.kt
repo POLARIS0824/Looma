@@ -1,6 +1,8 @@
 package com.example.looma.desktop
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import java.awt.Dimension
+import java.beans.PropertyChangeSupport
 import java.nio.file.Files
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -122,6 +124,42 @@ class DesktopWindowPreferencesTest {
         )
         assertEquals(1280, capped.width)
         assertEquals(720, capped.height)
+    }
+
+    @Test
+    fun graphicsConfigurationListenerRecomputesMinimumSizeAndCleansUpOnDispose() {
+        val support = PropertyChangeSupport(this)
+        var zoomScale = 1.5f
+        var workArea: ScreenBounds? = ScreenBounds(0f, 0f, 1920f, 1080f)
+        val appliedSizes = mutableListOf<Dimension>()
+
+        val dispose = registerGraphicsConfigurationMinimumSizeListener(
+            addListener = support::addPropertyChangeListener,
+            removeListener = support::removePropertyChangeListener,
+            zoomScaleProvider = { zoomScale },
+            workAreaProvider = { workArea },
+            applyMinimumSize = { appliedSizes.add(it) },
+        )
+
+        support.firePropertyChange(WindowGraphicsConfigurationProperty, "display-1", "display-2")
+        assertEquals(listOf(Dimension(1080, 780)), appliedSizes)
+
+        workArea = ScreenBounds(0f, 0f, 1000f, 640f)
+        support.firePropertyChange(WindowGraphicsConfigurationProperty, "display-2", "display-3")
+        assertEquals(listOf(Dimension(1080, 780), Dimension(1000, 640)), appliedSizes)
+
+        zoomScale = 1.0f
+        support.firePropertyChange(WindowGraphicsConfigurationProperty, "display-3", "display-4")
+        assertEquals(
+            listOf(Dimension(1080, 780), Dimension(1000, 640), Dimension(720, 520)),
+            appliedSizes,
+        )
+
+        dispose()
+        workArea = ScreenBounds(0f, 0f, 800f, 600f)
+        support.firePropertyChange(WindowGraphicsConfigurationProperty, "display-4", "display-5")
+        assertEquals(3, appliedSizes.size)
+        assertFalse(support.hasListeners(WindowGraphicsConfigurationProperty))
     }
 
     @Test

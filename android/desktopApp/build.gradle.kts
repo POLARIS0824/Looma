@@ -6,6 +6,7 @@ import javax.xml.transform.TransformerFactory
 import javax.xml.transform.dom.DOMSource
 import javax.xml.transform.stream.StreamResult
 import org.gradle.api.GradleException
+import org.gradle.language.jvm.tasks.ProcessResources
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.jetbrains.compose.desktop.application.tasks.AbstractCreateDistributableTask
 import org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask
@@ -366,6 +367,14 @@ fun configureWindowsInstallerAppImage(
 
 configureWindowsInstallerAppImage("createDistributable", setOf("packageMsi", "packageExe"))
 configureWindowsInstallerAppImage("createReleaseDistributable", setOf("packageReleaseMsi", "packageReleaseExe"))
+
+val windowsIconFile = project.layout.projectDirectory.file("resources/windows/Looma.ico")
+
+tasks.named<ProcessResources>("processResources") {
+    from(windowsIconFile) {
+        into("windows")
+    }
+}
 
 tasks.matching { it.name == "check" }.configureEach {
     dependsOn(rootProject.tasks.named("verifyTypography"))
