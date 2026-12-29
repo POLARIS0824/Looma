@@ -10,6 +10,7 @@ import java.awt.GraphicsConfiguration
 import java.awt.GraphicsEnvironment
 import java.awt.Toolkit
 import java.awt.Window
+import java.beans.PropertyChangeListener
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -156,6 +157,41 @@ fun computeMinimumWindowSize(
         desiredHeight.coerceAtMost(maxHeight),
     )
 }
+
+internal const val WindowGraphicsConfigurationProperty = "graphicsConfiguration"
+
+internal fun registerGraphicsConfigurationMinimumSizeListener(
+    addListener: (String, PropertyChangeListener) -> Unit,
+    removeListener: (String, PropertyChangeListener) -> Unit,
+    zoomScaleProvider: () -> Float,
+    workAreaProvider: () -> ScreenBounds?,
+    applyMinimumSize: (Dimension) -> Unit,
+): () -> Unit {
+    val listener = PropertyChangeListener {
+        applyMinimumSize(
+            computeMinimumWindowSize(
+                zoomScale = zoomScaleProvider(),
+                workArea = workAreaProvider(),
+            ),
+        )
+    }
+    addListener(WindowGraphicsConfigurationProperty, listener)
+    return {
+        removeListener(WindowGraphicsConfigurationProperty, listener)
+    }
+}
+
+internal fun installWindowMinimumSizeListener(
+    window: Window,
+    zoomScaleProvider: () -> Float,
+    workAreaProvider: (Window) -> ScreenBounds? = ::currentWindowWorkArea,
+): () -> Unit = registerGraphicsConfigurationMinimumSizeListener(
+    addListener = window::addPropertyChangeListener,
+    removeListener = window::removePropertyChangeListener,
+    zoomScaleProvider = zoomScaleProvider,
+    workAreaProvider = { workAreaProvider(window) },
+    applyMinimumSize = { window.minimumSize = it },
+)
 
 private fun clampDimension(value: Float, minDp: Float, maxAvailable: Float): Float {
     val safeMax = maxAvailable.coerceAtLeast(1f)

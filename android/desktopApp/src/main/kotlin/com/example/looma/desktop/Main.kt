@@ -1,5 +1,6 @@
 package com.example.looma.desktop
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -9,6 +10,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.geometry.CornerRadius
@@ -36,6 +38,7 @@ import com.example.looma.core.locale.AppLanguage
 import com.example.looma.core.locale.AppLocalePreferences
 import com.example.looma.core.locale.ProvideAppLocale
 import com.example.looma.core.locale.openDesktopLocaleDataStore
+import com.example.looma.core.platform.applyWindowsDarkTitleBar
 import com.example.looma.core.storage.AppPaths
 import com.example.looma.core.storage.LoomaPreferencesDataStore
 import com.example.looma.core.ui.image.createImageLoader
@@ -63,6 +66,8 @@ import com.example.looma.shared.resources.drawer_settings
 import com.example.looma.shared.resources.nav_back
 import java.awt.Frame
 import java.awt.GraphicsEnvironment
+import java.awt.event.HierarchyEvent
+import java.awt.event.HierarchyListener
 import java.awt.event.WindowEvent
 import java.awt.event.WindowFocusListener
 import java.io.File
@@ -226,6 +231,8 @@ fun main(args: Array<String>) {
     }
 
     val appIcon = remember { LoomaTrayIconPainter() }
+    val windowIcons = remember { DesktopWindowIcons.loadWindowIcons() }
+    val darkTheme = isSystemInDarkTheme()
 
     ProvideAppLocale(language = language) {
         val appName = stringResource(Res.string.app_name)
@@ -284,8 +291,11 @@ fun main(args: Array<String>) {
             visible = windowVisible,
             state = windowState,
             title = appName,
-            icon = appIcon,
+            icon = if (windowIcons.isEmpty()) appIcon else null,
         ) {
+            val currentZoomScale by rememberUpdatedState(zoomScale)
+            val currentDarkTheme by rememberUpdatedState(darkTheme)
+
             LaunchedEffect(window, zoomScale) {
                 window.minimumSize = computeMinimumWindowSize(
                     zoomScale = zoomScale,
@@ -293,8 +303,38 @@ fun main(args: Array<String>) {
                 )
             }
 
+            LaunchedEffect(window, darkTheme) {
+                applyWindowsDarkTitleBar(window, darkTheme)
+            }
+
+            LaunchedEffect(window, windowIcons) {
+                if (windowIcons.isNotEmpty()) {
+                    runCatching {
+                        window.iconImages = windowIcons
+                    }
+                }
+            }
+
             DisposableEffect(window) {
                 activeAwtWindow = window
+                if (windowIcons.isNotEmpty()) {
+                    runCatching {
+                        window.iconImages = windowIcons
+                    }
+                }
+                applyWindowsDarkTitleBar(window, currentDarkTheme)
+                val hierarchyListener = HierarchyListener { event ->
+                    val flags = HierarchyEvent.DISPLAYABILITY_CHANGED.toLong() or
+                        HierarchyEvent.SHOWING_CHANGED.toLong()
+                    if ((event.changeFlags and flags) != 0L && window.isDisplayable) {
+                        applyWindowsDarkTitleBar(window, currentDarkTheme)
+                    }
+                }
+                window.addHierarchyListener(hierarchyListener)
+                val disposeMinSizeListener = installWindowMinimumSizeListener(
+                    window = window,
+                    zoomScaleProvider = { currentZoomScale },
+                )
                 val disposeDropTarget = installMarkdownDropTarget(window.contentPane) { files ->
                     hostActions?.onImportFiles?.invoke(files)
                 }
@@ -307,6 +347,8 @@ fun main(args: Array<String>) {
                 }
                 window.addWindowFocusListener(focusListener)
                 onDispose {
+                    window.removeHierarchyListener(hierarchyListener)
+                    disposeMinSizeListener()
                     window.removeWindowFocusListener(focusListener)
                     disposeDropTarget()
                     if (activeAwtWindow === window) {
@@ -391,6 +433,7 @@ fun main(args: Array<String>) {
 
             CompositionLocalProvider(LocalDensity provides scaledDensity) {
                 LoomaTheme(
+                    darkTheme = darkTheme,
                     dynamicColor = appearance.dynamicColor,
                     preset = appearance.themePreset,
                 ) {
