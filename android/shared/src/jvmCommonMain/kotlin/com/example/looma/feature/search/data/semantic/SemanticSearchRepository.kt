@@ -111,6 +111,9 @@ class SemanticSearchRepository(
                     evictCache()
                 }
                 lastVaultId = nextId
+                if (vault != null) {
+                    resumePendingUpdatesIfNeeded(vault)
+                }
             }
         }
     }
@@ -130,6 +133,7 @@ class SemanticSearchRepository(
         withContext(Dispatchers.IO) { activeStore() }
         releaseModel()
         work.notifyModelChanged()
+        vaults.currentVault.first()?.let { resumePendingUpdatesIfNeeded(it) }
     }
 
     private fun resolveSpaceId(): String =
@@ -173,6 +177,10 @@ class SemanticSearchRepository(
 
     suspend fun enqueueIndex() = work.enqueueIndex()
 
+    suspend fun enqueuePendingUpdates(vault: Vault) {
+        resumePendingUpdatesIfNeeded(vault)
+    }
+
     suspend fun cancelIndex() = work.cancelIndex()
 
     suspend fun cancelIndex(vaultId: VaultId) = work.cancelIndex(vaultId)
@@ -189,6 +197,17 @@ class SemanticSearchRepository(
         val closing = model
         model = null
         closing?.close()
+    }
+
+    private suspend fun resumePendingUpdatesIfNeeded(vault: Vault) {
+        if (!supported) return
+        val shouldEnqueue = withContext(Dispatchers.IO) {
+            val activeStore = activeStore()
+            activeStore.enabled(vault.id) && activeStore.hasPending(vault.id)
+        }
+        if (!shouldEnqueue) return
+        if (!modelAvailable()) return
+        work.enqueueUpdates(vault)
     }
 
     private suspend fun onIndexUpdated(change: IndexChange.Updated) {

@@ -232,4 +232,128 @@ class DesktopWorkPortsTest {
             tempDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun desktopSyncWorkPortPersistsAcrossCloseAndClearsOnCompleteAndCancel() = runBlocking {
+        val tempDir = Files.createTempDirectory("looma-sync-port-persist-").toFile()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val intentStore = DesktopWorkIntentStore(File(tempDir, "pending-work.json"))
+        val online = java.util.concurrent.atomic.AtomicBoolean(false)
+        val changes = kotlinx.coroutines.flow.MutableSharedFlow<Boolean>(extraBufferCapacity = 4)
+        val monitor = object : DesktopConnectivityMonitor {
+            override fun isConnected(): Boolean = online.get()
+            override val connectivityChanges: kotlinx.coroutines.flow.Flow<Boolean> = changes
+        }
+        val runner1 = DesktopWorkRunner(
+            parentScope = scope,
+            offlinePollInterval = 3_600_000.milliseconds,
+            connectivityMonitor = monitor,
+            intentStore = intentStore,
+        )
+        val vault = Vault(VaultId("v-sync-persist"), tempDir.absolutePath)
+        try {
+            val port1 = DesktopSyncWorkPort(
+                runner = runner1,
+                runSync = { _, _ -> },
+                intentStore = intentStore,
+            )
+            port1.enqueueSync(vault)
+            withTimeout(5_000) {
+                port1.observeWork(vault).first { it == SyncActiveWork.Queued }
+            }
+            assertEquals(1, intentStore.loadAll().size)
+
+            runner1.close()
+            assertEquals(1, intentStore.loadAll().size)
+
+            val completed = CompletableDeferred<Unit>()
+            val runner2 = DesktopWorkRunner(
+                parentScope = scope,
+                offlinePollInterval = 3_600_000.milliseconds,
+                connectivityMonitor = monitor,
+                intentStore = intentStore,
+            )
+            try {
+                val port2 = DesktopSyncWorkPort(
+                    runner = runner2,
+                    runSync = { _, _ -> completed.complete(Unit) },
+                    intentStore = intentStore,
+                )
+                port2.enqueueSync(vault)
+                online.set(true)
+                changes.emit(true)
+                withTimeout(5_000) { completed.await() }
+                withTimeout(5_000) {
+                    port2.observeWork(vault).first { it == null }
+                }
+                assertTrue(intentStore.loadAll().isEmpty())
+
+                online.set(false)
+                port2.enqueueSync(vault)
+                assertEquals(1, intentStore.loadAll().size)
+                port2.cancelSync(vault)
+                assertTrue(intentStore.loadAll().isEmpty())
+            } finally {
+                runner2.close()
+            }
+        } finally {
+            runner1.close()
+            scope.cancel()
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun desktopSemanticWorkPortPersistsIntentsAndClearsOnCancelAndCompletion() = runBlocking {
+        val tempDir = Files.createTempDirectory("looma-semantic-port-persist-").toFile()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val intentStore = DesktopWorkIntentStore(File(tempDir, "pending-work.json"))
+        val runner = DesktopWorkRunner(parentScope = scope, delayFn = {}, intentStore = intentStore)
+        val store = PassageVectorStore(File(tempDir, "passages.db"))
+        val vault = Vault(VaultId("v-sem-persist"), tempDir.absolutePath)
+        val vaultFlow = MutableStateFlow<Vault?>(vault)
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        try {
+            val port = DesktopSemanticWorkPort(
+                runner = runner,
+                currentVault = vaultFlow,
+                requireCurrentVault = { vault },
+                store = store,
+                modelIsReady = { true },
+                downloadModel = null,
+                rebuildIndex = { _, _, _ ->
+                    started.complete(Unit)
+                    release.await()
+                    store.complete(vault.id)
+                    store.markInitialized(vault.id)
+                },
+                intentStore = intentStore,
+            )
+
+            port.enqueueIndex()
+            withTimeout(5_000) { started.await() }
+            assertEquals("false", intentStore.get("semantic-index-v-sem-persist")?.payload?.get("incremental"))
+
+            port.enqueueUpdates(vault)
+            assertEquals("false", intentStore.get("semantic-index-v-sem-persist")?.payload?.get("incremental"))
+
+            port.cancelIndex(vault.id)
+            assertTrue(intentStore.loadAll().isEmpty())
+
+            store.enable(vault.id)
+            release.complete(Unit)
+            port.enqueueUpdates(vault)
+            withTimeout(5_000) {
+                port.indexState.first { it == SemanticWorkState.Ready }
+            }
+            assertTrue(intentStore.loadAll().isEmpty())
+        } finally {
+            release.complete(Unit)
+            runner.close()
+            store.close()
+            scope.cancel()
+            tempDir.deleteRecursively()
+        }
+    }
 }

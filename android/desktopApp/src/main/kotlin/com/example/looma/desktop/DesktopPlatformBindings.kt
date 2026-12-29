@@ -18,12 +18,19 @@ import com.example.looma.core.localmodel.SystemMemoryMonitor
 import com.example.looma.core.note.NoteFiles
 import com.example.looma.core.note.NoteStore
 import com.example.looma.core.s3.S3Client
+import com.example.looma.core.s3.S3ErrorKind
+import com.example.looma.core.s3.S3Exception
 import com.example.looma.core.storage.AppPaths
 import com.example.looma.core.vault.DesktopVaultWatcher
 import com.example.looma.core.vault.VaultProvider
 import com.example.looma.core.vault.VaultStorageAccess
 import com.example.looma.core.vault.VaultWatcher
+import com.example.looma.core.work.BackgroundWorkKind
+import com.example.looma.core.work.DefaultDesktopConnectivityMonitor
+import com.example.looma.core.work.DesktopConnectivityMonitor
+import com.example.looma.core.work.DesktopWorkIntentStore
 import com.example.looma.core.work.DesktopWorkRunner
+import com.example.looma.core.work.PersistedWorkIntent
 import com.example.looma.feature.agent.data.AdkAgentRuntime
 import com.example.looma.feature.agent.data.AgentProviderRepository
 import com.example.looma.feature.agent.data.AgentRuntime
@@ -41,17 +48,22 @@ import com.example.looma.feature.search.data.semantic.SemanticSearchRepository
 import com.example.looma.feature.search.data.semantic.VectorSpaceKey
 import com.example.looma.feature.sync.data.DesktopSyncWorkPort
 import com.example.looma.feature.sync.data.SyncDatabase
+import com.example.looma.feature.sync.data.SyncNotConfiguredException
 import com.example.looma.feature.sync.data.SyncPreferences
 import com.example.looma.feature.sync.data.SyncRepository
+import com.example.looma.feature.sync.domain.RemotePrefix
 import com.google.adk.kt.memory.MemoryService
 import com.google.adk.kt.sessions.SessionService
 import com.google.adk.kt.skills.SkillSource
 import io.ktor.client.HttpClient
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 class DesktopPlatformBindings(
     override val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
@@ -62,7 +74,13 @@ class DesktopPlatformBindings(
         storage = vaultStorage,
         scope = appScope,
     ),
-    val workRunner: DesktopWorkRunner = DesktopWorkRunner(parentScope = appScope),
+    val workIntentStore: DesktopWorkIntentStore = DesktopWorkIntentStore(appPaths),
+    val connectivityMonitor: DesktopConnectivityMonitor = DefaultDesktopConnectivityMonitor(),
+    val workRunner: DesktopWorkRunner = DesktopWorkRunner(
+        parentScope = appScope,
+        connectivityMonitor = connectivityMonitor,
+        intentStore = workIntentStore,
+    ),
     val vaultWatcher: VaultWatcher = DesktopVaultWatcher(scope = appScope),
     val localAiPreferences: DesktopLocalAiPreferences = DesktopLocalAiPreferences(
         appPaths = appPaths,
@@ -113,6 +131,9 @@ class DesktopPlatformBindings(
             }
         }
     }
+
+    private val syncPreferencesLazy = lazy { SyncPreferences(appPaths) }
+    val syncPreferences: SyncPreferences by syncPreferencesLazy
 
     private val syncDatabaseLazy = lazy {
         SyncDatabase.build(appPaths).also { db ->
@@ -173,6 +194,7 @@ class DesktopPlatformBindings(
                         repository.rebuildIndex(target, incremental, onProgress)
                     },
                     supported = true,
+                    intentStore = workIntentStore,
                 )
             },
             embedderFactory = { embeddingRuntime },
@@ -203,11 +225,12 @@ class DesktopPlatformBindings(
             runSync = { target, onProgress ->
                 repository.runSync(target, onProgress)
             },
+            intentStore = workIntentStore,
         )
         repository = SyncRepository(
             work = workPort,
             vaults = vaultProvider,
-            preferences = SyncPreferences(appPaths),
+            preferences = syncPreferences,
             notes = notes,
             syncStateDao = syncDatabaseLazy.value.syncStateDao(),
             s3Client = s3Client,
@@ -238,6 +261,121 @@ class DesktopPlatformBindings(
         KmpRoomSessionService(agentSessionDatabaseLazy.value)
 
     fun createAgentMemoryService(): MemoryService = sqliteMemoryServiceLazy.value
+
+    fun restorePendingWork(graph: LoomaGraph): Job = appScope.launch(Dispatchers.IO) {
+        val pending = workIntentStore.loadAll()
+        if (pending.isEmpty()) return@launch
+        val activeVault = vaultProvider.currentVault.first()
+        for (intent in pending) {
+            restoreIntent(graph, intent, activeVault)
+        }
+    }
+
+    private suspend fun restoreIntent(
+        graph: LoomaGraph,
+        intent: PersistedWorkIntent,
+        activeVault: com.example.looma.core.model.Vault?,
+    ) {
+        when (intent.workKind()) {
+            BackgroundWorkKind.Sync -> restoreSyncIntent(graph, intent, activeVault)
+            BackgroundWorkKind.SemanticIndex -> restoreSemanticIndexIntent(graph, intent, activeVault)
+            BackgroundWorkKind.SemanticModelDownload -> {
+                if (!localAiCapabilities.bundledModelDownloads) {
+                    workIntentStore.remove(intent.key)
+                } else {
+                    try {
+                        graph.semanticSearch?.enqueueModelDownload()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        workIntentStore.remove(intent.key)
+                    }
+                }
+            }
+            else -> workIntentStore.remove(intent.key)
+        }
+    }
+
+    private suspend fun restoreSyncIntent(
+        graph: LoomaGraph,
+        intent: PersistedWorkIntent,
+        activeVault: com.example.looma.core.model.Vault?,
+    ) {
+        if (!matchesVault(intent, activeVault)) {
+            workIntentStore.remove(intent.key)
+            return
+        }
+        val settings = syncPreferences.settings.first()
+        if (settings.credentialsUnavailable ||
+            !settings.config.isConfigured ||
+            RemotePrefix.normalizeOrNull(settings.config.remotePrefix) == null
+        ) {
+            workIntentStore.remove(intent.key)
+            return
+        }
+        try {
+            graph.syncRepository?.enqueueSync() ?: workIntentStore.remove(intent.key)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: SyncNotConfiguredException) {
+            workIntentStore.remove(intent.key)
+        } catch (e: S3Exception) {
+            if (e.kind == S3ErrorKind.InvalidConfig) {
+                workIntentStore.remove(intent.key)
+            }
+        } catch (_: IllegalStateException) {
+            workIntentStore.remove(intent.key)
+        } catch (_: Exception) {
+        }
+    }
+
+    private suspend fun restoreSemanticIndexIntent(
+        graph: LoomaGraph,
+        intent: PersistedWorkIntent,
+        activeVault: com.example.looma.core.model.Vault?,
+    ) {
+        if (activeVault == null || !matchesVault(intent, activeVault)) {
+            workIntentStore.remove(intent.key)
+            return
+        }
+        localAiPreferences.loadInitial()
+        if (!embeddingRuntime.isReady) {
+            workIntentStore.remove(intent.key)
+            return
+        }
+        val semantic = graph.semanticSearch
+        if (semantic == null || !semantic.store.enabled(activeVault.id)) {
+            workIntentStore.remove(intent.key)
+            return
+        }
+        val incremental = intent.payload[DesktopSemanticWorkPort.PAYLOAD_INCREMENTAL] == true.toString()
+        try {
+            if (incremental) {
+                if (semantic.store.hasPending(activeVault.id)) {
+                    semantic.enqueuePendingUpdates(activeVault)
+                } else {
+                    workIntentStore.remove(intent.key)
+                }
+            } else {
+                semantic.enqueueIndex()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            workIntentStore.remove(intent.key)
+        }
+    }
+
+    private fun matchesVault(
+        intent: PersistedWorkIntent,
+        vault: com.example.looma.core.model.Vault?,
+    ): Boolean {
+        if (vault == null) return false
+        val expectedId = intent.payload[DesktopSyncWorkPort.PAYLOAD_VAULT_ID] ?: return false
+        val expectedRoot = intent.payload[DesktopSyncWorkPort.PAYLOAD_VAULT_ROOT_PATH] ?: return false
+        if (vault.id.value != expectedId || vault.rootPath != expectedRoot) return false
+        return File(vault.rootPath).isDirectory
+    }
 
     override fun close() {
         runCatching { vaultWatcher.close() }
@@ -292,8 +430,10 @@ fun createDesktopGraph(
         vaultProvider = provider,
         httpClient = httpClient,
     )
+    val graph = LoomaGraph.create(bindings)
+    bindings.restorePendingWork(graph)
     return DesktopAppGraph(
-        graph = LoomaGraph.create(bindings),
+        graph = graph,
         vaultProvider = provider,
         bindings = bindings,
     )
