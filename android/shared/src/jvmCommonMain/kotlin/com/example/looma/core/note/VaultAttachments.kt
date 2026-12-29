@@ -29,8 +29,8 @@ fun resolveImageSource(
     if (raw.startsWith("http://", ignoreCase = true)) return null
     val src = runCatching {
         URLDecoder.decode(raw.substringBefore('#').replace("+", "%2B"), "UTF-8")
-    }.getOrNull()?.takeIf { it.isNotBlank() } ?: return null
-    if (src.startsWith('/') || ':' in src || '\\' in src || '\u0000' in src) return null
+    }.getOrNull()?.replace('\\', '/')?.takeIf { it.isNotBlank() } ?: return null
+    if (src.startsWith('/') || ':' in src || '\u0000' in src) return null
 
     return runCatching {
         val root = File(vaultRoot).canonicalFile

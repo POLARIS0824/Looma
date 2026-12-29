@@ -16,19 +16,20 @@ internal object LocalNoteLink {
             URLDecoder.decode(raw.replace("+", "%2B"), "UTF-8")
         } catch (_: IllegalArgumentException) {
             return null
-        }
+        }.replace('\\', '/')
         if (
             !decoded.endsWith(".md", true) ||
             decoded.startsWith('/') ||
             ':' in decoded ||
-            '\\' in decoded ||
             '\u0000' in decoded
         ) {
             return null
         }
-        val parent = Paths.get(source.relativePath).parent ?: Paths.get("")
-        val path = parent.resolve(decoded).normalize()
-        if (path.startsWith("..")) return null
+        val path = runCatching {
+            val parent = Paths.get(source.relativePath).parent ?: Paths.get("")
+            parent.resolve(decoded).normalize()
+        }.getOrNull() ?: return null
+        if (path.isAbsolute || path.startsWith("..")) return null
         return NotePath(path.joinToString("/"))
     }
 
