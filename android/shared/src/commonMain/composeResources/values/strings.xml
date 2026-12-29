@@ -724,4 +724,42 @@
     <string name="desktop_shortcut_refresh">F5 / Ctrl+R: Refresh vault</string>
     <string name="desktop_work_queued">Queued</string>
     <string name="desktop_work_running">Running</string>
+
+    <string name="local_http_inference_section">Local HTTP inference</string>
+    <string name="local_http_inference_status_active">ACTIVE LOCAL</string>
+    <string name="local_http_inference_status_ready">CONFIGURED</string>
+    <string name="local_http_inference_status_unconfigured">NOT CONFIGURED</string>
+    <string name="local_http_inference_unconfigured_title">No local HTTP endpoint yet</string>
+    <string name="local_http_inference_unconfigured_detail">Connect Ollama, llama.cpp, or LM Studio using an OpenAI-compatible URL.</string>
+    <string name="local_http_inference_base_url">Base URL</string>
+    <string name="local_http_inference_base_url_hint">http://127.0.0.1:11434/v1</string>
+    <string name="local_http_inference_model_id">Model ID (optional)</string>
+    <string name="local_http_inference_model_id_hint">qwen3:8b</string>
+    <string name="local_http_inference_api_key">API key (optional)</string>
+    <string name="local_http_inference_thinking_models">Thinking models (comma-separated or *)</string>
+    <string name="local_http_inference_test">Test connection</string>
+    <string name="local_http_inference_testing">Testing…</string>
+    <string name="local_http_inference_save">Save</string>
+    <string name="local_http_inference_select">Use in Agent</string>
+    <string name="local_http_inference_selected">Selected for Agent</string>
+    <string name="local_http_inference_saved">Local HTTP inference settings saved.</string>
+    <string name="local_http_inference_save_failed">Could not save local HTTP inference settings.</string>
+    <string name="local_http_inference_test_failed">Inference endpoint test failed.</string>
+
+    <string name="settings_semantic_http_section">Local embedding endpoint</string>
+    <string name="settings_semantic_http_status_unconfigured">Configure a local OpenAI-compatible embedding endpoint below.</string>
+    <string name="settings_semantic_http_model_ready">Local embedding endpoint configured</string>
+    <string name="settings_semantic_http_details">Connect a local OpenAI-compatible embedding server such as Ollama, llama.cpp, or LM Studio.</string>
+    <string name="settings_semantic_http_base_url">Base URL</string>
+    <string name="settings_semantic_http_base_url_hint">http://127.0.0.1:11434/v1</string>
+    <string name="settings_semantic_http_model_id">Model ID</string>
+    <string name="settings_semantic_http_model_id_hint">nomic-embed-text</string>
+    <string name="settings_semantic_http_api_key">API key (optional)</string>
+    <string name="settings_semantic_http_dimensions">Embedding dimensions</string>
+    <string name="settings_semantic_http_test">Test connection</string>
+    <string name="settings_semantic_http_testing">Testing…</string>
+    <string name="settings_semantic_http_save">Save</string>
+    <string name="settings_semantic_http_saved">Embedding endpoint settings saved.</string>
+    <string name="settings_semantic_http_save_failed">Could not save embedding endpoint settings.</string>
+    <string name="settings_semantic_http_test_failed">Embedding endpoint test failed.</string>
 </resources>

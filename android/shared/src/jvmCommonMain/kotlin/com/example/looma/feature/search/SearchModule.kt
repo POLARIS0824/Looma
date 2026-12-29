@@ -1,7 +1,9 @@
 package com.example.looma.feature.search
 
 import androidx.lifecycle.ViewModelProvider
+import com.example.looma.LocalAiCapabilities
 import com.example.looma.core.index.NoteIndex
+import com.example.looma.core.localmodel.LocalHttpAiSettingsPort
 import com.example.looma.core.vault.VaultRepository
 import com.example.looma.feature.search.api.NoteSearch
 import com.example.looma.feature.search.data.KeywordSearcher
@@ -20,6 +22,8 @@ class SearchModule(
     private val history: SearchHistoryRepository,
     internal val weaveFeedback: WeaveFeedbackStore,
     private val evictSharedCaches: () -> Unit,
+    private val localAiCapabilities: LocalAiCapabilities = LocalAiCapabilities(),
+    private val localHttpAiSettings: LocalHttpAiSettingsPort? = null,
 ) {
     fun evictVectorCache() {
         evictSharedCaches()
@@ -35,5 +39,9 @@ class SearchModule(
         )
 
     fun semanticSettingsViewModelFactory(): ViewModelProvider.Factory =
-        SemanticSearchSettingsViewModel.factory(semantic)
+        SemanticSearchSettingsViewModel.factory(
+            repository = semantic,
+            localAiCapabilities = localAiCapabilities,
+            localHttpAiSettings = localHttpAiSettings,
+        )
 }

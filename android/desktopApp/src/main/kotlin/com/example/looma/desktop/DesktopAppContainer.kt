@@ -66,6 +66,8 @@ class DesktopAppContainer(
             history = checkNotNull(graph.searchHistoryRepository),
             weaveFeedback = checkNotNull(graph.weaveFeedbackStore),
             evictSharedCaches = graph::evictSearchCaches,
+            localAiCapabilities = graph.localAiCapabilities,
+            localHttpAiSettings = graph.localHttpAiSettings,
         )
     }
 
@@ -112,6 +114,7 @@ private class DesktopAgentContainer(
             },
             vaults = vaults,
             notes = graph.notes,
+            localHttpAiSettings = graph.localHttpAiSettings?.settings,
         )
     }
 
@@ -120,6 +123,8 @@ private class DesktopAgentContainer(
             repository = providerRepository,
             localModels = graph.localModelRepository,
             localEngine = null,
+            localAiCapabilities = graph.localAiCapabilities,
+            localHttpAiSettings = graph.localHttpAiSettings,
         )
     }
 

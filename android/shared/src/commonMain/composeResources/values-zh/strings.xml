@@ -717,4 +717,42 @@
     <string name="desktop_shortcut_refresh">F5 / Ctrl+R：刷新笔记库</string>
     <string name="desktop_work_queued">排队中</string>
     <string name="desktop_work_running">运行中</string>
+
+    <string name="local_http_inference_section">本地 HTTP 推理</string>
+    <string name="local_http_inference_status_active">当前本地模型</string>
+    <string name="local_http_inference_status_ready">已配置</string>
+    <string name="local_http_inference_status_unconfigured">未配置</string>
+    <string name="local_http_inference_unconfigured_title">尚未配置本地 HTTP 端点</string>
+    <string name="local_http_inference_unconfigured_detail">使用 OpenAI 兼容地址连接 Ollama、llama.cpp 或 LM Studio。</string>
+    <string name="local_http_inference_base_url">基础地址 (Base URL)</string>
+    <string name="local_http_inference_base_url_hint">http://127.0.0.1:11434/v1</string>
+    <string name="local_http_inference_model_id">模型 ID（可选）</string>
+    <string name="local_http_inference_model_id_hint">qwen3:8b</string>
+    <string name="local_http_inference_api_key">API key（可选）</string>
+    <string name="local_http_inference_thinking_models">支持思考的模型（逗号分隔或 *）</string>
+    <string name="local_http_inference_test">测试连接</string>
+    <string name="local_http_inference_testing">正在测试…</string>
+    <string name="local_http_inference_save">保存</string>
+    <string name="local_http_inference_select">在 Agent 中使用</string>
+    <string name="local_http_inference_selected">已在 Agent 中选中</string>
+    <string name="local_http_inference_saved">已保存本地 HTTP 推理配置。</string>
+    <string name="local_http_inference_save_failed">无法保存本地 HTTP 推理配置。</string>
+    <string name="local_http_inference_test_failed">推理端点测试失败。</string>
+
+    <string name="settings_semantic_http_section">本地向量端点</string>
+    <string name="settings_semantic_http_status_unconfigured">在下方配置本地 OpenAI 兼容向量端点。</string>
+    <string name="settings_semantic_http_model_ready">已配置本地向量端点</string>
+    <string name="settings_semantic_http_details">连接本地 OpenAI 兼容向量服务，例如 Ollama、llama.cpp 或 LM Studio。</string>
+    <string name="settings_semantic_http_base_url">基础地址 (Base URL)</string>
+    <string name="settings_semantic_http_base_url_hint">http://127.0.0.1:11434/v1</string>
+    <string name="settings_semantic_http_model_id">模型 ID</string>
+    <string name="settings_semantic_http_model_id_hint">nomic-embed-text</string>
+    <string name="settings_semantic_http_api_key">API key（可选）</string>
+    <string name="settings_semantic_http_dimensions">向量维度</string>
+    <string name="settings_semantic_http_test">测试连接</string>
+    <string name="settings_semantic_http_testing">正在测试…</string>
+    <string name="settings_semantic_http_save">保存</string>
+    <string name="settings_semantic_http_saved">已保存本地向量端点配置。</string>
+    <string name="settings_semantic_http_save_failed">无法保存本地向量端点配置。</string>
+    <string name="settings_semantic_http_test_failed">向量端点测试失败。</string>
 </resources>

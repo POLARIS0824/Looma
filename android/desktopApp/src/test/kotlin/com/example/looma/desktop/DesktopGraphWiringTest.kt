@@ -51,6 +51,7 @@ class DesktopGraphWiringTest {
             assertNotNull(graph.imageInserter)
             assertNotNull(graph.agentProviderRepository)
             assertNull(graph.localModelRepository)
+            assertNotNull(graph.localHttpAiSettings)
             assertEquals(
                 LocalAiCapabilities(
                     bundledModelDownloads = false,
@@ -63,9 +64,11 @@ class DesktopGraphWiringTest {
 
             val semantic = graph.semanticSearch!!
             assertEquals(SemanticWorkState.Idle, withTimeout(5_000) { semantic.modelState.first() })
+            semantic.enqueueModelDownload()
+            assertEquals(SemanticWorkState.Idle, withTimeout(5_000) { semantic.modelState.first() })
             var threwMissing = false
             try {
-                semantic.enqueueModelDownload()
+                semantic.enqueueIndex()
             } catch (_: SemanticModelMissingException) {
                 threwMissing = true
             }

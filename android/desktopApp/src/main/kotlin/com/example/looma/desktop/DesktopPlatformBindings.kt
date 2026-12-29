@@ -12,6 +12,7 @@ import com.example.looma.core.localmodel.DesktopEmbeddingConfig
 import com.example.looma.core.localmodel.DesktopEmbeddingRuntime
 import com.example.looma.core.localmodel.DesktopSystemMemoryMonitor
 import com.example.looma.core.localmodel.EmbeddingRuntime
+import com.example.looma.core.localmodel.LocalHttpAiSettingsPort
 import com.example.looma.core.localmodel.LocalModelSession
 import com.example.looma.core.localmodel.SystemMemoryMonitor
 import com.example.looma.core.note.NoteFiles
@@ -137,6 +138,13 @@ class DesktopPlatformBindings(
     }
 
     override fun createHttpClient(): HttpClient = httpClient
+
+    override fun createLocalHttpAiSettingsPort(): LocalHttpAiSettingsPort =
+        DesktopLocalHttpAiSettingsPort(
+            preferences = localAiPreferences,
+            httpClient = httpClient,
+            scope = appScope,
+        )
 
     override fun createIndexStore(noteFiles: NoteFiles): IndexStorePort =
         IndexStore(indexDatabaseLazy.value, noteFiles)

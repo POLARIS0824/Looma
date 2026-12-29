@@ -194,9 +194,11 @@ class DesktopWorkPortsTest {
             )
 
             assertEquals(SemanticWorkState.Idle, withTimeout(5_000) { port.modelState.first() })
+            port.enqueueDownload()
+            assertEquals(SemanticWorkState.Idle, withTimeout(5_000) { port.modelState.first() })
             var threwMissing = false
             try {
-                port.enqueueDownload()
+                port.enqueueIndex()
             } catch (_: com.example.looma.feature.search.data.semantic.SemanticModelMissingException) {
                 threwMissing = true
             }

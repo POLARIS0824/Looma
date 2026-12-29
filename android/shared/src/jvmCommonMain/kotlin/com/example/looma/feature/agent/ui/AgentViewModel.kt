@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.looma.core.localmodel.LocalHttpAiSettings
 import com.example.looma.core.model.Vault
 import com.example.looma.core.model.VaultId
 import com.example.looma.core.note.NoteStore
@@ -35,6 +36,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -52,6 +54,7 @@ class AgentViewModel(
     private val runtime: AgentRuntime,
     private val vaults: VaultRepository,
     private val notes: NoteStore,
+    private val localHttpAiSettings: Flow<LocalHttpAiSettings>? = null,
     private val flushIntervalMs: Long = STREAM_FLUSH_INTERVAL_MS,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(AgentUiState())
@@ -60,16 +63,18 @@ class AgentViewModel(
     private var runJob: Job? = null
     private var nextMessageId = 1L
     private var activeVault: Vault? = null
+    private var hadLocalHttpOption = false
 
     init {
         viewModelScope.launch {
             combine(
                 repository.connections,
                 localModels?.installed ?: flowOf(emptyList()),
+                localHttpAiSettings ?: flowOf(null),
                 repository.selection,
                 repository.loaded,
-            ) { connections, installedLocal, choice, loaded ->
-                ModelInputs(connections, installedLocal, choice, loaded)
+            ) { connections, installedLocal, localHttp, choice, loaded ->
+                ModelInputs(connections, installedLocal, localHttp, choice, loaded)
             }.collect { inputs ->
                 applyModels(inputs)
             }
@@ -396,8 +401,8 @@ class AgentViewModel(
     }
 
     private suspend fun applyModels(inputs: ModelInputs) {
-        val localOptions = withContext(Dispatchers.IO) {
-            inputs.installedLocal.map { installed ->
+        val (localOptions, hasHttpLocalOption) = withContext(Dispatchers.IO) {
+            val bundled = inputs.installedLocal.map { installed ->
                 val efforts = if (localEngine.supportsThinking(installed.id)) {
                     ThinkingEffort.entries
                 } else {
@@ -413,6 +418,31 @@ class AgentViewModel(
                     isLocal = true,
                 )
             }
+            val inference = inputs.localHttp?.inference?.takeIf { it.isConfigured }
+            val httpOption = inference?.let { config ->
+                val modelId = config.resolvedModelId
+                val efforts = if (localEngine.supportsThinking(modelId)) {
+                    ThinkingEffort.entries
+                } else {
+                    listOf(ThinkingEffort.OFF)
+                }
+                AgentModelOption(
+                    connectionId = ON_DEVICE_CONNECTION_ID,
+                    connectionName = "",
+                    preset = null,
+                    modelId = modelId,
+                    displayName = modelId,
+                    efforts = efforts,
+                    isLocal = true,
+                )
+            }
+            (bundled + listOfNotNull(httpOption)) to (httpOption != null)
+        }
+        val clearedHttpLocal = hadLocalHttpOption && !hasHttpLocalOption
+        if (hasHttpLocalOption) {
+            hadLocalHttpOption = true
+        } else if (clearedHttpLocal) {
+            hadLocalHttpOption = false
         }
         val remoteOptions = inputs.connections.flatMap { connection ->
             connection.enabledModels.map { model ->
@@ -432,6 +462,9 @@ class AgentViewModel(
             models.firstOrNull {
                 it.connectionId == selected.connectionId && it.modelId == selected.modelId
             }
+        }
+        if (clearedHttpLocal && inputs.choice?.isLocal == true && option == null) {
+            repository.selectModel(null)
         }
         val selection = option?.let { matched ->
             AgentModelSelection(
@@ -616,6 +649,7 @@ class AgentViewModel(
     private data class ModelInputs(
         val connections: List<ProviderConnection>,
         val installedLocal: List<InstalledLocalModel>,
+        val localHttp: LocalHttpAiSettings?,
         val choice: AgentModelChoice?,
         val loaded: Boolean,
     )
@@ -630,6 +664,7 @@ class AgentViewModel(
             runtimeFactory: () -> AgentRuntime,
             vaults: VaultRepository,
             notes: NoteStore,
+            localHttpAiSettings: Flow<LocalHttpAiSettings>? = null,
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 AgentViewModel(
@@ -639,6 +674,7 @@ class AgentViewModel(
                     runtime = runtimeFactory(),
                     vaults = vaults,
                     notes = notes,
+                    localHttpAiSettings = localHttpAiSettings,
                 )
             }
         }
