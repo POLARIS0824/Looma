@@ -66,6 +66,8 @@ import com.example.looma.shared.resources.desktop_status_imported_files
 import com.example.looma.shared.resources.desktop_status_skipped_existing_files
 import com.example.looma.shared.resources.desktop_status_vault_refreshed
 import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
@@ -88,6 +90,7 @@ fun DesktopNavHost(
     desktopApp: DesktopAppGraph,
     appearanceLoaded: Boolean = true,
     dragOverlayState: DesktopDragOverlayState = DesktopDragOverlayState.Hidden,
+    fileOpenChannel: ReceiveChannel<File>? = null,
     onZoomIn: () -> Unit = {},
     onZoomOut: () -> Unit = {},
     onZoomReset: () -> Unit = {},
@@ -124,6 +127,46 @@ fun DesktopNavHost(
     LaunchedEffect(desktopApp.bindings.vaultWatcher) {
         desktopApp.bindings.vaultWatcher.events.collect { event ->
             syncController.onWatcherEvent(event, desktopApp.vaultProvider.status.value)
+        }
+    }
+
+    val readyVault = (vaultStatus as? VaultStatus.Ready)?.vault
+    LaunchedEffect(fileOpenChannel, readyVault) {
+        val vault = readyVault ?: return@LaunchedEffect
+        val channel = fileOpenChannel ?: return@LaunchedEffect
+        for (file in channel) {
+            try {
+                when (
+                    val outcome = openDesktopMarkdownFile(
+                        file = file,
+                        vault = vault,
+                        noteStore = desktopApp.graph.notes,
+                        noteIndex = desktopApp.graph.noteIndex,
+                    )
+                ) {
+                    is DesktopFileOpenOutcome.OpenedExisting -> {
+                        navController.openNote(outcome.noteId)
+                    }
+                    is DesktopFileOpenOutcome.Imported -> {
+                        navController.openNote(outcome.noteId)
+                        snackbarHostState.showSnackbar(
+                            getString(Res.string.desktop_status_imported_files, 1),
+                        )
+                    }
+                    is DesktopFileOpenOutcome.SkippedExisting -> {
+                        navController.openNote(outcome.noteId)
+                        snackbarHostState.showSnackbar(
+                            getString(Res.string.desktop_status_skipped_existing_files, 1),
+                        )
+                    }
+                    DesktopFileOpenOutcome.Ignored -> Unit
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (error: Throwable) {
+                val fallback = getString(Res.string.desktop_error_import_files)
+                snackbarHostState.showSnackbar(error.message?.takeIf { it.isNotBlank() } ?: fallback)
+            }
         }
     }
 
