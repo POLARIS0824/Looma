@@ -39,7 +39,7 @@ data class VisibleParagraph(
 )
 
 class DesktopEditorLayout(
-    private val measurer: DesktopParagraphMeasurer,
+    private var measurer: DesktopParagraphMeasurer,
 ) {
     private var lastVersion: Long = -1L
     private var lastWidthPx: Int = -1
@@ -61,9 +61,15 @@ class DesktopEditorLayout(
             return ensureMeasured(0).firstBaselinePx
         }
 
-    fun sync(text: String, version: Long, widthPx: Int) {
-        if (widthPx <= 0) return
-        if (version == lastVersion && widthPx == lastWidthPx && paragraphs.isNotEmpty()) return
+    fun updateMeasurer(newMeasurer: DesktopParagraphMeasurer) {
+        if (measurer === newMeasurer) return
+        measurer = newMeasurer
+        lastVersion = -1L
+    }
+
+    fun sync(text: String, version: Long, widthPx: Int): Boolean {
+        if (widthPx <= 0) return false
+        if (version == lastVersion && widthPx == lastWidthPx && paragraphs.isNotEmpty()) return false
         val split = splitParagraphs(text)
         paragraphs = split
         measuredCache = arrayOfNulls(split.size)
@@ -83,6 +89,7 @@ class DesktopEditorLayout(
         }
         lastVersion = version
         lastWidthPx = widthPx
+        return true
     }
 
     fun visibleParagraphs(scrollTopPx: Float, viewportHeightPx: Float): List<VisibleParagraph> {

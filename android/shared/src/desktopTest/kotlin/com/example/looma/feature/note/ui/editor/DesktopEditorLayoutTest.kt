@@ -195,4 +195,61 @@ class DesktopEditorLayoutTest {
         assertTrue(roundTripped!!.sourceOffset >= targetHeadingOffset - 300)
         assertTrue(roundTripped.sourceOffset <= targetHeadingOffset + 300)
     }
+
+    @Test
+    fun updateMeasurerPreservesSizeClampsScrollOffsetAndUpdatesHeights() {
+        val initialMeasurer = MonospaceParagraphMeasurer(charWidthPx = 10f, rowHeightPx = 20f)
+        val layout = DesktopEditorLayout(initialMeasurer)
+        val body = (0 until 40).joinToString("\n") { "Paragraph $it sample line" }
+        val buffer = NoteBuffer(initialText = body)
+        val controller = NoteEditorController(buffer)
+        val viewport = DesktopEditorViewport(controller, layout)
+        viewport.bind {}
+
+        val preSizeMeasurer = MonospaceParagraphMeasurer(charWidthPx = 10f, rowHeightPx = 24f)
+        viewport.updateMeasurer(preSizeMeasurer)
+        assertEquals(0, viewport.viewportWidthPx)
+        assertEquals(0, viewport.layoutRevision)
+        assertTrue(!controller.isLayoutReady)
+
+        viewport.updateViewportSize(widthPx = 300, heightPx = 200)
+        assertTrue(controller.isLayoutReady)
+        assertEquals(300, viewport.viewportWidthPx)
+        assertEquals(200, viewport.viewportHeightPx)
+        val initialTotalHeight = layout.totalHeightPx
+        val initialRevision = viewport.layoutRevision
+        assertEquals(24f, layout.verticalBottomFor(0) - layout.verticalTopFor(0), 0.01f)
+
+        val targetScroll = viewport.scrollMaxY
+        controller.scrollToY(targetScroll)
+        assertEquals(targetScroll, viewport.scrollOffsetY)
+
+        val zoomedInMeasurer = MonospaceParagraphMeasurer(charWidthPx = 15f, rowHeightPx = 36f)
+        viewport.updateMeasurer(zoomedInMeasurer)
+        assertTrue(controller.isLayoutReady)
+        assertEquals(300, viewport.viewportWidthPx)
+        assertEquals(200, viewport.viewportHeightPx)
+        assertTrue(viewport.layoutRevision > initialRevision)
+        assertTrue(layout.totalHeightPx > initialTotalHeight)
+        assertEquals(36f, layout.verticalBottomFor(0) - layout.verticalTopFor(0), 0.01f)
+        assertEquals(targetScroll, viewport.scrollOffsetY)
+        assertEquals(viewport.scrollMaxY.toFloat(), controller.scrollMetrics.maxOffsetPx, 0.01f)
+
+        val zoomedInBottom = viewport.scrollMaxY
+        controller.scrollToY(zoomedInBottom)
+        assertEquals(zoomedInBottom, viewport.scrollOffsetY)
+
+        val revBeforeZoomOut = viewport.layoutRevision
+        val zoomedOutMeasurer = MonospaceParagraphMeasurer(charWidthPx = 6f, rowHeightPx = 12f)
+        viewport.updateMeasurer(zoomedOutMeasurer)
+        assertTrue(controller.isLayoutReady)
+        assertEquals(300, viewport.viewportWidthPx)
+        assertEquals(200, viewport.viewportHeightPx)
+        assertTrue(viewport.layoutRevision > revBeforeZoomOut)
+        assertEquals(12f, layout.verticalBottomFor(0) - layout.verticalTopFor(0), 0.01f)
+        assertTrue(viewport.scrollMaxY < zoomedInBottom)
+        assertEquals(viewport.scrollMaxY, viewport.scrollOffsetY)
+        assertEquals(viewport.scrollMaxY.toFloat(), controller.scrollMetrics.maxOffsetPx, 0.01f)
+        assertEquals(viewport.scrollOffsetY.toFloat(), controller.scrollMetrics.offsetPx, 0.01f)
+    }
 }
