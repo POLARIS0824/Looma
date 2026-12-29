@@ -11,24 +11,32 @@ import java.nio.file.Paths
  */
 internal object LocalNoteLink {
     fun resolve(source: NotePath, destination: String): NotePath? {
+        if (
+            source.relativePath.startsWith('/') ||
+            source.relativePath.startsWith('\\') ||
+            ':' in source.relativePath
+        ) {
+            return null
+        }
         val raw = destination.substringBefore('#')
         val decoded = try {
             URLDecoder.decode(raw.replace("+", "%2B"), "UTF-8")
         } catch (_: IllegalArgumentException) {
             return null
-        }
+        }.replace('\\', '/')
         if (
             !decoded.endsWith(".md", true) ||
             decoded.startsWith('/') ||
             ':' in decoded ||
-            '\\' in decoded ||
             '\u0000' in decoded
         ) {
             return null
         }
-        val parent = Paths.get(source.relativePath).parent ?: Paths.get("")
-        val path = parent.resolve(decoded).normalize()
-        if (path.startsWith("..")) return null
+        val path = runCatching {
+            val parent = Paths.get(source.relativePath).parent ?: Paths.get("")
+            parent.resolve(decoded).normalize()
+        }.getOrNull() ?: return null
+        if (path.isAbsolute || path.root != null || path.startsWith("..")) return null
         return NotePath(path.joinToString("/"))
     }
 

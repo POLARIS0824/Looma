@@ -325,6 +325,7 @@ class NoteFileStoreAndRulesTest {
             parentFile.mkdirs()
             writeBytes(byteArrayOf(1))
         }
+        File(tempFolder.root, "outside.png").writeBytes(byteArrayOf(1))
 
         assertEquals(
             ImageSource.Remote("https://example.com/a.png", null),
@@ -332,7 +333,21 @@ class NoteFileStoreAndRulesTest {
         )
         assertNull(resolveImageSource(root.absolutePath, note.absolutePath, "http://example.com/a.png"))
         assertNull(resolveImageSource(root.absolutePath, note.absolutePath, ".looma/hidden.png"))
+        assertNull(resolveImageSource(root.absolutePath, note.absolutePath, ".looma\\hidden.png"))
         assertNull(resolveImageSource(root.absolutePath, note.absolutePath, "../outside.png"))
+        assertNull(resolveImageSource(root.absolutePath, note.absolutePath, "..\\..\\outside.png"))
+        assertNull(resolveImageSource(root.absolutePath, note.absolutePath, "\\assets\\pic.png"))
+        assertNull(resolveImageSource(root.absolutePath, note.absolutePath, "\\\\server\\share\\pic.png"))
+        assertNull(resolveImageSource(root.absolutePath, note.absolutePath, "C:\\assets\\pic.png"))
+        assertNull(resolveImageSource(root.absolutePath, note.absolutePath, "missing\\pic.png"))
+        assertEquals(
+            ImageSource.Local(nested.canonicalPath, null),
+            resolveImageSource(root.absolutePath, note.absolutePath, "assets\\pic.png"),
+        )
+        assertEquals(
+            ImageSource.Local(nested.canonicalPath, null),
+            resolveImageSource(root.absolutePath, note.absolutePath, "..\\assets\\pic.png"),
+        )
         assertEquals(
             ImageSource.Local(nested.canonicalPath, null),
             resolveImageSource(root.absolutePath, note.absolutePath, "pic.png"),

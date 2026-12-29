@@ -6,6 +6,7 @@ import com.example.looma.core.model.wiki.WikiNote
 import com.example.looma.core.model.wiki.wikiNameOf
 import com.example.looma.core.model.wiki.wikiPathOf
 import java.io.ByteArrayInputStream
+import java.nio.file.Paths
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -60,11 +61,32 @@ class DomainModelsTest {
             "../Target%20Note%2B1.md",
             LocalNoteLink.relativeLink(source, NotePath("dir/Target Note+1.md")),
         )
+        assertEquals(
+            NotePath("dir/sub/a/b.md"),
+            LocalNoteLink.resolve(source, "a\\b.md"),
+        )
+        assertEquals(
+            NotePath("dir/sibling.md"),
+            LocalNoteLink.resolve(source, "..\\sibling.md"),
+        )
         assertNull(LocalNoteLink.resolve(source, "../../../outside.md"))
+        assertNull(LocalNoteLink.resolve(source, "..\\..\\..\\outside.md"))
         assertNull(LocalNoteLink.resolve(source, "/abs.md"))
+        assertNull(LocalNoteLink.resolve(source, "\\abs.md"))
+        assertNull(LocalNoteLink.resolve(source, "\\\\server\\share\\a.md"))
+        assertNull(LocalNoteLink.resolve(source, "C:\\a.md"))
         assertNull(LocalNoteLink.resolve(source, "https://example.com/a.md"))
-        assertNull(LocalNoteLink.resolve(source, "a\\b.md"))
         assertNull(LocalNoteLink.resolve(source, "bad%ZZ.md"))
+        assertNull(LocalNoteLink.resolve(source, "bad\u0000.md"))
+        assertNull(LocalNoteLink.resolve(NotePath("dir\u0000/current.md"), "target.md"))
+        assertNull(LocalNoteLink.resolve(NotePath("/abs/current.md"), "target.md"))
+        assertNull(LocalNoteLink.resolve(NotePath("\\abs\\current.md"), "target.md"))
+        assertNull(LocalNoteLink.resolve(NotePath("C:\\abs\\current.md"), "target.md"))
+        for (candidate in listOf("bad?.md", "bad*.md", "bad<name>.md", "bad|name.md")) {
+            if (runCatching { Paths.get(candidate) }.isFailure) {
+                assertNull(LocalNoteLink.resolve(source, candidate))
+            }
+        }
         assertNull(LocalNoteLink.resolve(source, "note.txt"))
     }
 
