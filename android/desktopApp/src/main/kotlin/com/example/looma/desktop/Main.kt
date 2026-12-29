@@ -340,6 +340,7 @@ fun main(args: Array<String>) {
                 }
                 val focusListener = object : WindowFocusListener {
                     override fun windowGainedFocus(e: WindowEvent?) {
+                        desktopApp.bindings.workRunner.reevaluateNetworkWork()
                         hostActions?.onWindowFocusGained?.invoke()
                     }
 

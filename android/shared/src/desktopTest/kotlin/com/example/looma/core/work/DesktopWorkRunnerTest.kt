@@ -6,9 +6,12 @@ import com.example.looma.feature.search.data.semantic.SemanticModelMissingExcept
 import com.example.looma.feature.search.data.semantic.SemanticVaultChangedException
 import com.example.looma.feature.sync.data.SyncVaultChangedException
 import java.io.IOException
+import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -16,6 +19,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -308,6 +314,186 @@ class DesktopWorkRunnerTest {
         } finally {
             runner.close()
             scope.cancel()
+        }
+    }
+
+    @Test
+    fun networkJobStaysQueuedWhileOfflineAndCompletesWhenConnectivityReturns() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val online = AtomicBoolean(false)
+        val connectivityFlow = MutableSharedFlow<Boolean>(extraBufferCapacity = 4)
+        val monitor = object : DesktopConnectivityMonitor {
+            override fun isConnected(): Boolean = online.get()
+            override val connectivityChanges: Flow<Boolean> = connectivityFlow
+        }
+        val runs = AtomicInteger(0)
+        val runner = DesktopWorkRunner(
+            parentScope = scope,
+            offlinePollInterval = 1.hours,
+            connectivityMonitor = monitor,
+        )
+        try {
+            runner.enqueue("net-offline", UniqueWorkPolicy.KEEP, requiresNetwork = true) {
+                runs.incrementAndGet()
+            }
+            withTimeout(5_000) {
+                runner.observe("net-offline").first { it == DesktopWorkState.Queued }
+            }
+            delay(50)
+            assertEquals(DesktopWorkState.Queued, runner.observe("net-offline").value)
+            assertEquals(0, runs.get())
+
+            online.set(true)
+            connectivityFlow.emit(true)
+            withTimeout(5_000) {
+                runner.observe("net-offline").first { it == DesktopWorkState.Succeeded }
+            }
+            assertEquals(1, runs.get())
+        } finally {
+            runner.close()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun networkJobUsesBoundedExponentialBackoffBeyondThreeSecondsAndRecovers() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val recordedDelays = CopyOnWriteArrayList<Duration>()
+        val monitor = object : DesktopConnectivityMonitor {
+            override fun isConnected(): Boolean = true
+        }
+        val runner = DesktopWorkRunner(
+            parentScope = scope,
+            maxRetries = 2,
+            initialBackoff = 1.seconds,
+            backoffMultiplier = 2.0,
+            maxBackoff = 4.seconds,
+            delayFn = { recordedDelays.add(it) },
+            connectivityMonitor = monitor,
+        )
+        try {
+            val attempts = AtomicInteger(0)
+            runner.enqueue("net-backoff", UniqueWorkPolicy.REPLACE, requiresNetwork = true) {
+                when (attempts.incrementAndGet()) {
+                    1 -> throw S3Exception(kind = S3ErrorKind.Network, message = "net")
+                    2 -> throw S3Exception(kind = S3ErrorKind.RateLimited, message = "rate")
+                    3 -> throw S3Exception(kind = S3ErrorKind.ServerError, message = "503")
+                    4 -> throw IOException("io")
+                    else -> Unit
+                }
+            }
+            withTimeout(5_000) {
+                runner.observe("net-backoff").first { it == DesktopWorkState.Succeeded }
+            }
+            assertEquals(5, attempts.get())
+            assertEquals(
+                listOf(1.seconds, 2.seconds, 4.seconds, 4.seconds),
+                recordedDelays.toList(),
+            )
+        } finally {
+            runner.close()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun reevaluateNetworkWorkImmediatelyWakesBackedOffNetworkJob() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val enteredBackoff = CompletableDeferred<Unit>()
+        val monitor = object : DesktopConnectivityMonitor {
+            override fun isConnected(): Boolean = true
+        }
+        val runner = DesktopWorkRunner(
+            parentScope = scope,
+            initialBackoff = 1.hours,
+            maxBackoff = 1.hours,
+            delayFn = { duration ->
+                enteredBackoff.complete(Unit)
+                delay(duration)
+            },
+            connectivityMonitor = monitor,
+        )
+        try {
+            val attempts = AtomicInteger(0)
+            runner.enqueue("net-focus-wake", UniqueWorkPolicy.REPLACE, requiresNetwork = true) {
+                if (attempts.incrementAndGet() == 1) {
+                    throw IOException("transient disconnect")
+                }
+            }
+            withTimeout(5_000) { enteredBackoff.await() }
+            assertEquals(DesktopWorkState.Queued, runner.observe("net-focus-wake").value)
+
+            runner.reevaluateNetworkWork()
+            withTimeout(5_000) {
+                runner.observe("net-focus-wake").first { it == DesktopWorkState.Succeeded }
+            }
+            assertEquals(2, attempts.get())
+        } finally {
+            runner.close()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun intentStoreClearedOnCompletionNonRetryableFailureAndCancelButPreservedOnClose() = runBlocking {
+        val tempDir = Files.createTempDirectory("looma-runner-intent-").toFile()
+        val storeFile = tempDir.resolve("pending-work.json")
+        val intentStore = DesktopWorkIntentStore(storeFile)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val online = AtomicBoolean(true)
+        val monitor = object : DesktopConnectivityMonitor {
+            override fun isConnected(): Boolean = online.get()
+        }
+        val runner = DesktopWorkRunner(
+            parentScope = scope,
+            offlinePollInterval = 1.hours,
+            delayFn = {},
+            connectivityMonitor = monitor,
+            intentStore = intentStore,
+        )
+        try {
+            intentStore.upsert(PersistedWorkIntent("k-ok", BackgroundWorkKind.Sync.name, "ok", true))
+            runner.enqueue("k-ok", UniqueWorkPolicy.REPLACE, requiresNetwork = true) {}
+            withTimeout(5_000) { runner.observe("k-ok").first { it == DesktopWorkState.Succeeded } }
+            assertEquals(null, intentStore.get("k-ok"))
+
+            intentStore.upsert(PersistedWorkIntent("k-fail", BackgroundWorkKind.Sync.name, "fail", true))
+            runner.enqueue("k-fail", UniqueWorkPolicy.REPLACE, requiresNetwork = true) {
+                throw S3Exception(kind = S3ErrorKind.InvalidConfig, message = "bad")
+            }
+            withTimeout(5_000) { runner.observe("k-fail").first { it is DesktopWorkState.Failed } }
+            assertEquals(null, intentStore.get("k-fail"))
+
+            intentStore.upsert(PersistedWorkIntent("k-vault", BackgroundWorkKind.Sync.name, "vault", true))
+            runner.enqueue("k-vault", UniqueWorkPolicy.REPLACE, requiresNetwork = true) {
+                throw SyncVaultChangedException()
+            }
+            withTimeout(5_000) {
+                runner.observe("k-vault").first { it == DesktopWorkState.Cancelled(vaultChanged = true) }
+            }
+            assertEquals(null, intentStore.get("k-vault"))
+
+            online.set(false)
+            intentStore.upsert(PersistedWorkIntent("k-cancel", BackgroundWorkKind.Sync.name, "cancel", true))
+            runner.enqueue("k-cancel", UniqueWorkPolicy.REPLACE, requiresNetwork = true) {}
+            withTimeout(5_000) { runner.observe("k-cancel").first { it == DesktopWorkState.Queued } }
+            runner.cancel("k-cancel")
+            withTimeout(5_000) {
+                while (intentStore.get("k-cancel") != null) {
+                    delay(10)
+                }
+            }
+            assertEquals(null, intentStore.get("k-cancel"))
+
+            intentStore.upsert(PersistedWorkIntent("k-close", BackgroundWorkKind.Sync.name, "close", true))
+            runner.enqueue("k-close", UniqueWorkPolicy.REPLACE, requiresNetwork = true) {}
+            withTimeout(5_000) { runner.observe("k-close").first { it == DesktopWorkState.Queued } }
+            runner.close()
+            assertEquals("k-close", intentStore.get("k-close")?.key)
+        } finally {
+            runner.close()
+            scope.cancel()
+            tempDir.deleteRecursively()
         }
     }
 }

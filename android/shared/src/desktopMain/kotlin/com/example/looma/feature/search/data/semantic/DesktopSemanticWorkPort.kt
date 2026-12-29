@@ -3,8 +3,10 @@ package com.example.looma.feature.search.data.semantic
 import com.example.looma.core.model.Vault
 import com.example.looma.core.model.VaultId
 import com.example.looma.core.work.BackgroundWorkKind
+import com.example.looma.core.work.DesktopWorkIntentStore
 import com.example.looma.core.work.DesktopWorkRunner
 import com.example.looma.core.work.DesktopWorkState
+import com.example.looma.core.work.PersistedWorkIntent
 import com.example.looma.core.work.UniqueWorkPolicy
 import com.example.looma.core.work.WorkProgressThrottler
 import kotlin.time.TimeSource
@@ -33,6 +35,7 @@ class DesktopSemanticWorkPort(
     private val rebuildIndex: suspend (SemanticVaultTarget, Boolean, suspend (Int, Int) -> Unit) -> Unit,
     override val supported: Boolean = true,
     private val timeSource: TimeSource = TimeSource.Monotonic,
+    private val intentStore: DesktopWorkIntentStore? = null,
 ) : SemanticWorkPort {
     constructor(
         runner: DesktopWorkRunner,
@@ -44,6 +47,7 @@ class DesktopSemanticWorkPort(
         rebuildIndex: suspend (SemanticVaultTarget, Boolean, suspend (Int, Int) -> Unit) -> Unit,
         supported: Boolean = true,
         timeSource: TimeSource = TimeSource.Monotonic,
+        intentStore: DesktopWorkIntentStore? = null,
     ) : this(
         runner = runner,
         currentVault = currentVault,
@@ -54,6 +58,7 @@ class DesktopSemanticWorkPort(
         rebuildIndex = rebuildIndex,
         supported = supported,
         timeSource = timeSource,
+        intentStore = intentStore,
     )
 
     private val scheduling = Mutex()
@@ -88,11 +93,24 @@ class DesktopSemanticWorkPort(
             notifyModelChanged()
             return
         }
+        if (intentStore != null) {
+            withContext(Dispatchers.IO) {
+                intentStore.upsert(
+                    PersistedWorkIntent(
+                        key = MODEL_WORK_NAME,
+                        kind = BackgroundWorkKind.SemanticModelDownload.name,
+                        title = MODEL_WORK_NAME,
+                        requiresNetwork = true,
+                    ),
+                )
+            }
+        }
         runner.enqueue(
             key = MODEL_WORK_NAME,
             policy = UniqueWorkPolicy.KEEP,
             kind = BackgroundWorkKind.SemanticModelDownload,
             title = MODEL_WORK_NAME,
+            requiresNetwork = true,
         ) { reporter ->
             val throttler = WorkProgressThrottler<Unit>(timeSource = timeSource)
             downloader { completed ->
@@ -105,6 +123,11 @@ class DesktopSemanticWorkPort(
 
     override suspend fun cancelDownload() {
         runner.cancel(MODEL_WORK_NAME)
+        if (intentStore != null) {
+            withContext(Dispatchers.IO) {
+                intentStore.remove(MODEL_WORK_NAME)
+            }
+        }
     }
 
     override suspend fun notifyModelChanged() {
@@ -116,13 +139,31 @@ class DesktopSemanticWorkPort(
         check(supported)
         val vault = requireCurrentVault()
         if (!modelIsReady()) throw SemanticModelMissingException()
-        withContext(Dispatchers.IO) { storeProvider().enable(vault.id) }
+        val key = indexName(vault)
+        val title = vault.name.ifBlank { key }
+        withContext(Dispatchers.IO) {
+            storeProvider().enable(vault.id)
+            intentStore?.upsert(
+                PersistedWorkIntent(
+                    key = key,
+                    kind = BackgroundWorkKind.SemanticIndex.name,
+                    title = title,
+                    requiresNetwork = false,
+                    payload = mapOf(
+                        PAYLOAD_VAULT_ID to vault.id.value,
+                        PAYLOAD_VAULT_ROOT_PATH to vault.rootPath,
+                        PAYLOAD_VAULT_NAME to vault.name,
+                        PAYLOAD_INCREMENTAL to false.toString(),
+                    ),
+                ),
+            )
+        }
         val target = SemanticVaultTarget(vault)
         runner.enqueue(
-            key = indexName(vault),
+            key = key,
             policy = UniqueWorkPolicy.REPLACE,
             kind = BackgroundWorkKind.SemanticIndex,
-            title = vault.name.ifBlank { indexName(vault) },
+            title = title,
         ) { reporter ->
             val throttler = WorkProgressThrottler<Unit>(timeSource = timeSource)
             rebuildIndex(target, false) { completed, total ->
@@ -138,12 +179,35 @@ class DesktopSemanticWorkPort(
         if (!withContext(Dispatchers.IO) { storeProvider().enabled(vault.id) }) return@withLock
         val name = indexName(vault)
         if (runner.hasQueued(name)) return@withLock
+        val title = vault.name.ifBlank { name }
+        if (intentStore != null) {
+            withContext(Dispatchers.IO) {
+                val existing = intentStore.get(name)
+                val keepFullIndex = existing != null && existing.payload[PAYLOAD_INCREMENTAL] == false.toString()
+                if (!keepFullIndex) {
+                    intentStore.upsert(
+                        PersistedWorkIntent(
+                            key = name,
+                            kind = BackgroundWorkKind.SemanticIndex.name,
+                            title = title,
+                            requiresNetwork = false,
+                            payload = mapOf(
+                                PAYLOAD_VAULT_ID to vault.id.value,
+                                PAYLOAD_VAULT_ROOT_PATH to vault.rootPath,
+                                PAYLOAD_VAULT_NAME to vault.name,
+                                PAYLOAD_INCREMENTAL to true.toString(),
+                            ),
+                        ),
+                    )
+                }
+            }
+        }
         val target = SemanticVaultTarget(vault)
         runner.enqueue(
             key = name,
             policy = UniqueWorkPolicy.APPEND_OR_REPLACE,
             kind = BackgroundWorkKind.SemanticIndex,
-            title = vault.name.ifBlank { name },
+            title = title,
         ) { reporter ->
             val throttler = WorkProgressThrottler<Unit>(timeSource = timeSource)
             rebuildIndex(target, true) { completed, total ->
@@ -161,8 +225,12 @@ class DesktopSemanticWorkPort(
     }
 
     override suspend fun cancelIndex(vaultId: VaultId) = scheduling.withLock {
-        withContext(Dispatchers.IO) { storeProvider().disable(vaultId) }
-        runner.cancel(indexName(vaultId))
+        val key = indexName(vaultId)
+        withContext(Dispatchers.IO) {
+            storeProvider().disable(vaultId)
+            intentStore?.remove(key)
+        }
+        runner.cancel(key)
         Unit
     }
 
@@ -210,5 +278,9 @@ class DesktopSemanticWorkPort(
 
     companion object {
         const val MODEL_WORK_NAME = "semantic-embedding-model"
+        const val PAYLOAD_VAULT_ID = "vaultId"
+        const val PAYLOAD_VAULT_ROOT_PATH = "vaultRootPath"
+        const val PAYLOAD_VAULT_NAME = "vaultName"
+        const val PAYLOAD_INCREMENTAL = "incremental"
     }
 }
