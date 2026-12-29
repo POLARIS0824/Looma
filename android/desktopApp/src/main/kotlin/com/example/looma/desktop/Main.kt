@@ -74,6 +74,7 @@ import java.io.File
 import javax.swing.SwingUtilities
 import javax.swing.UIManager
 import kotlin.system.exitProcess
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -201,6 +202,7 @@ fun main(args: Array<String>) {
     val shutdownCoordinator = remember(desktopApp, singleInstance) {
         DesktopShutdownCoordinator(
             cancelAppScope = { graph.appScope.cancel() },
+            awaitAppScope = { graph.appScope.coroutineContext[Job]?.join() },
             closeDesktopApp = { desktopApp.close() },
             closeSingleInstance = { singleInstance.close() },
             exitApplication = { exitApplication() },

@@ -1,6 +1,7 @@
 package com.example.looma.feature.agent.data.memory
 
 import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.SQLiteDriver
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import com.example.looma.core.localmodel.EmbeddingRuntime
@@ -21,17 +22,31 @@ import kotlin.time.ExperimentalTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalTime::class)
-class SqliteMemoryService(
+class SqliteMemoryService internal constructor(
     private val databasePath: String,
-    private val embeddingRuntime: EmbeddingRuntime? = null,
-    private val maxResults: Int = DEFAULT_MAX_RESULTS,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val embeddingRuntime: EmbeddingRuntime?,
+    private val maxResults: Int,
+    private val ioDispatcher: CoroutineDispatcher,
+    private val driver: SQLiteDriver,
 ) : MemoryService, AutoCloseable {
+    constructor(
+        databasePath: String,
+        embeddingRuntime: EmbeddingRuntime? = null,
+        maxResults: Int = DEFAULT_MAX_RESULTS,
+        ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    ) : this(
+        databasePath = databasePath,
+        embeddingRuntime = embeddingRuntime,
+        maxResults = maxResults,
+        ioDispatcher = ioDispatcher,
+        driver = BundledSQLiteDriver(),
+    )
     private val mutex = Mutex()
     private var connection: SQLiteConnection? = null
     private var closed = false
@@ -273,55 +288,67 @@ class SqliteMemoryService(
     }
 
     override fun close() {
-        val toClose = synchronized(this) {
-            closed = true
-            val current = connection
-            connection = null
-            current
+        runBlocking {
+            mutex.withLock {
+                closed = true
+                val toClose = connection
+                connection = null
+                runCatching { toClose?.close() }
+            }
         }
-        runCatching { toClose?.close() }
     }
 
     private fun requireConnectionLocked(): SQLiteConnection {
         if (closed) throw IllegalStateException("SqliteMemoryService is closed")
         connection?.let { return it }
-        if (databasePath != ":memory:") {
+        val isInMemory = databasePath == ":memory:"
+        if (!isInMemory) {
             File(databasePath).parentFile?.mkdirs()
         }
-        val opened = BundledSQLiteDriver().open(databasePath)
-        opened.execSQL(
-            """
-            CREATE TABLE IF NOT EXISTS memory_entries (
-                id TEXT PRIMARY KEY NOT NULL,
-                app_name TEXT NOT NULL,
-                user_id TEXT NOT NULL,
-                session_id TEXT,
-                author TEXT,
-                role TEXT NOT NULL,
-                text TEXT NOT NULL,
-                timestamp TEXT,
-                embedding BLOB,
-                created_at INTEGER NOT NULL
+        val opened = driver.open(databasePath)
+        try {
+            if (!isInMemory) {
+                opened.execSQL("PRAGMA journal_mode=WAL")
+            }
+            opened.execSQL("PRAGMA busy_timeout=5000")
+            opened.execSQL("PRAGMA synchronous=NORMAL")
+            opened.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS memory_entries (
+                    id TEXT PRIMARY KEY NOT NULL,
+                    app_name TEXT NOT NULL,
+                    user_id TEXT NOT NULL,
+                    session_id TEXT,
+                    author TEXT,
+                    role TEXT NOT NULL,
+                    text TEXT NOT NULL,
+                    timestamp TEXT,
+                    embedding BLOB,
+                    created_at INTEGER NOT NULL
+                )
+                """,
             )
-            """,
-        )
-        opened.execSQL(
-            """
-            CREATE INDEX IF NOT EXISTS idx_memory_entries_scope
-            ON memory_entries(app_name, user_id, created_at DESC)
-            """,
-        )
-        opened.execSQL(
-            """
-            CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
-                entry_id UNINDEXED,
-                text,
-                tokenize='unicode61'
+            opened.execSQL(
+                """
+                CREATE INDEX IF NOT EXISTS idx_memory_entries_scope
+                ON memory_entries(app_name, user_id, created_at DESC)
+                """,
             )
-            """,
-        )
-        connection = opened
-        return opened
+            opened.execSQL(
+                """
+                CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
+                    entry_id UNINDEXED,
+                    text,
+                    tokenize='unicode61'
+                )
+                """,
+            )
+            connection = opened
+            return opened
+        } catch (error: Throwable) {
+            runCatching { opened.close() }
+            throw error
+        }
     }
 
     private suspend fun tryEmbedDocument(text: String): FloatArray? {

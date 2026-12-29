@@ -3,6 +3,8 @@ package com.example.looma.desktop
 import com.example.looma.core.localmodel.DesktopSystemMemoryMonitor
 import com.example.looma.core.localmodel.SystemMemoryMonitor
 import com.example.looma.core.storage.AppPaths
+import com.example.looma.core.work.DesktopWorkRunner
+import com.example.looma.core.work.UniqueWorkPolicy
 import com.example.looma.feature.agent.domain.ConnectionStatus
 import com.example.looma.feature.agent.domain.ProviderConnection
 import com.example.looma.feature.agent.domain.ProviderPreset
@@ -13,17 +15,24 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -245,6 +254,129 @@ class DesktopSingleInstanceAndShutdownTest {
             ),
             events,
         )
+    }
+
+    @Test
+    fun shutdownCoordinatorDrainsInFlightAppScopeAndWorkBeforeClosingDesktopApp() {
+        val events = CopyOnWriteArrayList<String>()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val workRunner = DesktopWorkRunner(parentScope = scope)
+        val scopeJobStarted = CountDownLatch(1)
+        val workerJobStarted = CountDownLatch(1)
+        val cleanupFinished = AtomicBoolean(false)
+        val workerCleanupFinished = AtomicBoolean(false)
+
+        scope.launch {
+            try {
+                scopeJobStarted.countDown()
+                awaitCancellation()
+            } finally {
+                withContext(NonCancellable) {
+                    delay(80L)
+                    cleanupFinished.set(true)
+                    events.add("scopeJobCleanedUp")
+                }
+            }
+        }
+        workRunner.enqueue(key = "drain-test", policy = UniqueWorkPolicy.REPLACE) {
+            try {
+                workerJobStarted.countDown()
+                awaitCancellation()
+            } finally {
+                withContext(NonCancellable) {
+                    delay(80L)
+                    workerCleanupFinished.set(true)
+                    events.add("workerJobCleanedUp")
+                }
+            }
+        }
+
+        assertTrue(scopeJobStarted.await(2, TimeUnit.SECONDS))
+        assertTrue(workerJobStarted.await(2, TimeUnit.SECONDS))
+
+        val coordinator = DesktopShutdownCoordinator(
+            cancelAppScope = {
+                events.add("cancelAppScope")
+                scope.cancel()
+            },
+            awaitAppScope = { scope.coroutineContext[Job]?.join() },
+            closeDesktopApp = {
+                assertTrue(cleanupFinished.get())
+                assertTrue(workerCleanupFinished.get())
+                events.add("closeDesktopApp")
+                workRunner.close()
+            },
+            closeSingleInstance = { events.add("closeSingleInstance") },
+            exitApplication = { events.add("exitApplication") },
+            appScopeDrainTimeoutMs = 2_000L,
+        )
+
+        coordinator.quit()
+
+        assertEquals("cancelAppScope", events.first())
+        val closeIndex = events.indexOf("closeDesktopApp")
+        assertTrue(events.indexOf("scopeJobCleanedUp") in 1 until closeIndex)
+        assertTrue(events.indexOf("workerJobCleanedUp") in 1 until closeIndex)
+        assertEquals(
+            listOf("closeDesktopApp", "closeSingleInstance", "exitApplication"),
+            events.subList(closeIndex, events.size),
+        )
+    }
+
+    @Test
+    fun shutdownCoordinatorProceedsAfterDrainTimeoutWhenCoroutineIgnoresCancellation() {
+        val events = CopyOnWriteArrayList<String>()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val jobStarted = CountDownLatch(1)
+        val releaseStalledJob = CountDownLatch(1)
+
+        scope.launch {
+            try {
+                jobStarted.countDown()
+                try {
+                    awaitCancellation()
+                } catch (cancel: CancellationException) {
+                    releaseStalledJob.await(5, TimeUnit.SECONDS)
+                    throw cancel
+                }
+            } finally {
+                events.add("stalledJobFinished")
+            }
+        }
+
+        assertTrue(jobStarted.await(2, TimeUnit.SECONDS))
+
+        val startNanos = System.nanoTime()
+        try {
+            val coordinator = DesktopShutdownCoordinator(
+                cancelAppScope = {
+                    events.add("cancelAppScope")
+                    scope.cancel()
+                },
+                awaitAppScope = { scope.coroutineContext[Job]?.join() },
+                closeDesktopApp = { events.add("closeDesktopApp") },
+                closeSingleInstance = { events.add("closeSingleInstance") },
+                exitApplication = { events.add("exitApplication") },
+                appScopeDrainTimeoutMs = 150L,
+            )
+
+            coordinator.quit()
+            val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos)
+
+            assertTrue("Expected bounded drain timeout to return promptly, took ${elapsedMs}ms", elapsedMs < 2_000L)
+            assertEquals(
+                listOf(
+                    "cancelAppScope",
+                    "closeDesktopApp",
+                    "closeSingleInstance",
+                    "exitApplication",
+                ),
+                events.take(4),
+            )
+        } finally {
+            releaseStalledJob.countDown()
+            scope.cancel()
+        }
     }
 
     @Test

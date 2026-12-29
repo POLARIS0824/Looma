@@ -17,13 +17,40 @@ import java.util.concurrent.atomic.AtomicBoolean
 import javax.management.NotificationEmitter
 import javax.management.NotificationListener
 
-class DesktopSystemMemoryMonitor(
-    private val totalRamProvider: () -> Long = ::readOsTotalRamBytes,
-    private val availableRamProvider: () -> Long = ::readOsAvailableRamBytes,
-    private val lowMemoryThresholdBytes: Long = SystemMemoryMonitor.LOW_MEMORY_BYTES,
-    private val osName: String = System.getProperty("os.name").orEmpty(),
-    enableNativeWatcher: Boolean = true,
+internal interface WindowsMemoryWatcherBackend {
+    val pollIntervalMs: Long
+
+    fun createNotificationHandle(): WinNT.HANDLE?
+
+    fun queryNotification(handle: WinNT.HANDLE): Boolean
+
+    fun closeHandle(handle: WinNT.HANDLE)
+}
+
+class DesktopSystemMemoryMonitor internal constructor(
+    private val totalRamProvider: () -> Long,
+    private val availableRamProvider: () -> Long,
+    private val lowMemoryThresholdBytes: Long,
+    private val osName: String,
+    enableNativeWatcher: Boolean,
+    private val watcherJoinTimeoutMs: Long,
+    private val windowsWatcherBackend: WindowsMemoryWatcherBackend,
 ) : SystemMemoryMonitor {
+    constructor(
+        totalRamProvider: () -> Long = ::readOsTotalRamBytes,
+        availableRamProvider: () -> Long = ::readOsAvailableRamBytes,
+        lowMemoryThresholdBytes: Long = SystemMemoryMonitor.LOW_MEMORY_BYTES,
+        osName: String = System.getProperty("os.name").orEmpty(),
+        enableNativeWatcher: Boolean = true,
+    ) : this(
+        totalRamProvider = totalRamProvider,
+        availableRamProvider = availableRamProvider,
+        lowMemoryThresholdBytes = lowMemoryThresholdBytes,
+        osName = osName,
+        enableNativeWatcher = enableNativeWatcher,
+        watcherJoinTimeoutMs = WINDOWS_WATCHER_JOIN_TIMEOUT_MS,
+        windowsWatcherBackend = DefaultWindowsMemoryWatcherBackend,
+    )
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
     private val closed = AtomicBoolean(false)
     private var jvmEmitter: NotificationEmitter? = null
@@ -71,11 +98,20 @@ class DesktopSystemMemoryMonitor(
         }
         val thread = windowsWatcherThread
         windowsWatcherThread = null
-        thread?.interrupt()
+        var watcherStopped = true
+        if (thread != null) {
+            thread.interrupt()
+            try {
+                thread.join(watcherJoinTimeoutMs)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+            watcherStopped = !thread.isAlive
+        }
         val handle = windowsNotificationHandle
         windowsNotificationHandle = null
-        if (handle != null && handle != WinBase.INVALID_HANDLE_VALUE) {
-            runCatching { Kernel32.INSTANCE.CloseHandle(handle) }
+        if (watcherStopped && handle != null && handle != WinBase.INVALID_HANDLE_VALUE) {
+            runCatching { windowsWatcherBackend.closeHandle(handle) }
         }
     }
 
@@ -97,23 +133,23 @@ class DesktopSystemMemoryMonitor(
 
     private fun startWindowsLowMemoryWatcher() {
         runCatching {
-            val handle = WindowsMemoryKernel32.INSTANCE.CreateMemoryResourceNotification(
-                LOW_MEMORY_RESOURCE_NOTIFICATION,
-            )
+            val handle = windowsWatcherBackend.createNotificationHandle()
             if (handle == null || handle == WinBase.INVALID_HANDLE_VALUE) return
             windowsNotificationHandle = handle
             val thread = Thread(
                 {
-                    val state = IntByReference(0)
                     while (!closed.get() && !Thread.currentThread().isInterrupted) {
                         val signaled = runCatching {
-                            WindowsMemoryKernel32.INSTANCE.QueryMemoryResourceNotification(handle, state)
+                            windowsWatcherBackend.queryNotification(handle)
                         }.getOrDefault(false)
-                        if (signaled && state.value != 0) {
+                        if (closed.get() || Thread.currentThread().isInterrupted) {
+                            break
+                        }
+                        if (signaled) {
                             notifyMemoryPressure()
                         }
                         try {
-                            Thread.sleep(WINDOWS_POLL_INTERVAL_MS)
+                            Thread.sleep(windowsWatcherBackend.pollIntervalMs)
                         } catch (_: InterruptedException) {
                             break
                         }
@@ -181,9 +217,29 @@ class DesktopSystemMemoryMonitor(
         var ullAvailExtendedVirtual: Long = 0
     }
 
+    private object DefaultWindowsMemoryWatcherBackend : WindowsMemoryWatcherBackend {
+        override val pollIntervalMs: Long = WINDOWS_POLL_INTERVAL_MS
+
+        override fun createNotificationHandle(): WinNT.HANDLE? =
+            WindowsMemoryKernel32.INSTANCE.CreateMemoryResourceNotification(
+                LOW_MEMORY_RESOURCE_NOTIFICATION,
+            )
+
+        override fun queryNotification(handle: WinNT.HANDLE): Boolean {
+            val state = IntByReference(0)
+            val signaled = WindowsMemoryKernel32.INSTANCE.QueryMemoryResourceNotification(handle, state)
+            return signaled && state.value != 0
+        }
+
+        override fun closeHandle(handle: WinNT.HANDLE) {
+            Kernel32.INSTANCE.CloseHandle(handle)
+        }
+    }
+
     companion object {
         private const val LOW_MEMORY_RESOURCE_NOTIFICATION = 0
         private const val WINDOWS_POLL_INTERVAL_MS = 5_000L
+        private const val WINDOWS_WATCHER_JOIN_TIMEOUT_MS = 1_000L
 
         fun readOsTotalRamBytes(): Long {
             val osBean = ManagementFactory.getOperatingSystemMXBean() as? OperatingSystemMXBean
