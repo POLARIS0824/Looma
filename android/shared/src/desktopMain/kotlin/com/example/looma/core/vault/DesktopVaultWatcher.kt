@@ -1,6 +1,7 @@
 package com.example.looma.core.vault
 
 import com.example.looma.core.model.Vault
+import com.sun.nio.file.ExtendedWatchEventModifier
 import java.io.File
 import java.io.IOException
 import java.nio.file.ClosedWatchServiceException
@@ -9,8 +10,10 @@ import java.nio.file.FileVisitResult
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
+import java.nio.file.ProviderMismatchException
 import java.nio.file.SimpleFileVisitor
 import java.nio.file.StandardWatchEventKinds
+import java.nio.file.WatchEvent
 import java.nio.file.WatchKey
 import java.nio.file.WatchService
 import java.nio.file.attribute.BasicFileAttributes
@@ -45,6 +48,7 @@ class DesktopVaultWatcher(
             StandardWatchEventKinds.OVERFLOW,
         )
     },
+    private val registerFileTreeFn: ((Path, WatchService) -> WatchKey)? = defaultFileTreeRegisterFn(),
 ) : VaultWatcher {
     private val lock = Any()
     private val _events = MutableSharedFlow<VaultWatchEvent>(extraBufferCapacity = 64)
@@ -110,7 +114,9 @@ class DesktopVaultWatcher(
             return
         }
         try {
-            registerTree(session, service, root, root)
+            if (!tryRegisterFileTree(session, service, root)) {
+                registerTree(session, service, root, root)
+            }
             synchronized(lock) {
                 if (activeSession === session && !session.isStopped()) {
                     _watching.value = session.vault
@@ -152,13 +158,15 @@ class DesktopVaultWatcher(
                     val invariantPath = toInvariantPath(relative)
                     when (kind) {
                         StandardWatchEventKinds.ENTRY_CREATE -> {
-                            if (Files.isDirectory(child, LinkOption.NOFOLLOW_LINKS)) {
+                            if (!session.isFileTreeMode() && Files.isDirectory(child, LinkOption.NOFOLLOW_LINKS)) {
                                 registerTree(session, service, root, child)
                             }
                             changedPaths += invariantPath
                         }
                         StandardWatchEventKinds.ENTRY_DELETE -> {
-                            session.cancelKeysUnder(child)
+                            if (!session.isFileTreeMode()) {
+                                session.cancelKeysUnder(child)
+                            }
                             changedPaths += invariantPath
                         }
                         StandardWatchEventKinds.ENTRY_MODIFY -> {
@@ -167,7 +175,9 @@ class DesktopVaultWatcher(
                     }
                 }
                 if (sawOverflow) {
-                    registerTree(session, service, root, root)
+                    if (!session.isFileTreeMode()) {
+                        registerTree(session, service, root, root)
+                    }
                     scheduleEmit(session, emptySet(), overflow = true)
                 } else if (changedPaths.isNotEmpty()) {
                     scheduleEmit(session, changedPaths, overflow = false)
@@ -191,6 +201,30 @@ class DesktopVaultWatcher(
                 }
             }
         }
+    }
+
+    private fun tryRegisterFileTree(
+        session: WatchSession,
+        service: WatchService,
+        root: Path,
+    ): Boolean {
+        val register = registerFileTreeFn ?: return false
+        if (session.isStopped()) return false
+        val key = try {
+            register(root, service)
+        } catch (_: UnsupportedOperationException) {
+            return false
+        } catch (_: ProviderMismatchException) {
+            return false
+        } catch (_: ClosedWatchServiceException) {
+            session.stop()
+            return false
+        } catch (_: IOException) {
+            return false
+        }
+        session.putKey(key, root)
+        session.setFileTreeMode(true)
+        return true
     }
 
     private fun registerTree(
@@ -286,8 +320,17 @@ class DesktopVaultWatcher(
         private var watchJob: Job? = null
         private var debounceJob: Job? = null
         private var stopped = false
+        private var fileTreeMode = false
 
         fun isStopped(): Boolean = synchronized(sessionLock) { stopped }
+
+        fun isFileTreeMode(): Boolean = synchronized(sessionLock) { fileTreeMode }
+
+        fun setFileTreeMode(enabled: Boolean) {
+            synchronized(sessionLock) {
+                fileTreeMode = enabled
+            }
+        }
 
         fun attachWatchJob(job: Job) {
             val shouldCancel: Boolean
@@ -424,5 +467,25 @@ class DesktopVaultWatcher(
 
     companion object {
         const val DEFAULT_DEBOUNCE_MILLIS = 300L
+
+        private val WATCH_EVENT_KINDS: Array<WatchEvent.Kind<*>> = arrayOf(
+            StandardWatchEventKinds.ENTRY_CREATE,
+            StandardWatchEventKinds.ENTRY_MODIFY,
+            StandardWatchEventKinds.ENTRY_DELETE,
+            StandardWatchEventKinds.OVERFLOW,
+        )
+
+        private fun defaultFileTreeRegisterFn(): ((Path, WatchService) -> WatchKey)? =
+            if (System.getProperty("os.name").orEmpty().lowercase().contains("win")) {
+                { dir, service ->
+                    dir.register(
+                        service,
+                        WATCH_EVENT_KINDS,
+                        ExtendedWatchEventModifier.FILE_TREE,
+                    )
+                }
+            } else {
+                null
+            }
     }
 }

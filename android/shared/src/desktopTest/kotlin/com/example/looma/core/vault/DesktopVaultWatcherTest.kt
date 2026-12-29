@@ -272,6 +272,230 @@ class DesktopVaultWatcherTest {
         }
     }
 
+    @Test
+    fun renamesAndMovesNestedFolderWhileWatcherIsActive() = runBlocking {
+        val tempRoot = Files.createTempDirectory("looma-watcher-relocate").toFile()
+        val parentDir = File(tempRoot, "parent")
+        val childDir = File(parentDir, "child").apply { mkdirs() }
+        val targetDir = File(tempRoot, "target").apply { mkdirs() }
+        File(childDir, "initial.md").writeText("# Initial")
+
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val watcher = DesktopVaultWatcher(scope = scope, debounceMillis = 150L)
+        val received = mutableListOf<VaultWatchEvent>()
+        val collector = scope.launch {
+            watcher.events.collect { event ->
+                synchronized(received) { received += event }
+            }
+        }
+        try {
+            val vault = Vault(VaultId("v-relocate"), tempRoot.canonicalPath)
+            watcher.watch(vault)
+            withTimeout(5_000L) { watcher.watching.first { it == vault } }
+
+            val renamedDir = File(tempRoot, "renamed")
+            Files.move(parentDir.toPath(), renamedDir.toPath())
+            assertFalse(parentDir.exists())
+            assertTrue(File(renamedDir, "child/initial.md").exists())
+
+            waitUntil("rename event observed") {
+                synchronized(received) { received.isNotEmpty() }
+            }
+            delay(150L)
+            synchronized(received) { received.clear() }
+
+            File(renamedDir, "child/after-rename.md").writeText("# After Rename")
+            waitUntil("nested note after rename") {
+                synchronized(received) {
+                    received.any {
+                        it is VaultWatchEvent.Changed && "renamed/child/after-rename.md" in it.relativePaths
+                    }
+                }
+            }
+
+            synchronized(received) { received.clear() }
+            val movedDir = File(targetDir, "moved")
+            Files.move(renamedDir.toPath(), movedDir.toPath())
+            assertFalse(renamedDir.exists())
+            assertTrue(File(movedDir, "child/after-rename.md").exists())
+
+            waitUntil("move event observed") {
+                synchronized(received) { received.isNotEmpty() }
+            }
+            delay(150L)
+            synchronized(received) { received.clear() }
+
+            File(movedDir, "child/after-move.md").writeText("# After Move")
+            waitUntil("nested note after move") {
+                synchronized(received) {
+                    received.any {
+                        it is VaultWatchEvent.Changed && "target/moved/child/after-move.md" in it.relativePaths
+                    }
+                }
+            }
+        } finally {
+            collector.cancel()
+            watcher.close()
+            scope.cancel()
+            tempRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun fileTreeModeRegistersOnlyRootSkipsSubtreeMaintenanceAndFiltersHiddenPaths() = runBlocking {
+        val tempRoot = Files.createTempDirectory("looma-watcher-filetree").toFile()
+        val canonicalRoot = tempRoot.canonicalFile.toPath()
+        File(tempRoot, "folder/sub").mkdirs()
+        File(tempRoot, ".hidden/secret").mkdirs()
+        val newDir = File(tempRoot, "created/nested").apply { mkdirs() }
+
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val fakeService = FakeWatchService()
+        val fileTreeRegistrations = mutableListOf<Path>()
+        val directoryRegistrations = mutableListOf<Path>()
+        val watcher = DesktopVaultWatcher(
+            scope = scope,
+            debounceMillis = 50L,
+            watchServiceFactory = { fakeService },
+            registerDirectoryFn = { dir, _ ->
+                synchronized(directoryRegistrations) { directoryRegistrations.add(dir) }
+                fakeService.register(dir)
+            },
+            registerFileTreeFn = { dir, _ ->
+                synchronized(fileTreeRegistrations) { fileTreeRegistrations.add(dir) }
+                fakeService.register(dir)
+            },
+        )
+        val received = mutableListOf<VaultWatchEvent>()
+        val collector = scope.launch {
+            watcher.events.collect { event ->
+                synchronized(received) { received += event }
+            }
+        }
+        try {
+            val vault = Vault(VaultId("v-filetree"), tempRoot.canonicalPath)
+            watcher.watch(vault)
+            withTimeout(5_000L) { watcher.watching.first { it == vault } }
+
+            assertEquals(listOf(canonicalRoot), synchronized(fileTreeRegistrations) { fileTreeRegistrations.toList() })
+            assertTrue(synchronized(directoryRegistrations) { directoryRegistrations.isEmpty() })
+
+            fakeService.emitPathEvent(
+                canonicalRoot,
+                StandardWatchEventKinds.ENTRY_CREATE,
+                Path.of(".git", "HEAD"),
+            )
+            fakeService.emitPathEvent(
+                canonicalRoot,
+                StandardWatchEventKinds.ENTRY_MODIFY,
+                Path.of("folder", ".hidden", "secret.md"),
+            )
+            delay(150L)
+            synchronized(received) {
+                assertTrue("Expected hidden nested events to be filtered, got: $received", received.isEmpty())
+            }
+
+            fakeService.emitPathEvent(
+                canonicalRoot,
+                StandardWatchEventKinds.ENTRY_CREATE,
+                canonicalRoot.relativize(newDir.canonicalFile.toPath()),
+            )
+            waitUntil("created nested dir event in file tree mode") {
+                synchronized(received) {
+                    received.any { it is VaultWatchEvent.Changed && "created/nested" in it.relativePaths }
+                }
+            }
+            assertTrue(synchronized(directoryRegistrations) { directoryRegistrations.isEmpty() })
+
+            synchronized(received) { received.clear() }
+            fakeService.emitPathEvent(
+                canonicalRoot,
+                StandardWatchEventKinds.ENTRY_DELETE,
+                Path.of("folder", "sub"),
+            )
+            waitUntil("deleted nested dir event in file tree mode") {
+                synchronized(received) {
+                    received.any { it is VaultWatchEvent.Changed && "folder/sub" in it.relativePaths }
+                }
+            }
+            assertTrue(fakeService.isRegisteredAndValid(canonicalRoot))
+
+            synchronized(received) { received.clear() }
+            fakeService.emitOverflow(canonicalRoot)
+            waitUntil("overflow event in file tree mode") {
+                synchronized(received) {
+                    received.any { it == VaultWatchEvent.Overflow(vault) }
+                }
+            }
+            assertTrue(synchronized(directoryRegistrations) { directoryRegistrations.isEmpty() })
+        } finally {
+            collector.cancel()
+            watcher.close()
+            scope.cancel()
+            tempRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun fallsBackToPerDirectoryRegistrationWhenFileTreeIsUnsupported() = runBlocking {
+        val tempRoot = Files.createTempDirectory("looma-watcher-fallback").toFile()
+        val canonicalRoot = tempRoot.canonicalFile.toPath()
+        val folder = File(tempRoot, "folder").apply { mkdirs() }.canonicalFile.toPath()
+        val sub = File(tempRoot, "folder/sub").apply { mkdirs() }.canonicalFile.toPath()
+        File(tempRoot, ".hidden").mkdirs()
+
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val fakeService = FakeWatchService()
+        var fileTreeAttempts = 0
+        val directoryRegistrations = mutableListOf<Path>()
+        val watcher = DesktopVaultWatcher(
+            scope = scope,
+            debounceMillis = 50L,
+            watchServiceFactory = { fakeService },
+            registerDirectoryFn = { dir, _ ->
+                synchronized(directoryRegistrations) { directoryRegistrations.add(dir) }
+                fakeService.register(dir)
+            },
+            registerFileTreeFn = { _, _ ->
+                fileTreeAttempts += 1
+                throw UnsupportedOperationException("FILE_TREE unsupported")
+            },
+        )
+        val received = mutableListOf<VaultWatchEvent>()
+        val collector = scope.launch {
+            watcher.events.collect { event ->
+                synchronized(received) { received += event }
+            }
+        }
+        try {
+            val vault = Vault(VaultId("v-fallback"), tempRoot.canonicalPath)
+            watcher.watch(vault)
+            withTimeout(5_000L) { watcher.watching.first { it == vault } }
+
+            assertEquals(1, fileTreeAttempts)
+            assertEquals(
+                setOf(canonicalRoot, folder, sub),
+                synchronized(directoryRegistrations) { directoryRegistrations.toSet() },
+            )
+
+            fakeService.emitPathEvent(
+                sub,
+                StandardWatchEventKinds.ENTRY_MODIFY,
+                Path.of("note.md"),
+            )
+            waitUntil("fallback nested note modify event") {
+                synchronized(received) {
+                    received.any { it is VaultWatchEvent.Changed && "folder/sub/note.md" in it.relativePaths }
+                }
+            }
+        } finally {
+            collector.cancel()
+            watcher.close()
+            scope.cancel()
+            tempRoot.deleteRecursively()
+        }
+    }
+
     private suspend fun waitUntil(label: String, timeoutMs: Long = 5_000L, predicate: () -> Boolean) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (!predicate() && System.currentTimeMillis() < deadline) {
@@ -284,6 +508,15 @@ class DesktopVaultWatcherTest {
         override fun kind(): WatchEvent.Kind<Any> = StandardWatchEventKinds.OVERFLOW
         override fun count(): Int = 1
         override fun context(): Any = Unit
+    }
+
+    private class PathWatchEvent(
+        private val eventKind: WatchEvent.Kind<Path>,
+        private val pathContext: Path,
+    ) : WatchEvent<Path> {
+        override fun kind(): WatchEvent.Kind<Path> = eventKind
+        override fun count(): Int = 1
+        override fun context(): Path = pathContext
     }
 
     private class FakeWatchKey(
@@ -325,10 +558,21 @@ class DesktopVaultWatcherTest {
             keysByPath.getOrPut(path) { FakeWatchKey(path) }
         }
 
+        fun isRegisteredAndValid(path: Path): Boolean = synchronized(keysByPath) {
+            keysByPath[path]?.isValid == true
+        }
+
         fun emitOverflow(path: Path) {
             val key = synchronized(keysByPath) { keysByPath[path] }
             assertTrue("Expected registered key for $path", key != null)
             key!!.addEvent(OverflowWatchEvent)
+            queue.put(key)
+        }
+
+        fun emitPathEvent(path: Path, kind: WatchEvent.Kind<Path>, relativeContext: Path) {
+            val key = synchronized(keysByPath) { keysByPath[path] }
+            assertTrue("Expected registered key for $path", key != null)
+            key!!.addEvent(PathWatchEvent(kind, relativeContext))
             queue.put(key)
         }
 
