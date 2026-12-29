@@ -369,7 +369,7 @@ internal fun showSaveFileDialog(
     }
 }
 
-internal fun readBoundedFile(file: File, maxBytes: Int): PickedFileContent? {
+fun readBoundedFile(file: File, maxBytes: Int): PickedFileContent? {
     if (file.length() > maxBytes.toLong()) return null
     val bytes = file.inputStream().use { input ->
         val buffer = ByteArray(16 * 1024)

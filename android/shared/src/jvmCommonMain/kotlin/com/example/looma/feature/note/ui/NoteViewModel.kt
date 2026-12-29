@@ -18,6 +18,7 @@ import com.example.looma.feature.note.api.NoteSnapshot
 import com.example.looma.feature.note.api.NoteWeaveHost
 import com.example.looma.feature.note.api.WeaveResult
 import com.example.looma.feature.note.data.NoteEditorPrefs
+import com.example.looma.feature.note.ui.editor.EditorMediaPasteItem
 import com.example.looma.feature.note.ui.editor.NoteBuffer
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
@@ -81,6 +82,19 @@ class NoteViewModel(
     fun reportImageInsertFailure(failure: ImageInsertFailure, detail: String? = null) {
         session.insertImageWith(
             insert = { ImageInsertResult.Failed(failure, detail) },
+        )
+    }
+
+    fun insertMediaBatch(items: List<EditorMediaPasteItem>, onInserted: () -> Unit = {}) {
+        if (items.isEmpty()) return
+        session.insertImagesWith(
+            inserts = items.map { item ->
+                when (item) {
+                    is EditorMediaPasteItem.Media -> { noteId -> images.insert(item.media, noteId) }
+                    is EditorMediaPasteItem.Failed -> { _ -> ImageInsertResult.Failed(item.failure, item.detail) }
+                }
+            },
+            onInserted = onInserted,
         )
     }
 

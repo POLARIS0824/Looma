@@ -35,6 +35,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -113,6 +114,8 @@ import com.example.looma.feature.note.ui.components.NoteNavigator
 import com.example.looma.feature.note.ui.components.NoteSaveBanner
 import com.example.looma.feature.note.ui.components.NoteStatusScaffold
 import com.example.looma.feature.note.ui.components.NoteTopBar
+import com.example.looma.feature.note.ui.editor.EditorMediaPasteItem
+import com.example.looma.feature.note.ui.editor.LocalDesktopNoteMediaDropHost
 import com.example.looma.feature.note.ui.editor.NoteBodyEditor
 import com.example.looma.feature.note.ui.editor.NoteEditorController
 import com.example.looma.core.ui.picker.rememberImagePicker
@@ -346,6 +349,22 @@ private fun NoteWorkspace(
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val mediaDropHost = LocalDesktopNoteMediaDropHost.current
+    val handleInsertMediaBatch: (List<EditorMediaPasteItem>) -> Unit = remember(viewModel, controller) {
+        { items ->
+            viewModel.insertMediaBatch(items) {
+                controller.requestFocus()
+            }
+        }
+    }
+    DisposableEffect(mediaDropHost, handleInsertMediaBatch, mode, editorActive) {
+        if (mediaDropHost != null && mode == NoteMode.Edit && editorActive) {
+            mediaDropHost.register(handleInsertMediaBatch)
+        }
+        onDispose {
+            mediaDropHost?.unregister(handleInsertMediaBatch)
+        }
+    }
     val motion = MaterialTheme.motionScheme
     val modeEnter = fadeIn(motion.defaultEffectsSpec())
     val modeExit = fadeOut(motion.fastEffectsSpec())
@@ -630,6 +649,7 @@ private fun NoteWorkspace(
                                 appBarState.contentOffset = -offsetY.toFloat()
                             },
                             hideUntilScrolled = modeScroll.pendingModeScroll is ModeScrollRequest.Edit,
+                            onPasteMedia = handleInsertMediaBatch,
                             header = if (state.showInlineTitle) {
                                 {
                                     NoteTitleField(

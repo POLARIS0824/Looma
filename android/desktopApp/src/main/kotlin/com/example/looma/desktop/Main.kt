@@ -297,6 +297,7 @@ fun main(args: Array<String>) {
         ) {
             val currentZoomScale by rememberUpdatedState(zoomScale)
             val currentDarkTheme by rememberUpdatedState(darkTheme)
+            var dragOverlayState by remember { mutableStateOf<DesktopDragOverlayState>(DesktopDragOverlayState.Hidden) }
 
             LaunchedEffect(window, zoomScale) {
                 window.minimumSize = computeMinimumWindowSize(
@@ -337,9 +338,12 @@ fun main(args: Array<String>) {
                     window = window,
                     zoomScaleProvider = { currentZoomScale },
                 )
-                val disposeDropTarget = installMarkdownDropTarget(window.contentPane) { files ->
-                    hostActions?.onImportFiles?.invoke(files)
-                }
+                val disposeDropTarget = installUnifiedDropTarget(
+                    component = window.contentPane,
+                    onDragStateChanged = { state -> dragOverlayState = state },
+                    onUnsupportedDrop = { files -> hostActions?.onUnsupportedDrop?.invoke(files) },
+                    onFilesDropped = { classified -> hostActions?.onDropFiles?.invoke(classified) },
+                )
                 val focusListener = object : WindowFocusListener {
                     override fun windowGainedFocus(e: WindowEvent?) {
                         hostActions?.onWindowFocusGained?.invoke()
@@ -443,6 +447,7 @@ fun main(args: Array<String>) {
                         container = container,
                         desktopApp = desktopApp,
                         appearanceLoaded = appearance.isLoaded,
+                        dragOverlayState = dragOverlayState,
                         onZoomIn = { applyZoom(zoomInScale(zoomScale)) },
                         onZoomOut = { applyZoom(zoomOutScale(zoomScale)) },
                         onZoomReset = { applyZoom(DefaultZoomScale) },

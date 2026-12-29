@@ -17,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -169,13 +170,6 @@ private class ComposeDesktopParagraphMeasurer(
     }
 }
 
-private suspend fun readClipboardPlainText(clipboard: Clipboard): String? {
-    val entry = runCatching { clipboard.getClipEntry() }.getOrNull() ?: return null
-    val transferable = runCatching { entry.asAwtTransferable }.getOrNull() ?: return null
-    if (!transferable.isDataFlavorSupported(DataFlavor.stringFlavor)) return null
-    return runCatching { transferable.getTransferData(DataFlavor.stringFlavor) as? String }.getOrNull()
-}
-
 private suspend fun writeClipboardPlainText(clipboard: Clipboard, text: String) {
     runCatching {
         clipboard.setClipEntry(ClipEntry(StringSelection(text)))
@@ -215,6 +209,7 @@ internal actual fun PlatformEditorSurface(
     onFirstRowBaselineChanged: (Int) -> Unit,
     onScrollChanged: (offsetY: Int) -> Unit,
     modifier: Modifier,
+    onPasteMedia: ((List<EditorMediaPasteItem>) -> Unit)?,
 ) {
     val bodyStyle = LoomaTokens.type.noteBody
     val noteCanvas = LoomaTokens.colors.noteCanvas
@@ -229,6 +224,8 @@ internal actual fun PlatformEditorSurface(
     val redoLabel = stringResource(Res.string.editor_redo)
     val scope = rememberCoroutineScope()
     val focusHost = LocalDesktopEditorFocusHost.current
+    val latestActive by rememberUpdatedState(active)
+    val latestOnPasteMedia by rememberUpdatedState(onPasteMedia)
 
     val sampleLayout = remember(textMeasurer, bodyStyle) {
         textMeasurer.measure(AnnotatedString("Ag"), style = bodyStyle)
@@ -393,6 +390,36 @@ internal actual fun PlatformEditorSurface(
         }
     }
 
+    val performPaste: () -> Unit = {
+        if (latestActive) {
+            imeController.cancelComposition()
+            navigationState.preferredX = null
+            scope.launch {
+                val mediaHandler = latestOnPasteMedia
+                val payload = readClipboardPayload(
+                    clipboard = clipboard,
+                    allowMedia = mediaHandler != null,
+                )
+                if (!latestActive) return@launch
+                when (payload) {
+                    is DesktopClipboardPayload.MediaBatch -> {
+                        mediaHandler?.invoke(payload.items)
+                    }
+                    is DesktopClipboardPayload.PlainText -> {
+                        val normalized = normalizeLineEndings(payload.text)
+                        val sel = buffer.selection
+                        val from = minOf(sel.start, sel.end)
+                        val to = maxOf(sel.start, sel.end)
+                        buffer.replaceRange(from, to, normalized, isolateUndo = true)
+                        viewport.syncLayout()
+                        viewport.ensureOffsetVisible(buffer.selection.end)
+                    }
+                    DesktopClipboardPayload.Empty -> Unit
+                }
+            }
+        }
+    }
+
     Box(modifier = modifier) {
         PlatformContextMenuArea(
             items = {
@@ -441,22 +468,7 @@ internal actual fun PlatformEditorSurface(
                                 }
                             }
                         },
-                        onPaste = {
-                            imeController.cancelComposition()
-                            navigationState.preferredX = null
-                            scope.launch {
-                                val pasted = readClipboardPlainText(clipboard)
-                                if (!pasted.isNullOrEmpty()) {
-                                    val normalized = normalizeLineEndings(pasted)
-                                    val sel = buffer.selection
-                                    val from = minOf(sel.start, sel.end)
-                                    val to = maxOf(sel.start, sel.end)
-                                    buffer.replaceRange(from, to, normalized, isolateUndo = true)
-                                    viewport.syncLayout()
-                                    viewport.ensureOffsetVisible(buffer.selection.end)
-                                }
-                            }
-                        },
+                        onPaste = performPaste,
                         onSelectAll = {
                             imeController.cancelComposition()
                             navigationState.preferredX = null
@@ -543,20 +555,7 @@ internal actual fun PlatformEditorSurface(
                     }
                     pasteText {
                         if (!active) return@pasteText false
-                        imeController.cancelComposition()
-                        navigationState.preferredX = null
-                        scope.launch {
-                            val pasted = readClipboardPlainText(clipboard)
-                            if (!pasted.isNullOrEmpty()) {
-                                val normalized = normalizeLineEndings(pasted)
-                                val currentSel = buffer.selection
-                                val pasteStart = minOf(currentSel.start, currentSel.end)
-                                val pasteEnd = maxOf(currentSel.start, currentSel.end)
-                                buffer.replaceRange(pasteStart, pasteEnd, normalized, isolateUndo = true)
-                                viewport.syncLayout()
-                                viewport.ensureOffsetVisible(buffer.selection.end)
-                            }
-                        }
+                        performPaste()
                         true
                     }
                 }
@@ -715,8 +714,23 @@ internal actual fun PlatformEditorSurface(
                         viewport = viewport,
                         layout = layoutEngine,
                         requestPasteText = { applyPaste ->
+                            imeController.cancelComposition()
                             scope.launch {
-                                applyPaste(readClipboardPlainText(clipboard))
+                                val mediaHandler = latestOnPasteMedia
+                                val payload = readClipboardPayload(
+                                    clipboard = clipboard,
+                                    allowMedia = mediaHandler != null,
+                                )
+                                if (!latestActive) return@launch
+                                when (payload) {
+                                    is DesktopClipboardPayload.MediaBatch -> {
+                                        mediaHandler?.invoke(payload.items)
+                                    }
+                                    is DesktopClipboardPayload.PlainText -> {
+                                        applyPaste(payload.text)
+                                    }
+                                    DesktopClipboardPayload.Empty -> Unit
+                                }
                             }
                         },
                         setClipboardText = { text ->

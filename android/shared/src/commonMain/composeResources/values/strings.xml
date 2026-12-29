@@ -691,7 +691,13 @@
     <string name="desktop_status_vault_refreshed">Vault refreshed</string>
     <string name="desktop_error_refresh_vault">Failed to refresh vault</string>
     <string name="desktop_status_imported_files">Imported %1$d Markdown file(s)</string>
+    <string name="desktop_status_skipped_existing_files">Skipped %1$d existing Markdown file(s)</string>
     <string name="desktop_error_import_files">Failed to import files</string>
+    <string name="desktop_error_drop_image_requires_edit_mode">Open a note in edit mode to drop images</string>
+    <string name="desktop_error_drop_unsupported_files">Unsupported file type. Drop Markdown or image files.</string>
+    <string name="desktop_drop_overlay_images">Drop image(s) to insert into note</string>
+    <string name="desktop_drop_overlay_markdown">Drop Markdown file(s) to import into vault</string>
+    <string name="desktop_drop_overlay_mixed">Drop Markdown or image files</string>
     <string name="desktop_status_moved_to_trash">Moved %1$d note(s) to trash</string>
     <string name="desktop_error_delete_notes">Failed to delete note(s)</string>
     <string name="desktop_status_copied">Copied %1$s</string>

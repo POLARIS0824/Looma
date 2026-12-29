@@ -255,46 +255,60 @@ class NoteSession(
     }
 
     fun insertImageWith(insert: suspend (NoteId) -> ImageInsertResult, onInserted: () -> Unit = {}) {
+        insertImagesWith(listOf(insert), onInserted)
+    }
+
+    fun insertImagesWith(
+        inserts: List<suspend (NoteId) -> ImageInsertResult>,
+        onInserted: () -> Unit = {},
+    ) {
+        if (inserts.isEmpty()) return
         val current = _state.value
         if (current.isInsertingImage || current.load != NoteLoad.Ready) return
         _state.update { it.copy(isInsertingImage = true) }
         val id = currentId
         val startedEpoch = writeQueue.epoch
         scope.launch {
-            val result = try {
-                insert(id)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                ImageInsertResult.Failed(ImageInsertFailure.Unknown)
-            }
-            var inserted = false
-            val executed = writeQueue.enqueue {
-                if (startedEpoch != writeQueue.epoch) {
-                    _state.update { it.copy(isInsertingImage = false) }
-                    return@enqueue
-                }
-                when (result) {
-                    is ImageInsertResult.Inserted -> {
-                        if (_state.value.load == NoteLoad.Ready) {
-                            buffer.insertAtSelection(result.snippet, isolateUndo = true)
-                            inserted = true
-                        }
-                        _state.update { it.copy(isInsertingImage = false) }
+            var insertedCount = 0
+            try {
+                for (insert in inserts) {
+                    if (startedEpoch != writeQueue.epoch) break
+                    val result = try {
+                        insert(id)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        ImageInsertResult.Failed(ImageInsertFailure.Unknown)
                     }
-                    is ImageInsertResult.Failed -> {
-                        _state.update {
-                            it.copy(
-                                isInsertingImage = false,
-                                notices = it.notices + NoteNotice.ImageFailed(result.failure, result.detail),
-                            )
+                    var shouldStop = false
+                    val executed = writeQueue.enqueue {
+                        if (startedEpoch != writeQueue.epoch) {
+                            shouldStop = true
+                            return@enqueue
+                        }
+                        when (result) {
+                            is ImageInsertResult.Inserted -> {
+                                if (_state.value.load == NoteLoad.Ready) {
+                                    val prefix = if (insertedCount > 0) "\n" else ""
+                                    buffer.insertAtSelection(prefix + result.snippet, isolateUndo = true)
+                                    insertedCount += 1
+                                }
+                            }
+                            is ImageInsertResult.Failed -> {
+                                _state.update {
+                                    it.copy(
+                                        notices = it.notices + NoteNotice.ImageFailed(result.failure, result.detail),
+                                    )
+                                }
+                            }
                         }
                     }
+                    if (executed == null || shouldStop) break
                 }
-            }
-            if (executed == null) {
+            } finally {
                 _state.update { it.copy(isInsertingImage = false) }
-            } else if (inserted) {
+            }
+            if (insertedCount > 0) {
                 onInserted()
             }
         }

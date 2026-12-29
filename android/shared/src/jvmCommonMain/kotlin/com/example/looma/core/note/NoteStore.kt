@@ -68,6 +68,54 @@ class NoteStore(
         created.toNote()
     }
 
+    suspend fun importMarkdown(
+        title: String,
+        content: String,
+        sourceFile: File? = null,
+        folder: FolderPath = FolderPath.Root,
+        expected: VaultId? = null,
+        lineEnding: LineEnding = LineEnding.LF,
+    ): ImportMarkdownOutcome = write(expected) { vault, store ->
+        val rules = VaultPathRules(File(vault.rootPath))
+        val root = rules.rootDir
+        val rootPath = root.toPath()
+        if (sourceFile != null) {
+            val canonicalSource = runCatching { sourceFile.canonicalFile }.getOrNull()
+            if (
+                canonicalSource != null &&
+                canonicalSource.isFile &&
+                canonicalSource.toPath().startsWith(rootPath)
+            ) {
+                val relative = canonicalSource.relativeTo(root).invariantSeparatorsPath
+                val topSegment = relative.substringBefore('/')
+                if (
+                    relative.isNotEmpty() &&
+                    relative.endsWith(VaultPathRules.MARKDOWN_SUFFIX, ignoreCase = true) &&
+                    !topSegment.equals(".looma", ignoreCase = true) &&
+                    !topSegment.equals(".trash", ignoreCase = true)
+                ) {
+                    return@write ImportMarkdownOutcome.AlreadyExists(NoteId(vault.id, NotePath(relative)))
+                }
+            }
+        }
+        val directory = rules.folderDirectory(folder)
+        val base = safeFilename(title, "Untitled")
+        val expectedName = "$base${VaultPathRules.MARKDOWN_SUFFIX}"
+        val existingFile = directory.listFiles()
+            ?.firstOrNull { candidate ->
+                candidate.isFile &&
+                    candidate.name.equals(expectedName, ignoreCase = true) &&
+                    runCatching { candidate.canonicalFile.toPath().startsWith(rootPath) }.getOrDefault(false)
+            }
+        if (existingFile != null) {
+            val relative = existingFile.canonicalFile.relativeTo(root).invariantSeparatorsPath
+            return@write ImportMarkdownOutcome.AlreadyExists(NoteId(vault.id, NotePath(relative)))
+        }
+        val created = store.create(title, folder, content, lineEnding)
+        index.apply(NoteChange(vault, changed = listOf(created.toChangedNote())))
+        ImportMarkdownOutcome.Created(created.toNote())
+    }
+
     suspend fun save(
         id: NoteId,
         content: String,
@@ -366,4 +414,9 @@ class NoteStore(
             lineEnding = lineEnding,
         )
     }
+}
+
+sealed interface ImportMarkdownOutcome {
+    data class Created(val note: Note) : ImportMarkdownOutcome
+    data class AlreadyExists(val existingId: NoteId) : ImportMarkdownOutcome
 }
