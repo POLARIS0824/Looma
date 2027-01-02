@@ -31,6 +31,7 @@ import com.example.looma.feature.search.api.NoteSearch
 import com.example.looma.feature.search.api.NoteSearchOutcome
 import com.google.adk.kt.events.Event
 import com.google.adk.kt.events.EventActions
+import com.google.adk.kt.memory.MemoryEntry
 import com.google.adk.kt.sessions.GetSessionConfig
 import com.google.adk.kt.sessions.SessionKey
 import com.google.adk.kt.types.Content
@@ -48,6 +49,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
@@ -58,7 +60,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -141,7 +145,6 @@ class DesktopAiRuntimeTest {
 
     @Test
     fun desktopEmbeddingRuntimeNormalizesVectorsAndSupportsDelegate() = runTest {
-        val session = LocalModelSession(StaticMemoryMonitor())
         val client = HttpClient(
             MockEngine { _ ->
                 respond(
@@ -152,7 +155,6 @@ class DesktopAiRuntimeTest {
             },
         )
         val runtime = DesktopEmbeddingRuntime(
-            session = session,
             httpClient = client,
             configProvider = {
                 DesktopEmbeddingConfig(
@@ -171,7 +173,6 @@ class DesktopAiRuntimeTest {
         client.close()
 
         val delegateRuntime = DesktopEmbeddingRuntime(
-            session = session,
             delegate = object : EmbeddingRuntime {
                 override val isReady: Boolean = true
                 override val backend: String = "onnx-directml"
@@ -503,9 +504,68 @@ class DesktopAiRuntimeTest {
         }
     }
 
-    private class StaticMemoryMonitor : SystemMemoryMonitor {
-        override fun totalRamBytes(): Long = 16L * 1024 * 1024 * 1024
-        override fun isLowMemoryDevice(): Boolean = false
+    @Test
+    fun sqliteMemoryServiceEmbedsDuringActiveGenerationLeaseWithoutLocalModelBusyException() = runBlocking {
+        val appPaths = AppPaths(baseDir = tempFolder.newFolder("memory-lease-test"))
+        val session = LocalModelSession(StaticMemoryMonitor(lowMemory = true))
+        val requestCount = AtomicInteger(0)
+        val client = HttpClient(
+            MockEngine { _ ->
+                requestCount.incrementAndGet()
+                respond(
+                    content = "{\"data\":[{\"embedding\":[1.0,0.0]}]}",
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                )
+            },
+        )
+        val embeddingRuntime = DesktopEmbeddingRuntime(
+            httpClient = client,
+            configProvider = {
+                DesktopEmbeddingConfig(
+                    baseUrl = "http://127.0.0.1:11434/v1",
+                    modelId = "embeddinggemma",
+                    dimensions = 2,
+                )
+            },
+        )
+        val memoryService = SqliteMemoryService(
+            databasePath = appPaths.databasePath(SqliteMemoryService.DATABASE_NAME),
+            embeddingRuntime = embeddingRuntime,
+        )
+        try {
+            withTimeout(5_000) {
+                session.leaseGeneration {
+                    memoryService.addMemory(
+                        appName = "looma_agent",
+                        userId = "vault-1",
+                        memories = listOf(
+                            MemoryEntry(
+                                id = "m1",
+                                author = "user",
+                                content = Content(role = Role.USER, parts = listOf(Part(text = "Aurora release codename"))),
+                            ),
+                        ),
+                    )
+                    val recalled = memoryService.searchMemory(
+                        appName = "looma_agent",
+                        userId = "vault-1",
+                        query = "unrelated vector probe",
+                    ).memories
+                    assertEquals(2, requestCount.get())
+                    assertEquals(1, recalled.size)
+                    assertTrue(recalled.single().content.parts.first().text.orEmpty().contains("Aurora"))
+                }
+            }
+        } finally {
+            memoryService.close()
+            client.close()
+        }
+    }
+
+    private class StaticMemoryMonitor(private val lowMemory: Boolean = false) : SystemMemoryMonitor {
+        override fun totalRamBytes(): Long = if (lowMemory) 4L * 1024 * 1024 * 1024 else 16L * 1024 * 1024 * 1024
+        override fun isLowMemoryDevice(): Boolean = lowMemory
         override fun registerPressureListener(listener: () -> Unit): AutoCloseable = AutoCloseable {}
     }
 
