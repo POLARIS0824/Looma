@@ -66,7 +66,12 @@ object SyncPlanner {
                     items += SyncPlanItem.ClearBaseline(path)
                 }
                 local != null && remote == null && baseline == null -> {
-                    items += SyncPlanItem.UploadNew(path, local.sizeBytes)
+                    items += SyncPlanItem.UploadNew(
+                        path = path,
+                        sizeBytes = local.sizeBytes,
+                        modifiedAtMillis = local.modifiedAtMillis,
+                        sha256 = local.sha256,
+                    )
                 }
                 local == null && remote != null && baseline == null -> {
                     items += SyncPlanItem.DownloadNew(path, remote)
@@ -80,7 +85,12 @@ object SyncPlanner {
                 }
                 local != null && remote == null && baseline != null -> {
                     items += if (isInitialSync || isLocalChanged(local, baseline)) {
-                        SyncPlanItem.UploadNew(path, local.sizeBytes)
+                        SyncPlanItem.UploadNew(
+                            path = path,
+                            sizeBytes = local.sizeBytes,
+                            modifiedAtMillis = local.modifiedAtMillis,
+                            sha256 = local.sha256,
+                        )
                     } else {
                         SyncPlanItem.DeleteLocal(path, expectedLocalSha256 = baseline.localSha256)
                     }
@@ -117,6 +127,8 @@ object SyncPlanner {
                                     path = path,
                                     sizeBytes = local.sizeBytes,
                                     expectedRemoteEtag = baseline.remoteEtag,
+                                    modifiedAtMillis = local.modifiedAtMillis,
+                                    sha256 = local.sha256,
                                 )
                             }
                         }

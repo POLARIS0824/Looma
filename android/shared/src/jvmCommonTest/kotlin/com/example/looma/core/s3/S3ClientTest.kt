@@ -10,8 +10,13 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.OutgoingContent
 import io.ktor.http.headersOf
+import io.ktor.utils.io.ByteChannel
+import io.ktor.utils.io.readAvailable
+import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.IOException
 import java.nio.file.AccessDeniedException
 import java.nio.file.AtomicMoveNotSupportedException
@@ -19,6 +24,8 @@ import java.nio.file.CopyOption
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -793,5 +800,211 @@ class S3ClientTest {
         assertEquals(listOf(20L, 40L, 80L, 160L), sleeps)
         assertEquals("preserve-existing", dest.readText())
         assertTrue(dest.parentFile?.listFiles().orEmpty().none { it.name.startsWith(".looma-dl-") })
+    }
+
+    @Test
+    fun uploadFileWithPrecomputedSha256SkipsPrepareFileUploadAndReadsOnceForSmallAndLargeFiles() = runTest {
+        val smallBytes = "small-precomputed-payload".toByteArray(Charsets.UTF_8)
+        val smallFile = tempFolder.newFile("small.md").apply { writeBytes(smallBytes) }
+        val largeBytes = ByteArray(320 * 1024) { (it % 251).toByte() }
+        val largeFile = tempFolder.newFile("large.bin").apply { writeBytes(largeBytes) }
+
+        val sentinelSmallSha = "a".repeat(64)
+        val sentinelLargeSha = "b".repeat(64)
+        val capturedShaHeaders = mutableListOf<String?>()
+        val capturedBodies = mutableListOf<ByteArray>()
+        var fileOpenCount = 0
+
+        val client = clientWith { request ->
+            capturedShaHeaders += request.headers["x-amz-content-sha256"]
+            capturedBodies += request.body.toByteArray()
+            respond(
+                content = "",
+                status = HttpStatusCode.OK,
+                headers = headersOf(HttpHeaders.ETag to listOf("\"etag-ok\"")),
+            )
+        }.apply {
+            fileInputOpener = { file ->
+                fileOpenCount++
+                FileInputStream(file)
+            }
+        }
+
+        val smallResult = client.uploadFile(
+            config = validConfig,
+            objectKey = "small.md",
+            file = smallFile,
+            contentType = ContentType.Text.Plain.toString(),
+            maxBytes = 1024 * 1024,
+            precomputedSha256 = sentinelSmallSha,
+            expectedSizeBytes = smallBytes.size.toLong(),
+        )
+        assertEquals(1, fileOpenCount)
+        assertEquals(sentinelSmallSha, smallResult.sha256)
+        assertEquals(smallBytes.size.toLong(), smallResult.sizeBytes)
+        assertEquals(sentinelSmallSha, capturedShaHeaders[0])
+        assertTrue(smallBytes.contentEquals(capturedBodies[0]))
+
+        fileOpenCount = 0
+        val largeResult = client.uploadFile(
+            config = validConfig,
+            objectKey = "large.bin",
+            file = largeFile,
+            contentType = ContentType.Application.OctetStream.toString(),
+            maxBytes = 1024 * 1024,
+            precomputedSha256 = sentinelLargeSha,
+            expectedSizeBytes = largeBytes.size.toLong(),
+        )
+        assertEquals(1, fileOpenCount)
+        assertEquals(sentinelLargeSha, largeResult.sha256)
+        assertEquals(largeBytes.size.toLong(), largeResult.sizeBytes)
+        assertEquals(sentinelLargeSha, capturedShaHeaders[1])
+        assertTrue(largeBytes.contentEquals(capturedBodies[1]))
+
+        fileOpenCount = 0
+        val unoptimizedLargeResult = client.uploadFile(
+            config = validConfig,
+            objectKey = "large-unoptimized.bin",
+            file = largeFile,
+            contentType = ContentType.Application.OctetStream.toString(),
+            maxBytes = 1024 * 1024,
+        )
+        assertEquals(2, fileOpenCount)
+        assertEquals(S3RequestSigner.sha256Hex(largeBytes), unoptimizedLargeResult.sha256)
+    }
+
+    @Test
+    fun uploadFileWithPrecomputedSha256EnforcesMaxBytesAndDetectsFileSizeDrift() = runTest {
+        val smallBytes = "0123456789".toByteArray(Charsets.UTF_8)
+        val smallFile = tempFolder.newFile("drift-small.md").apply { writeBytes(smallBytes) }
+        val largeBytes = ByteArray(300 * 1024) { (it % 199).toByte() }
+        val largeFile = tempFolder.newFile("drift-large.bin").apply { writeBytes(largeBytes) }
+        val shaSmall = S3RequestSigner.sha256Hex(smallBytes)
+        val shaLarge = S3RequestSigner.sha256Hex(largeBytes)
+
+        var httpCalls = 0
+        val client = clientWith { request ->
+            httpCalls++
+            when (val body = request.body) {
+                is OutgoingContent.WriteChannelContent -> {
+                    val channel = ByteChannel(autoFlush = true)
+                    coroutineScope {
+                        val reader = launch {
+                            val buf = ByteArray(8192)
+                            while (!channel.isClosedForRead) {
+                                if (channel.readAvailable(buf) < 0) break
+                            }
+                        }
+                        try {
+                            body.writeTo(channel)
+                            channel.flushAndClose()
+                        } finally {
+                            reader.cancel()
+                        }
+                    }
+                }
+                else -> body.toByteArray()
+            }
+            respond(
+                content = "",
+                status = HttpStatusCode.OK,
+                headers = headersOf(HttpHeaders.ETag to listOf("\"etag-drift\"")),
+            )
+        }
+
+        try {
+            client.uploadFile(
+                config = validConfig,
+                objectKey = "drift-small.md",
+                file = smallFile,
+                contentType = ContentType.Text.Plain.toString(),
+                maxBytes = 5,
+                precomputedSha256 = shaSmall,
+                expectedSizeBytes = smallBytes.size.toLong(),
+            )
+            fail("Expected FileTooLarge")
+        } catch (e: S3Exception) {
+            assertEquals(S3ErrorKind.FileTooLarge, e.kind)
+        }
+        assertEquals(0, httpCalls)
+
+        try {
+            client.uploadFile(
+                config = validConfig,
+                objectKey = "drift-small.md",
+                file = smallFile,
+                contentType = ContentType.Text.Plain.toString(),
+                maxBytes = 1024,
+                precomputedSha256 = shaSmall,
+                expectedSizeBytes = smallBytes.size.toLong() + 1L,
+            )
+            fail("Expected IOException for pre-upload size drift")
+        } catch (_: IOException) {
+        }
+        assertEquals(0, httpCalls)
+
+        client.fileInputOpener = { ByteArrayInputStream(smallBytes.copyOf(smallBytes.size - 2)) }
+        try {
+            client.uploadFile(
+                config = validConfig,
+                objectKey = "drift-small.md",
+                file = smallFile,
+                contentType = ContentType.Text.Plain.toString(),
+                maxBytes = 1024,
+                precomputedSha256 = shaSmall,
+                expectedSizeBytes = smallBytes.size.toLong(),
+            )
+            fail("Expected IOException for shrunk small file")
+        } catch (e: IOException) {
+            assertTrue(e.message.orEmpty().contains("shrank"))
+        }
+
+        client.fileInputOpener = { ByteArrayInputStream(smallBytes + byteArrayOf(42)) }
+        try {
+            client.uploadFile(
+                config = validConfig,
+                objectKey = "drift-small.md",
+                file = smallFile,
+                contentType = ContentType.Text.Plain.toString(),
+                maxBytes = 1024,
+                precomputedSha256 = shaSmall,
+                expectedSizeBytes = smallBytes.size.toLong(),
+            )
+            fail("Expected IOException for grown small file")
+        } catch (e: IOException) {
+            assertTrue(e.message.orEmpty().contains("grew"))
+        }
+
+        client.fileInputOpener = { ByteArrayInputStream(largeBytes.copyOf(largeBytes.size - 16)) }
+        try {
+            client.uploadFile(
+                config = validConfig,
+                objectKey = "drift-large.bin",
+                file = largeFile,
+                contentType = ContentType.Application.OctetStream.toString(),
+                maxBytes = 1024 * 1024,
+                precomputedSha256 = shaLarge,
+                expectedSizeBytes = largeBytes.size.toLong(),
+            )
+            fail("Expected IOException for shrunk large file")
+        } catch (e: IOException) {
+            assertTrue(e.message.orEmpty().contains("shrank"))
+        }
+
+        client.fileInputOpener = { ByteArrayInputStream(largeBytes + byteArrayOf(1, 2, 3)) }
+        try {
+            client.uploadFile(
+                config = validConfig,
+                objectKey = "drift-large.bin",
+                file = largeFile,
+                contentType = ContentType.Application.OctetStream.toString(),
+                maxBytes = 1024 * 1024,
+                precomputedSha256 = shaLarge,
+                expectedSizeBytes = largeBytes.size.toLong(),
+            )
+            fail("Expected IOException for grown large file")
+        } catch (e: IOException) {
+            assertTrue(e.message.orEmpty().contains("grew"))
+        }
     }
 }

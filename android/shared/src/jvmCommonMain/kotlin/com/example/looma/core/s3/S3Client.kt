@@ -16,6 +16,7 @@ import io.ktor.http.URLProtocol
 import io.ktor.http.content.OutgoingContent
 import io.ktor.http.encodedPath
 import io.ktor.utils.io.ByteWriteChannel
+import io.ktor.utils.io.close
 import io.ktor.utils.io.readAvailable
 import io.ktor.utils.io.writeFully
 import java.io.ByteArrayOutputStream
@@ -23,6 +24,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.nio.file.CopyOption
 import java.nio.file.Files
 import java.nio.file.Path
@@ -97,6 +99,7 @@ class S3Client(
         Files.move(s, t, *opts)
     }
     internal var retrySleeper: (Long) -> Unit = Thread::sleep
+    internal var fileInputOpener: (File) -> InputStream = ::FileInputStream
     suspend fun testConnection(
         config: S3EndpointConfig,
         prefix: String,
@@ -289,6 +292,8 @@ class S3Client(
         maxBytes: Long,
         condition: S3PutCondition = S3PutCondition.Unconditional,
         mtimeMillis: Long? = null,
+        precomputedSha256: String? = null,
+        expectedSizeBytes: Long? = null,
     ): S3PutResult = withContext(Dispatchers.IO) {
         if (!file.isFile) {
             throw S3Exception(
@@ -296,22 +301,44 @@ class S3Client(
                 message = "Upload source is not a file: ${file.name}",
             )
         }
-        if (file.length() > maxBytes) {
+        val currentLength = file.length()
+        if (currentLength > maxBytes || (expectedSizeBytes != null && expectedSizeBytes > maxBytes)) {
             throw S3Exception(
                 kind = S3ErrorKind.FileTooLarge,
                 message = "File exceeds max size ($maxBytes bytes)",
             )
         }
-        val prepared = prepareFileUpload(file, maxBytes)
+        if (expectedSizeBytes != null && currentLength != expectedSizeBytes) {
+            throw IOException("File size changed before upload: expected $expectedSizeBytes bytes, got $currentLength")
+        }
         val extraHeaders = if (mtimeMillis != null && mtimeMillis > 0L) {
             mapOf("x-amz-meta-mtime" to String.format(Locale.US, "%.3f", mtimeMillis / 1000.0))
         } else {
             emptyMap()
         }
-        val body = if (prepared.inMemoryBytes != null) {
-            byteArrayContent(prepared.inMemoryBytes)
+        val payloadSha256: String
+        val sizeBytes: Long
+        val body: OutgoingContent
+        if (precomputedSha256 != null) {
+            payloadSha256 = precomputedSha256
+            sizeBytes = expectedSizeBytes ?: currentLength
+            body = if (sizeBytes <= IN_MEMORY_UPLOAD_THRESHOLD_BYTES) {
+                byteArrayContent(readFileIntoMemory(file, sizeBytes, maxBytes))
+            } else {
+                fileStreamContent(file, sizeBytes)
+            }
         } else {
-            fileStreamContent(file, prepared.sizeBytes)
+            val prepared = prepareFileUpload(file, maxBytes)
+            if (expectedSizeBytes != null && prepared.sizeBytes != expectedSizeBytes) {
+                throw IOException("File size changed before upload: expected $expectedSizeBytes bytes, got ${prepared.sizeBytes}")
+            }
+            payloadSha256 = prepared.sha256
+            sizeBytes = prepared.sizeBytes
+            body = if (prepared.inMemoryBytes != null) {
+                byteArrayContent(prepared.inMemoryBytes)
+            } else {
+                fileStreamContent(file, prepared.sizeBytes)
+            }
         }
         putObject(
             config = config,
@@ -319,8 +346,8 @@ class S3Client(
             contentType = contentType,
             condition = condition,
             extraHeaders = extraHeaders,
-            payloadSha256 = prepared.sha256,
-            sizeBytes = prepared.sizeBytes,
+            payloadSha256 = payloadSha256,
+            sizeBytes = sizeBytes,
             body = body,
         )
     }
@@ -475,29 +502,72 @@ class S3Client(
             override val contentLength: Long = expectedLength
 
             override suspend fun writeTo(channel: ByteWriteChannel) {
-                withContext(Dispatchers.IO) {
-                    val buffer = ByteArray(STREAM_BUFFER_SIZE)
-                    var remaining = expectedLength
-                    FileInputStream(file).use { input ->
-                        while (remaining > 0L) {
-                            coroutineContext.ensureActive()
-                            val maxRead = minOf(buffer.size.toLong(), remaining).toInt()
-                            val count = input.read(buffer, 0, maxRead)
-                            if (count < 0) {
-                                throw IOException("File shrank during upload")
+                try {
+                    withContext(Dispatchers.IO) {
+                        val buffer = ByteArray(STREAM_BUFFER_SIZE)
+                        var remaining = expectedLength
+                        fileInputOpener(file).use { input ->
+                            while (remaining > 0L) {
+                                coroutineContext.ensureActive()
+                                val maxRead = minOf(buffer.size.toLong(), remaining).toInt()
+                                val count = input.read(buffer, 0, maxRead)
+                                if (count < 0) {
+                                    throw IOException("File shrank during upload")
+                                }
+                                if (count > 0) {
+                                    channel.writeFully(buffer, startIndex = 0, endIndex = count)
+                                    remaining -= count
+                                }
                             }
-                            if (count > 0) {
-                                channel.writeFully(buffer, startIndex = 0, endIndex = count)
-                                remaining -= count
+                            if (input.read() >= 0) {
+                                throw IOException("File grew during upload")
                             }
-                        }
-                        if (input.read() >= 0) {
-                            throw IOException("File grew during upload")
                         }
                     }
+                } catch (t: Throwable) {
+                    channel.close(t)
+                    throw t
                 }
             }
         }
+
+    private suspend fun readFileIntoMemory(file: File, expectedLength: Long, maxBytes: Long): ByteArray {
+        val output = ByteArrayOutputStream(expectedLength.toInt().coerceAtLeast(0))
+        val buffer = ByteArray(STREAM_BUFFER_SIZE)
+        var remaining = expectedLength
+        var total = 0L
+        fileInputOpener(file).use { input ->
+            while (remaining > 0L) {
+                coroutineContext.ensureActive()
+                val maxRead = minOf(buffer.size.toLong(), remaining).toInt()
+                val count = input.read(buffer, 0, maxRead)
+                if (count < 0) {
+                    throw IOException("File shrank during upload")
+                }
+                if (count > 0) {
+                    total += count
+                    if (total > maxBytes) {
+                        throw S3Exception(
+                            kind = S3ErrorKind.FileTooLarge,
+                            message = "File exceeds max size ($maxBytes bytes)",
+                        )
+                    }
+                    output.write(buffer, 0, count)
+                    remaining -= count
+                }
+            }
+            if (input.read() >= 0) {
+                if (expectedLength + 1L > maxBytes) {
+                    throw S3Exception(
+                        kind = S3ErrorKind.FileTooLarge,
+                        message = "File exceeds max size ($maxBytes bytes)",
+                    )
+                }
+                throw IOException("File grew during upload")
+            }
+        }
+        return output.toByteArray()
+    }
 
     private suspend fun prepareFileUpload(file: File, maxBytes: Long): PreparedFileUpload {
         val digest = MessageDigest.getInstance("SHA-256")
@@ -509,7 +579,7 @@ class S3Client(
         }
         val buffer = ByteArray(STREAM_BUFFER_SIZE)
         var total = 0L
-        FileInputStream(file).use { input ->
+        fileInputOpener(file).use { input ->
             while (true) {
                 coroutineContext.ensureActive()
                 val count = input.read(buffer)

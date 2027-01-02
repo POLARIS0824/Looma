@@ -37,6 +37,12 @@ data class FileDigests(
     val modifiedAtMillis: Long,
 )
 
+data class FileSha256(
+    val sha256: String,
+    val sizeBytes: Long,
+    val modifiedAtMillis: Long,
+)
+
 sealed interface LocalCommitResult {
     data class Committed(
         val file: File,
@@ -76,6 +82,7 @@ object SyncLocalStore {
         Files.move(s, t, *opts)
     }
     internal var retrySleeper: (Long) -> Unit = Thread::sleep
+    internal var hashFileObserver: ((File, Boolean) -> Unit)? = null
 
     fun cleanStaleTempFiles(root: File) {
         val canonicalRoot = root.canonicalFile
@@ -176,13 +183,40 @@ object SyncLocalStore {
     }
 
     fun computeFileDigests(file: File, checkActive: () -> Unit): FileDigests {
+        val result = hashFile(file, includeMd5 = true, checkActive = checkActive)
+        return FileDigests(
+            sha256 = result.sha256,
+            md5 = checkNotNull(result.md5),
+            sizeBytes = result.sizeBytes,
+            modifiedAtMillis = result.modifiedAtMillis,
+        )
+    }
+
+    fun computeFileSha256(file: File, checkActive: () -> Unit): FileSha256 {
+        val result = hashFile(file, includeMd5 = false, checkActive = checkActive)
+        return FileSha256(
+            sha256 = result.sha256,
+            sizeBytes = result.sizeBytes,
+            modifiedAtMillis = result.modifiedAtMillis,
+        )
+    }
+
+    private data class HashedFile(
+        val sha256: String,
+        val md5: String?,
+        val sizeBytes: Long,
+        val modifiedAtMillis: Long,
+    )
+
+    private fun hashFile(file: File, includeMd5: Boolean, checkActive: () -> Unit): HashedFile {
+        hashFileObserver?.invoke(file, includeMd5)
         if (Files.isSymbolicLink(file.toPath()) || !file.isFile) {
             throw IOException("Not a regular file: ${file.name}")
         }
         val beforeLength = file.length()
         val beforeModified = file.lastModified()
         val sha256 = MessageDigest.getInstance("SHA-256")
-        val md5 = MessageDigest.getInstance("MD5")
+        val md5 = if (includeMd5) MessageDigest.getInstance("MD5") else null
         val buffer = ByteArray(STREAM_BUFFER_SIZE)
         var totalBytes = 0L
         FileInputStream(file).use { input ->
@@ -192,7 +226,7 @@ object SyncLocalStore {
                 if (count < 0) break
                 if (count > 0) {
                     sha256.update(buffer, 0, count)
-                    md5.update(buffer, 0, count)
+                    md5?.update(buffer, 0, count)
                     totalBytes += count
                 }
             }
@@ -202,9 +236,9 @@ object SyncLocalStore {
         if (!file.isFile || totalBytes != beforeLength || afterLength != beforeLength || afterModified != beforeModified) {
             throw IOException("File changed while computing digests: ${file.name}")
         }
-        return FileDigests(
+        return HashedFile(
             sha256 = S3RequestSigner.hex(sha256.digest()),
-            md5 = S3RequestSigner.hex(md5.digest()),
+            md5 = md5?.let { S3RequestSigner.hex(it.digest()) },
             sizeBytes = totalBytes,
             modifiedAtMillis = beforeModified,
         )
@@ -285,7 +319,7 @@ object SyncLocalStore {
         if (Files.isDirectory(targetPath, NOFOLLOW_LINKS)) {
             return LocalDeleteResult.LocalModifiedAbort
         }
-        val digests = computeFileDigests(target) {}
+        val digests = computeFileSha256(target) {}
         if (!digests.sha256.equals(expectedLocalSha256, ignoreCase = true)) {
             return LocalDeleteResult.LocalModifiedAbort
         }
@@ -325,7 +359,7 @@ object SyncLocalStore {
                 modifiedAtMillis = target.lastModified(),
             )
         }
-        val localDigests = computeFileDigests(target) {}
+        val localDigests = computeFileSha256(target) {}
         if (localDigests.sha256.equals(downloadedSha256, ignoreCase = true)) {
             Files.deleteIfExists(stagedFile.toPath())
             return LocalCommitResult.AlreadyIdentical(

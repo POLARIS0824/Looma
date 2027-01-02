@@ -119,12 +119,16 @@ sealed interface SyncPlanItem {
     data class UploadNew(
         override val path: SyncRelativePath,
         val sizeBytes: Long,
+        val modifiedAtMillis: Long? = null,
+        val sha256: String? = null,
     ) : SyncPlanItem
 
     data class UploadUpdate(
         override val path: SyncRelativePath,
         val sizeBytes: Long,
         val expectedRemoteEtag: String,
+        val modifiedAtMillis: Long? = null,
+        val sha256: String? = null,
     ) : SyncPlanItem
 
     data class DownloadNew(

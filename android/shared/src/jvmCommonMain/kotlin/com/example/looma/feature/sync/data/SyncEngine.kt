@@ -122,7 +122,7 @@ class NoteStoreSyncAccess(
     ): LocalDeleteResult {
         val outcome = notes.trashIf(vault, path, notifyIndex = false) { file ->
             if (Files.isSymbolicLink(file.toPath()) || !file.isFile) return@trashIf false
-            val digests = SyncLocalStore.computeFileDigests(file) {}
+            val digests = SyncLocalStore.computeFileSha256(file) {}
             digests.sha256.equals(expectedLocalSha256, ignoreCase = true)
         }
         return when (outcome) {
@@ -579,13 +579,24 @@ class SyncEngine(
             val baseline = baselines[path]
             if (SyncPlanner.needsLocalHash(local, remote, baseline)) {
                 val targetFile = SyncLocalStore.resolveSafeTarget(root, path)
-                val digests = SyncLocalStore.computeFileDigests(targetFile, checkActiveBlocking)
-                hashedLocalFiles[path] = local.copy(
-                    sizeBytes = digests.sizeBytes,
-                    modifiedAtMillis = digests.modifiedAtMillis,
-                    sha256 = digests.sha256,
-                    md5 = digests.md5,
-                )
+                val needsMd5 = remote != null && remote.isPlainMd5Etag && local.sizeBytes == remote.sizeBytes
+                hashedLocalFiles[path] = if (needsMd5) {
+                    val digests = SyncLocalStore.computeFileDigests(targetFile, checkActiveBlocking)
+                    local.copy(
+                        sizeBytes = digests.sizeBytes,
+                        modifiedAtMillis = digests.modifiedAtMillis,
+                        sha256 = digests.sha256,
+                        md5 = digests.md5,
+                    )
+                } else {
+                    val digest = SyncLocalStore.computeFileSha256(targetFile, checkActiveBlocking)
+                    local.copy(
+                        sizeBytes = digest.sizeBytes,
+                        modifiedAtMillis = digest.modifiedAtMillis,
+                        sha256 = digest.sha256,
+                        md5 = null,
+                    )
+                }
             } else {
                 hashedLocalFiles[path] = local
             }
@@ -765,8 +776,8 @@ class SyncEngine(
     ): Boolean {
         val callerContext = coroutineContext
         return try {
-            val digests = SyncLocalStore.computeFileDigests(conflictFile) { callerContext.ensureActive() }
-            if (digests.sizeBytes > SyncFileFilter.MAX_SYNC_FILE_BYTES) return false
+            val digest = SyncLocalStore.computeFileSha256(conflictFile) { callerContext.ensureActive() }
+            if (digest.sizeBytes > SyncFileFilter.MAX_SYNC_FILE_BYTES) return false
             val putResult = s3Client.uploadFile(
                 config = endpointConfig,
                 objectKey = prefix.toObjectKey(conflictPath),
@@ -774,14 +785,16 @@ class SyncEngine(
                 contentType = SyncFileFilter.inferContentType(conflictPath),
                 maxBytes = SyncFileFilter.MAX_SYNC_FILE_BYTES,
                 condition = S3PutCondition.IfNotExists,
-                mtimeMillis = digests.modifiedAtMillis,
+                mtimeMillis = digest.modifiedAtMillis,
+                precomputedSha256 = digest.sha256,
+                expectedSizeBytes = digest.sizeBytes,
             )
             val changedDuringUpload = !conflictFile.isFile ||
-                conflictFile.length() != digests.sizeBytes ||
-                conflictFile.lastModified() != digests.modifiedAtMillis ||
-                putResult.sizeBytes != digests.sizeBytes ||
-                !putResult.sha256.equals(digests.sha256, ignoreCase = true)
-            val persistedModified = if (changedDuringUpload) 0L else digests.modifiedAtMillis
+                conflictFile.length() != digest.sizeBytes ||
+                conflictFile.lastModified() != digest.modifiedAtMillis ||
+                putResult.sizeBytes != digest.sizeBytes ||
+                !putResult.sha256.equals(digest.sha256, ignoreCase = true)
+            val persistedModified = if (changedDuringUpload) 0L else digest.modifiedAtMillis
             if (putResult.etag.isNotBlank()) {
                 saveBaseline(
                     baselineBuffer = baselineBuffer,
@@ -880,7 +893,7 @@ class SyncEngine(
                 )
             }
             is SyncPlanItem.AdoptMatched -> {
-                val sha256 = item.local.sha256 ?: SyncLocalStore.computeFileDigests(
+                val sha256 = item.local.sha256 ?: SyncLocalStore.computeFileSha256(
                     SyncLocalStore.resolveSafeTarget(root, item.path),
                 ) { checkActive() }.sha256
                 saveBaseline(
@@ -898,16 +911,46 @@ class SyncEngine(
             }
             is SyncPlanItem.UploadNew, is SyncPlanItem.UploadUpdate -> {
                 val localFile = SyncLocalStore.resolveSafeTarget(root, item.path)
-                val beforeDigests = SyncLocalStore.computeFileDigests(localFile) { checkActive() }
-                if (beforeDigests.sizeBytes > SyncFileFilter.MAX_SYNC_FILE_BYTES) {
+                val plannedSizeBytes: Long
+                val plannedModifiedAtMillis: Long?
+                val plannedSha256: String?
+                val condition: S3PutCondition
+                when (item) {
+                    is SyncPlanItem.UploadNew -> {
+                        plannedSizeBytes = item.sizeBytes
+                        plannedModifiedAtMillis = item.modifiedAtMillis
+                        plannedSha256 = item.sha256
+                        condition = S3PutCondition.IfNotExists
+                    }
+                    is SyncPlanItem.UploadUpdate -> {
+                        plannedSizeBytes = item.sizeBytes
+                        plannedModifiedAtMillis = item.modifiedAtMillis
+                        plannedSha256 = item.sha256
+                        condition = S3PutCondition.IfMatch(item.expectedRemoteEtag)
+                    }
+                }
+                if (Files.isSymbolicLink(localFile.toPath()) || !localFile.isFile) {
+                    throw IOException("Not a regular file: ${localFile.name}")
+                }
+                val beforeDigest = if (
+                    plannedSha256 != null &&
+                    plannedModifiedAtMillis != null &&
+                    localFile.length() == plannedSizeBytes &&
+                    localFile.lastModified() == plannedModifiedAtMillis
+                ) {
+                    FileSha256(
+                        sha256 = plannedSha256,
+                        sizeBytes = plannedSizeBytes,
+                        modifiedAtMillis = plannedModifiedAtMillis,
+                    )
+                } else {
+                    SyncLocalStore.computeFileSha256(localFile) { checkActive() }
+                }
+                if (beforeDigest.sizeBytes > SyncFileFilter.MAX_SYNC_FILE_BYTES) {
                     throw S3Exception(
                         kind = S3ErrorKind.FileTooLarge,
                         message = "File exceeds max sync size (${SyncFileFilter.MAX_SYNC_FILE_BYTES} bytes)",
                     )
-                }
-                val condition = when (item) {
-                    is SyncPlanItem.UploadNew -> S3PutCondition.IfNotExists
-                    is SyncPlanItem.UploadUpdate -> S3PutCondition.IfMatch(item.expectedRemoteEtag)
                 }
                 val putResult = s3Client.uploadFile(
                     config = endpointConfig,
@@ -916,14 +959,16 @@ class SyncEngine(
                     contentType = SyncFileFilter.inferContentType(item.path),
                     maxBytes = SyncFileFilter.MAX_SYNC_FILE_BYTES,
                     condition = condition,
-                    mtimeMillis = beforeDigests.modifiedAtMillis,
+                    mtimeMillis = beforeDigest.modifiedAtMillis,
+                    precomputedSha256 = beforeDigest.sha256,
+                    expectedSizeBytes = beforeDigest.sizeBytes,
                 )
                 val changedDuringUpload = !localFile.isFile ||
-                    localFile.length() != beforeDigests.sizeBytes ||
-                    localFile.lastModified() != beforeDigests.modifiedAtMillis ||
-                    putResult.sizeBytes != beforeDigests.sizeBytes ||
-                    !putResult.sha256.equals(beforeDigests.sha256, ignoreCase = true)
-                val persistedModified = if (changedDuringUpload) 0L else beforeDigests.modifiedAtMillis
+                    localFile.length() != beforeDigest.sizeBytes ||
+                    localFile.lastModified() != beforeDigest.modifiedAtMillis ||
+                    putResult.sizeBytes != beforeDigest.sizeBytes ||
+                    !putResult.sha256.equals(beforeDigest.sha256, ignoreCase = true)
+                val persistedModified = if (changedDuringUpload) 0L else beforeDigest.modifiedAtMillis
                 onUploaded()
                 if (putResult.etag.isNotBlank()) {
                     saveBaseline(
