@@ -1,10 +1,11 @@
 package com.example.looma.core.ui.navigation
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -17,6 +18,17 @@ import androidx.navigation3.scene.SceneStrategy
 import androidx.navigation3.scene.SceneStrategyScope
 import com.example.looma.core.ui.components.isExpandedWindow
 
+internal fun calculateListPaneWidth(
+    availableWidth: Dp,
+    listPaneRatio: Float = 0.36f,
+    minWidth: Dp = 320.dp,
+    maxWidth: Dp = 420.dp,
+): Dp {
+    val effectiveMax = maxWidth.coerceAtMost(availableWidth)
+    val effectiveMin = minWidth.coerceAtMost(effectiveMax)
+    return (availableWidth * listPaneRatio).coerceIn(effectiveMin, effectiveMax)
+}
+
 class ListDetailScene<T : Any>(
     override val key: Any,
     override val previousEntries: List<NavEntry<T>>,
@@ -28,22 +40,28 @@ class ListDetailScene<T : Any>(
     override val entries: List<NavEntry<T>> = listOf(listEntry, detailEntry)
 
     override val content: @Composable () -> Unit = {
-        Row(modifier = Modifier.fillMaxSize()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .weight(0.36f)
-                    .widthIn(min = listPaneMinWidth, max = listPaneMaxWidth),
-            ) {
-                listEntry.Content()
-            }
-            VerticalDivider(modifier = Modifier.fillMaxHeight())
-            Box(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .weight(0.64f),
-            ) {
-                detailEntry.Content()
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val listPaneWidth = calculateListPaneWidth(
+                availableWidth = maxWidth,
+                minWidth = listPaneMinWidth,
+                maxWidth = listPaneMaxWidth,
+            )
+            Row(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .width(listPaneWidth),
+                ) {
+                    listEntry.Content()
+                }
+                VerticalDivider(modifier = Modifier.fillMaxHeight())
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .weight(1f),
+                ) {
+                    detailEntry.Content()
+                }
             }
         }
     }
