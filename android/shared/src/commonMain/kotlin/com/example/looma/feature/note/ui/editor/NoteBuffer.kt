@@ -68,17 +68,20 @@ class NoteBuffer(
         newSelection: TextRange? = null,
         isolateUndo: Boolean = false,
     ) {
-        val normalized = normalizeLineEndings(replacement)
         binding?.beforeExternalEdit()
-        val from = minOf(start, end).coerceIn(0, engine.length)
-        val to = maxOf(start, end).coerceIn(0, engine.length)
-        engine.replace(from, to, normalized, isolateUndo = isolateUndo)
-        setSelection(newSelection ?: TextRange(from + normalized.length))
+        replaceRangeInternal(
+            start = start,
+            end = end,
+            replacement = replacement,
+            newSelection = newSelection,
+            isolateUndo = isolateUndo,
+        )
     }
 
     fun insertAtSelection(text: String, isolateUndo: Boolean = false) {
+        binding?.beforeExternalEdit()
         val current = selection
-        replaceRange(
+        replaceRangeInternal(
             start = minOf(current.start, current.end),
             end = maxOf(current.start, current.end),
             replacement = text,
@@ -87,15 +90,30 @@ class NoteBuffer(
     }
 
     fun apply(command: MarkdownCommand) {
+        binding?.beforeExternalEdit()
         val caret = selection
         val edit = MarkdownEditing.replacement(command, snapshot(), TextSelection(caret.start, caret.end))
-        replaceRange(
+        replaceRangeInternal(
             start = edit.from,
             end = edit.to,
             replacement = edit.replacement,
             newSelection = TextRange(edit.selection.start, edit.selection.end),
             isolateUndo = true,
         )
+    }
+
+    private fun replaceRangeInternal(
+        start: Int,
+        end: Int,
+        replacement: String,
+        newSelection: TextRange? = null,
+        isolateUndo: Boolean = false,
+    ) {
+        val normalized = normalizeLineEndings(replacement)
+        val from = minOf(start, end).coerceIn(0, engine.length)
+        val to = maxOf(start, end).coerceIn(0, engine.length)
+        engine.replace(from, to, normalized, isolateUndo = isolateUndo)
+        setSelection(newSelection ?: TextRange(from + normalized.length))
     }
 
     fun setSelection(range: TextRange) {

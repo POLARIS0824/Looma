@@ -271,6 +271,7 @@ internal actual fun PlatformEditorSurface(
             onRequestFocus = { runCatching { focusRequester.requestFocus() } },
             onClearFocus = { focusManager.clearFocus(force = false) },
             onFlushComposition = { imeControllerRef?.flushComposition() },
+            onCancelComposition = { imeControllerRef?.cancelComposition() },
         )
     }
     val imeController = remember(controller) {
@@ -352,12 +353,7 @@ internal actual fun PlatformEditorSurface(
         val activeComp = imeController.composition
         if (activeComp != null && activeComp.text.isNotEmpty() && viewport.viewportWidthPx > 0) {
             val anchor = activeComp.anchor.coerceIn(0, buffer.length)
-            val paraTop = layoutEngine.verticalTopFor(anchor)
-            val visible = layoutEngine.visibleParagraphs(
-                scrollTopPx = (paraTop - defaultLineHeightPx).coerceAtLeast(0f),
-                viewportHeightPx = (viewport.viewportHeightPx.toFloat()).coerceAtLeast(defaultLineHeightPx * 4f),
-            )
-            val spanItem = visible.firstOrNull { anchor in it.span.startOffset..it.span.endOffset }
+            val spanItem = layoutEngine.paragraphAtChar(anchor)
             if (spanItem != null) {
                 val localAnchor = (anchor - spanItem.span.startOffset).coerceIn(0, spanItem.span.text.length)
                 val compResult = measureComposingParagraph(
@@ -389,6 +385,32 @@ internal actual fun PlatformEditorSurface(
             val caretTop = layoutEngine.verticalTopFor(caretOffset) - viewport.scrollOffsetY
             val caretBottom = layoutEngine.verticalBottomFor(caretOffset) - viewport.scrollOffsetY
             Rect(caretX, caretTop, caretX + cursorWidthPx, caretBottom.coerceAtLeast(caretTop + defaultLineHeightPx))
+        }
+    }
+
+    val resolveActiveTextLayoutResult: () -> TextLayoutResult? = {
+        viewport.syncLayout()
+        if (viewport.viewportWidthPx <= 0) {
+            null
+        } else {
+            val activeComp = imeController.composition?.takeIf { it.text.isNotEmpty() }
+            if (activeComp != null) {
+                val anchor = activeComp.anchor.coerceIn(0, buffer.length)
+                layoutEngine.paragraphAtChar(anchor)?.let { spanItem ->
+                    val localAnchor = (anchor - spanItem.span.startOffset).coerceIn(0, spanItem.span.text.length)
+                    measureComposingParagraph(
+                        textMeasurer = textMeasurer,
+                        style = bodyStyle,
+                        paragraphText = spanItem.span.text,
+                        localAnchor = localAnchor,
+                        composingText = activeComp.text,
+                        maxWidthPx = viewport.viewportWidthPx,
+                    )
+                }
+            } else {
+                val caretOffset = buffer.selection.end.coerceIn(0, buffer.length)
+                layoutEngine.paragraphAtChar(caretOffset)?.measured?.payload as? TextLayoutResult
+            }
         }
     }
 
@@ -575,7 +597,7 @@ internal actual fun PlatformEditorSurface(
                 .onFocusChanged { focusState ->
                     isFocused = focusState.isFocused
                     if (!focusState.isFocused) {
-                        imeController.cancelComposition()
+                        imeController.flushComposition()
                     }
                 }
                 .focusable(enabled = active)
@@ -586,6 +608,7 @@ internal actual fun PlatformEditorSurface(
                     sessionGeneration = imeController.sessionGeneration,
                     caretRectInLocal = computeCaretRectInLocal,
                     scrollOffsetY = { viewport.scrollOffsetY },
+                    textLayoutResult = resolveActiveTextLayoutResult,
                 )
                 .onSizeChanged { size ->
                     viewport.updateViewportSize(size.width, size.height)
@@ -607,7 +630,7 @@ internal actual fun PlatformEditorSurface(
                         if (currentEvent.buttons.isSecondaryPressed || currentEvent.buttons.isTertiaryPressed) {
                             return@awaitEachGesture
                         }
-                        imeController.cancelComposition()
+                        imeController.flushComposition()
                         navigationState.preferredX = null
                         runCatching { focusRequester.requestFocus() }
                         viewport.syncLayout()
@@ -749,9 +772,10 @@ internal actual fun PlatformEditorSurface(
                     val selEnd = maxOf(selection.start, selection.end)
                     val activeComp = composition?.takeIf { it.text.isNotEmpty() }
                     var composingCaretRect: Rect? = null
+                    var composingExtraHeightPx = 0f
                     for (item in visible) {
                         val span = item.span
-                        val drawTop = item.topPx - scrollOffsetY
+                        val drawTop = item.topPx - scrollOffsetY + composingExtraHeightPx
                         if (activeComp != null && activeComp.anchor in span.startOffset..span.endOffset) {
                             val localAnchor = (activeComp.anchor - span.startOffset).coerceIn(0, span.text.length)
                             val compResult = measureComposingParagraph(
@@ -766,6 +790,11 @@ internal actual fun PlatformEditorSurface(
                                 textLayoutResult = compResult,
                                 color = colorScheme.onSurface,
                                 topLeft = Offset(0f, drawTop),
+                            )
+                            composingExtraHeightPx += computeComposingHeightDeltaPx(
+                                composingHeightPx = compResult.size.height.toFloat(),
+                                measuredHeightPx = item.measured.heightPx,
+                                defaultLineHeightPx = defaultLineHeightPx,
                             )
                             val cursorIdx = (localAnchor + activeComp.cursor).coerceIn(0, compResult.layoutInput.text.length)
                             val cursorBox = compResult.getCursorRect(cursorIdx)
@@ -853,11 +882,13 @@ internal fun handleDesktopKeyEvent(
     if (primaryModifier) {
         when (event.key) {
             Key.Z -> {
+                onCancelComposition()
                 navigationState.preferredX = null
                 if (shift) buffer.redo() else buffer.undo()
                 return true
             }
             Key.Y -> {
+                onCancelComposition()
                 navigationState.preferredX = null
                 buffer.redo()
                 return true
@@ -1109,6 +1140,12 @@ internal fun handleDesktopKeyEvent(
     }
     return false
 }
+
+internal fun computeComposingHeightDeltaPx(
+    composingHeightPx: Float,
+    measuredHeightPx: Float,
+    defaultLineHeightPx: Float,
+): Float = (composingHeightPx.coerceAtLeast(defaultLineHeightPx) - measuredHeightPx).coerceAtLeast(0f)
 
 internal fun visualPageLines(
     viewport: DesktopEditorViewport,

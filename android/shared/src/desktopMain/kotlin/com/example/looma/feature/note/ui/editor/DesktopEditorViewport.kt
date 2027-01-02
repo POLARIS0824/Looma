@@ -12,6 +12,7 @@ class DesktopEditorViewport(
     private val onRequestFocus: () -> Unit = {},
     private val onClearFocus: () -> Unit = {},
     private val onFlushComposition: () -> Unit = {},
+    private val onCancelComposition: () -> Unit = {},
 ) : EditorViewport {
     private var _scrollOffsetY by mutableIntStateOf(0)
     private var _viewportWidthPx by mutableIntStateOf(0)
@@ -134,7 +135,7 @@ class DesktopEditorViewport(
     }
 
     override fun undo(): Boolean {
-        beforeExternalEdit()
+        onCancelComposition()
         val undone = controller.buffer.engine.undo()
         if (undone) {
             syncLayout()
@@ -144,7 +145,7 @@ class DesktopEditorViewport(
     }
 
     override fun redo(): Boolean {
-        beforeExternalEdit()
+        onCancelComposition()
         val redone = controller.buffer.engine.redo()
         if (redone) {
             syncLayout()

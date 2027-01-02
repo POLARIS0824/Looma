@@ -2,17 +2,29 @@
 
 package com.example.looma.feature.note.ui.editor
 
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
+import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.PlatformTextInputMethodRequest
 import androidx.compose.ui.platform.asAwtTransferable
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -20,9 +32,13 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.example.looma.core.ui.theme.LoomaTheme
+import com.example.looma.feature.note.domain.MarkdownCommand
 import java.awt.datatransfer.DataFlavor
 import java.util.Locale
+import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -130,7 +146,7 @@ class DesktopImeAndNavigationTest {
     }
 
     @Test
-    fun externalEditAndUndoFlushActiveImeComposition() {
+    fun externalEditCommitsAndUndoRedoCancelActiveImeComposition() {
         val buffer = NoteBuffer(initialText = "alpha", initialSelection = TextRange(5, 5))
         val controller = NoteEditorController(buffer)
         lateinit var ime: DesktopImeController
@@ -138,7 +154,9 @@ class DesktopImeAndNavigationTest {
             controller = controller,
             layout = DesktopEditorLayout(stubMeasurer),
             onFlushComposition = { ime.flushComposition() },
+            onCancelComposition = { ime.cancelComposition() },
         )
+        viewport.bind {}
         viewport.updateViewportSize(600, 400)
         ime = DesktopImeController(buffer = buffer, viewport = viewport)
 
@@ -146,12 +164,16 @@ class DesktopImeAndNavigationTest {
             setComposingText("beta", 1)
         }
         assertNotNull(ime.composition)
+        assertEquals("alpha", buffer.snapshot())
 
         viewport.beforeExternalEdit()
         assertNull(ime.composition)
-        assertEquals("alpha", buffer.snapshot())
+        assertEquals("alphabeta", buffer.snapshot())
+        assertEquals(TextRange(9, 9), buffer.selection)
 
         buffer.insertAtSelection(" gamma")
+        assertEquals("alphabeta gamma", buffer.snapshot())
+
         ime.edit {
             setComposingText("temp", 1)
         }
@@ -159,14 +181,250 @@ class DesktopImeAndNavigationTest {
 
         viewport.undo()
         assertNull(ime.composition)
-        assertEquals("alpha", buffer.snapshot())
+        assertEquals("alphabeta", buffer.snapshot())
 
         ime.edit {
             setComposingText("temp2", 1)
         }
         viewport.redo()
         assertNull(ime.composition)
-        assertEquals("alpha gamma", buffer.snapshot())
+        assertEquals("alphabeta gamma", buffer.snapshot())
+    }
+
+    @Test
+    fun toolbarFormattingAndInsertAtSelectionCommitActivePreeditBeforeComputingOffsets() {
+        val buffer = NoteBuffer(initialText = "Hello ", initialSelection = TextRange(6, 6))
+        val controller = NoteEditorController(buffer)
+        lateinit var ime: DesktopImeController
+        val viewport = DesktopEditorViewport(
+            controller = controller,
+            layout = DesktopEditorLayout(stubMeasurer),
+            onFlushComposition = { ime.flushComposition() },
+            onCancelComposition = { ime.cancelComposition() },
+        )
+        viewport.bind {}
+        viewport.updateViewportSize(600, 400)
+        ime = DesktopImeController(buffer = buffer, viewport = viewport)
+
+        ime.edit {
+            setComposingText("你好", 1)
+        }
+        assertEquals("Hello ", buffer.snapshot())
+
+        buffer.apply(MarkdownCommand.Bold)
+        assertNull(ime.composition)
+        assertEquals("Hello 你好****", buffer.snapshot())
+        assertEquals(TextRange(10, 10), buffer.selection)
+
+        ime.edit {
+            setComposingText("世界", 1)
+        }
+        buffer.insertAtSelection("!")
+        assertNull(ime.composition)
+        assertEquals("Hello 你好**世界!**", buffer.snapshot())
+        assertEquals(TextRange(13, 13), buffer.selection)
+    }
+
+    @Test
+    fun setComposingRegionLiftsNonEmptyBufferSliceIntoComposition() {
+        val buffer = NoteBuffer(initialText = "Hello 世界!", initialSelection = TextRange(8, 8))
+        val controller = NoteEditorController(buffer)
+        lateinit var ime: DesktopImeController
+        val viewport = DesktopEditorViewport(
+            controller = controller,
+            layout = DesktopEditorLayout(stubMeasurer),
+            onFlushComposition = { ime.flushComposition() },
+            onCancelComposition = { ime.cancelComposition() },
+        )
+        viewport.bind {}
+        viewport.updateViewportSize(600, 400)
+        ime = DesktopImeController(buffer = buffer, viewport = viewport)
+
+        ime.edit {
+            setComposingRegion(6, 8)
+        }
+        assertEquals(DesktopImeComposition(anchor = 6, text = "世界", cursor = 2), ime.composition)
+        assertEquals("Hello !", buffer.snapshot())
+        assertEquals("Hello 世界!", ime.textEditorState().toString())
+        assertEquals(TextRange(6, 8), ime.textEditorState().composition)
+        assertEquals(TextRange(8, 8), ime.textEditorState().selection)
+
+        ime.edit {
+            commitText("世界观", 1)
+        }
+        assertNull(ime.composition)
+        assertEquals("Hello 世界观!", buffer.snapshot())
+        assertEquals(TextRange(9, 9), buffer.selection)
+
+        ime.edit {
+            setComposingRegion(6, 9)
+        }
+        assertEquals(DesktopImeComposition(anchor = 6, text = "世界观", cursor = 3), ime.composition)
+        ime.edit {
+            setComposingRegion(6, 6)
+        }
+        assertNull(ime.composition)
+        assertEquals("Hello 世界观!", buffer.snapshot())
+    }
+
+    @Test
+    fun escapeAndUndoCancelPreeditWithoutWritingToBuffer() {
+        val buffer = NoteBuffer(initialText = "base", initialSelection = TextRange(4, 4))
+        val controller = NoteEditorController(buffer)
+        val layout = DesktopEditorLayout(stubMeasurer)
+        lateinit var ime: DesktopImeController
+        val viewport = DesktopEditorViewport(
+            controller = controller,
+            layout = layout,
+            onFlushComposition = { ime.flushComposition() },
+            onCancelComposition = { ime.cancelComposition() },
+        )
+        viewport.bind {}
+        viewport.updateViewportSize(600, 400)
+        ime = DesktopImeController(buffer = buffer, viewport = viewport)
+
+        ime.edit {
+            setComposingText("pinyin", 1)
+        }
+        val escapeKey = KeyEvent(key = Key.Escape, type = KeyEventType.KeyDown)
+        assertTrue(
+            handleDesktopKeyEvent(
+                event = escapeKey,
+                buffer = buffer,
+                viewport = viewport,
+                layout = layout,
+                requestPasteText = { _, _ -> },
+                setClipboardText = {},
+                onCancelComposition = { ime.cancelComposition() },
+            ),
+        )
+        assertNull(ime.composition)
+        assertEquals("base", buffer.snapshot())
+
+        ime.edit {
+            setComposingText("more", 1)
+        }
+        val ctrlZ = KeyEvent(key = Key.Z, type = KeyEventType.KeyDown, isCtrlPressed = true)
+        assertTrue(
+            handleDesktopKeyEvent(
+                event = ctrlZ,
+                buffer = buffer,
+                viewport = viewport,
+                layout = layout,
+                requestPasteText = { _, _ -> },
+                setClipboardText = {},
+                onCancelComposition = { ime.cancelComposition() },
+            ),
+        )
+        assertNull(ime.composition)
+        assertEquals("base", buffer.snapshot())
+    }
+
+    @Test
+    fun composingWrapHeightDeltaComputesAdditionalHeightForSubsequentParagraphs() {
+        assertEquals(
+            40f,
+            computeComposingHeightDeltaPx(
+                composingHeightPx = 60f,
+                measuredHeightPx = 20f,
+                defaultLineHeightPx = 20f,
+            ),
+        )
+        assertEquals(
+            0f,
+            computeComposingHeightDeltaPx(
+                composingHeightPx = 20f,
+                measuredHeightPx = 20f,
+                defaultLineHeightPx = 20f,
+            ),
+        )
+        assertEquals(
+            0f,
+            computeComposingHeightDeltaPx(
+                composingHeightPx = 10f,
+                measuredHeightPx = 20f,
+                defaultLineHeightPx = 20f,
+            ),
+        )
+    }
+
+    @Test
+    fun focusLossCommitsActivePreeditAndZoomUpdatesCaretMetricsWithoutRestartingSession() {
+        val buffer = NoteBuffer(initialText = "Hello ", initialSelection = TextRange(6, 6))
+        val controller = NoteEditorController(buffer)
+        val otherFocusRequester = FocusRequester()
+        var zoomScale by mutableFloatStateOf(1f)
+        var sessionStartCount = 0
+        var activeRequest: PlatformTextInputMethodRequest? = null
+
+        composeRule.setContent {
+            InterceptPlatformTextInput(
+                interceptor = { request, _ ->
+                    sessionStartCount++
+                    activeRequest = request
+                    awaitCancellation()
+                },
+            ) {
+                CompositionLocalProvider(LocalDensity provides Density(density = zoomScale, fontScale = 1f)) {
+                    LoomaTheme {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            Box(
+                                modifier = Modifier
+                                    .size(10.dp)
+                                    .focusRequester(otherFocusRequester)
+                                    .focusable(),
+                            )
+                            NoteBodyEditor(
+                                controller = controller,
+                                active = true,
+                                onScrollChanged = {},
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.runOnUiThread {
+            controller.requestFocus()
+        }
+        composeRule.waitForIdle()
+
+        assertEquals(1, sessionStartCount)
+        val request = activeRequest
+        assertNotNull(request)
+        assertNotNull(request!!.textLayoutResult())
+
+        composeRule.runOnUiThread {
+            request.editText {
+                setComposingText("你好", 1)
+            }
+        }
+        composeRule.waitForIdle()
+        assertEquals("Hello ", buffer.snapshot())
+        assertEquals("Hello 你好", request.state.toString())
+
+        val rectAt1x = request.focusedRectInRoot()
+        assertNotNull(rectAt1x)
+
+        zoomScale = 2f
+        composeRule.waitForIdle()
+
+        assertEquals(1, sessionStartCount)
+        val rectAt2x = request.focusedRectInRoot()
+        assertNotNull(rectAt2x)
+        assertTrue(rectAt2x!!.height > rectAt1x!!.height)
+        assertNotNull(request.textLayoutResult())
+
+        composeRule.runOnUiThread {
+            otherFocusRequester.requestFocus()
+        }
+        composeRule.waitForIdle()
+
+        assertEquals("Hello 你好", buffer.snapshot())
+        assertEquals(TextRange(8, 8), buffer.selection)
     }
 
     @Test

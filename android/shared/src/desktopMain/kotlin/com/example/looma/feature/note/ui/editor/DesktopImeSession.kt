@@ -55,6 +55,8 @@ class DesktopImeController(
     var sessionGeneration by mutableIntStateOf(0)
         private set
 
+    private var isFlushingComposition = false
+
     val hasActiveComposition: Boolean
         get() = composition?.text?.isNotEmpty() == true
 
@@ -69,10 +71,20 @@ class DesktopImeController(
     }
 
     fun flushComposition() {
-        if (composition != null) {
+        if (isFlushingComposition) return
+        val active = composition ?: return
+        isFlushingComposition = true
+        try {
             composition = null
             sessionGeneration++
+            if (active.text.isNotEmpty()) {
+                val anchor = active.anchor.coerceIn(0, buffer.length)
+                buffer.replaceRange(anchor, anchor, active.text)
+                viewport.syncLayout()
+            }
             onCompositionMutated()
+        } finally {
+            isFlushingComposition = false
         }
     }
 
@@ -175,9 +187,29 @@ class DesktopImeController(
         }
 
         override fun setComposingRegion(start: Int, end: Int) {
-            if (start == end) {
+            val existing = composition
+            if (existing != null) {
                 composition = null
+                val existingAnchor = existing.anchor.coerceIn(0, buffer.length)
+                if (existing.text.isNotEmpty()) {
+                    buffer.replaceRange(existingAnchor, existingAnchor, existing.text)
+                }
             }
+            val from = minOf(start, end).coerceIn(0, buffer.length)
+            val to = maxOf(start, end).coerceIn(0, buffer.length)
+            if (from == to) {
+                composition = null
+                return
+            }
+            val regionText = buffer.snapshot().substring(from, to)
+            val currentSelectionEnd = buffer.selection.end.coerceIn(0, buffer.length)
+            val cursorInRegion = (currentSelectionEnd - from).coerceIn(0, regionText.length)
+            buffer.replaceRange(from, to, "", newSelection = TextRange(from))
+            composition = DesktopImeComposition(
+                anchor = from,
+                text = regionText,
+                cursor = cursorInRegion,
+            )
         }
 
         override fun setComposingText(text: CharSequence, newCursorPosition: Int) {
@@ -337,7 +369,10 @@ private class DesktopTextInputElement(
         return active == other.active &&
             isFocused == other.isFocused &&
             imeController === other.imeController &&
-            sessionGeneration == other.sessionGeneration
+            sessionGeneration == other.sessionGeneration &&
+            caretRectInLocal == other.caretRectInLocal &&
+            scrollOffsetY == other.scrollOffsetY &&
+            textLayoutResult == other.textLayoutResult
     }
 
     override fun hashCode(): Int {
@@ -345,6 +380,9 @@ private class DesktopTextInputElement(
         result = 31 * result + isFocused.hashCode()
         result = 31 * result + imeController.hashCode()
         result = 31 * result + sessionGeneration
+        result = 31 * result + caretRectInLocal.hashCode()
+        result = 31 * result + scrollOffsetY.hashCode()
+        result = 31 * result + textLayoutResult.hashCode()
         return result
     }
 }

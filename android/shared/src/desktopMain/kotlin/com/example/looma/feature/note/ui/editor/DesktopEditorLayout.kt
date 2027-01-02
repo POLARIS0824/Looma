@@ -195,6 +195,13 @@ class DesktopEditorLayout(
         return measured
     }
 
+    fun paragraphAtChar(charOffset: Int): VisibleParagraph? {
+        if (paragraphs.isEmpty() || lastWidthPx <= 0) return null
+        val idx = paragraphIndexAtChar(charOffset)
+        val measured = ensureMeasured(idx)
+        return VisibleParagraph(paragraphs[idx], paragraphTopPx(idx), measured)
+    }
+
     fun paragraphTopPx(index: Int): Float = if (index <= 0) 0f else fenwickPrefixSum(index - 1)
 
     private fun paragraphIndexAtChar(charOffset: Int): Int {
