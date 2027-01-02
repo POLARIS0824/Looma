@@ -237,6 +237,7 @@
     <string name="editor_placeholder">开始写 Markdown…</string>
     <string name="editor_undo">撤销</string>
     <string name="editor_redo">重做</string>
+    <string name="editor_paste_as_plain_text">粘贴为纯文本</string>
     <string name="editor_bold">粗体</string>
     <string name="editor_italic">斜体</string>
     <string name="editor_strikethrough">删除线</string>
