@@ -126,18 +126,18 @@ object SyncLocalStore {
             children.sortBy { it.name }
             for (child in children) {
                 checkActive()
-                if (Files.isSymbolicLink(child.toPath())) continue
                 if (child.name.startsWith('.')) continue
+                val childPath = child.toPath()
                 val attributes = try {
-                    Files.readAttributes(child.toPath(), BasicFileAttributes::class.java, NOFOLLOW_LINKS)
+                    Files.readAttributes(childPath, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
                 } catch (_: java.nio.file.NoSuchFileException) {
                     continue
                 } catch (_: IOException) {
                     complete = false
                     continue
                 }
-                val canonicalChild = runCatching { child.canonicalFile }.getOrNull() ?: continue
-                if (!canonicalChild.toPath().startsWith(rootPath)) continue
+                if (attributes.isSymbolicLink) continue
+                if (!childPath.normalize().startsWith(rootPath)) continue
 
                 if (attributes.isDirectory) {
                     if (depth + 1 < SyncFileFilter.MAX_SYNC_DEPTH) {
