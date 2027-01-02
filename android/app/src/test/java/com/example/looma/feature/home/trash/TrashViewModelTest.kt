@@ -301,4 +301,75 @@ class TrashViewModelTest {
         assertTrue(afterDelete.isEmpty)
         assertFalse(afterDelete.canBulk)
     }
+
+    @Test
+    fun singleItemActionsUpdateStateIncrementallyWithoutRescanningWhileFailuresAndBulkRefresh() = runBlocking {
+        val n1 = noteStore.create("First", FolderPath.Root, "1")
+        val n2 = noteStore.create("Second", FolderPath.Root, "2")
+        val n3 = noteStore.create("Third", FolderPath.Root, "3")
+        val t1 = noteStore.trash(n1.id)
+        val t2 = noteStore.trash(n2.id)
+        val t3 = noteStore.trash(n3.id)
+
+        val vm = TrashViewModel(noteStore)
+        vm.load()
+        withTimeout(5_000) { vm.uiState.first { !it.isLoading && it.items.size == 3 } }
+
+        val externalNote = noteStore.create("External", FolderPath.Root, "ext")
+        val externalTrash = noteStore.trash(externalNote.id)
+
+        vm.restore(t1.trashId)
+        val afterRestore = withTimeout(5_000) {
+            vm.uiState.first { it.busy == TrashBusy.None && it.message?.notice == TrashNotice.Restored }
+        }
+        assertEquals(2, afterRestore.items.size)
+        assertTrue(afterRestore.items.none { it.trashId == t1.trashId })
+        assertTrue(afterRestore.items.none { it.trashId == externalTrash.trashId })
+
+        val undoId = afterRestore.message!!.undo!!
+        vm.undo(undoId)
+        val afterUndo = withTimeout(5_000) {
+            vm.uiState.first { it.busy == TrashBusy.None && it.message?.notice == TrashNotice.Undone }
+        }
+        assertEquals(3, afterUndo.items.size)
+        assertTrue(afterUndo.items.any { it.originalPath == n1.id.path.relativePath })
+        assertTrue(afterUndo.items.none { it.trashId == externalTrash.trashId })
+
+        val deleteTarget = afterUndo.items.first { it.trashId == t2.trashId }
+        vm.askDelete(deleteTarget)
+        vm.confirmDelete()
+        val afterDelete = withTimeout(5_000) {
+            vm.uiState.first { it.busy == TrashBusy.None && it.message?.notice == TrashNotice.Deleted }
+        }
+        assertEquals(2, afterDelete.items.size)
+        assertTrue(afterDelete.items.none { it.trashId == t2.trashId })
+        assertTrue(afterDelete.items.none { it.trashId == externalTrash.trashId })
+
+        vm.restore("missing-id")
+        val afterFailedRestore = withTimeout(5_000) {
+            vm.uiState.first { it.busy == TrashBusy.None && it.message?.notice == TrashNotice.RestoreFailed }
+        }
+        assertEquals(3, afterFailedRestore.items.size)
+        assertTrue(afterFailedRestore.items.any { it.trashId == externalTrash.trashId })
+
+        val externalNote2 = noteStore.create("ExternalTwo", FolderPath.Root, "ext2")
+        val externalTrash2 = noteStore.trash(externalNote2.id)
+
+        vm.restoreAll()
+        val afterRestoreAll = withTimeout(5_000) {
+            vm.uiState.first { it.busy == TrashBusy.None && it.message?.notice is TrashNotice.RestoredAll }
+        }
+        assertEquals(listOf(externalTrash2.trashId), afterRestoreAll.items.map { it.trashId })
+
+        val externalNote3 = noteStore.create("ExternalThree", FolderPath.Root, "ext3")
+        val externalTrash3 = noteStore.trash(externalNote3.id)
+
+        vm.askEmpty()
+        vm.confirmEmpty()
+        val afterEmpty = withTimeout(5_000) {
+            vm.uiState.first { it.busy == TrashBusy.None && it.message?.notice is TrashNotice.Emptied }
+        }
+        assertEquals(listOf(externalTrash3.trashId), afterEmpty.items.map { it.trashId })
+        assertTrue(t3.trashId != externalTrash3.trashId)
+    }
 }

@@ -298,6 +298,90 @@ class NoteFileStoreAndRulesTest {
     }
 
     @Test
+    fun trashRecordDirectLookupValidatesIdsPathsAndSymlinks() {
+        val (root, _) = newVault()
+        val rules = VaultPathRules(root)
+        val missingId = "00000000-0000-0000-0000-000000000010"
+
+        assertNull(rules.trashRecord(missingId))
+        assertNull(rules.trashRecord(""))
+        assertNull(rules.trashRecord("not-a-uuid"))
+        assertNull(rules.trashRecord("../escape"))
+        assertNull(rules.trashRecord("$missingId/../other"))
+
+        val trashDir = File(root, ".looma/trash").apply { mkdirs() }
+        assertNull(rules.trashRecord(missingId))
+
+        val validId = "00000000-0000-0000-0000-000000000011"
+        File(trashDir, "$validId.md").writeText("body")
+        File(trashDir, "$validId.properties").writeText("originalPath=folder/valid.md\ndeletedAt=1700000000011\n")
+
+        val resolved = rules.trashRecord(validId)
+        assertEquals(rules.trashed().single(), resolved)
+
+        val invalidTargetId = "00000000-0000-0000-0000-000000000012"
+        File(trashDir, "$invalidTargetId.md").writeText("bad")
+        File(trashDir, "$invalidTargetId.properties").writeText("originalPath=../escape.md\ndeletedAt=1700000000012\n")
+        assertNull(rules.trashRecord(invalidTargetId))
+
+        val hiddenTargetId = "00000000-0000-0000-0000-000000000013"
+        File(trashDir, "$hiddenTargetId.md").writeText("bad")
+        File(trashDir, "$hiddenTargetId.properties").writeText("originalPath=.looma/skills/a/SKILL.md\ndeletedAt=1700000000013\n")
+        assertNull(rules.trashRecord(hiddenTargetId))
+
+        val realTarget = File(root, "real-note.md").apply { writeText("linked") }
+        val symlinkMdId = "00000000-0000-0000-0000-000000000014"
+        createSymlinkOrSkip(File(trashDir, "$symlinkMdId.md").toPath(), realTarget.toPath())
+        File(trashDir, "$symlinkMdId.properties").writeText("originalPath=linked.md\ndeletedAt=1700000000014\n")
+        assertNull(rules.trashRecord(symlinkMdId))
+
+        val realMeta = File(root, "real-meta.properties").apply {
+            writeText("originalPath=linked-meta.md\ndeletedAt=1700000000015\n")
+        }
+        val symlinkMetaId = "00000000-0000-0000-0000-000000000015"
+        File(trashDir, "$symlinkMetaId.md").writeText("payload")
+        createSymlinkOrSkip(File(trashDir, "$symlinkMetaId.properties").toPath(), realMeta.toPath())
+        assertNull(rules.trashRecord(symlinkMetaId))
+    }
+
+    @Test
+    fun singleItemRestoreAndDeleteHandleUnrelatedTrashInvalidIdsAndDuplicates() = runTest {
+        val (root, vault) = newVault()
+        val store = NoteFileStore(vault)
+
+        val n1 = store.create("Alpha", FolderPath.Root, "alpha")
+        val n2 = store.create("Beta", FolderPath.Root, "beta")
+        val n3 = store.create("Gamma", FolderPath.Root, "gamma")
+        val t1 = store.trash(n1.id)
+        val t2 = store.trash(n2.id)
+        val t3 = store.trash(n3.id)
+
+        val trashDir = File(root, ".looma/trash")
+        val brokenDirMeta = File(trashDir, "00000000-0000-0000-0000-000000000099.properties").apply { mkdir() }
+        assertTrue(brokenDirMeta.isDirectory)
+
+        val invalidRestore = store.restoreTrashed(listOf("../escape", "not-a-uuid", "00000000-0000-0000-0000-000000000099"))
+        assertTrue(invalidRestore.restored.isEmpty())
+        assertEquals(0, invalidRestore.outcome.succeeded)
+        assertEquals(3, invalidRestore.outcome.failed)
+
+        val dupRestore = store.restoreTrashed(listOf(t1.trashId, t1.trashId))
+        assertEquals(listOf(n1.id), dupRestore.restored)
+        assertEquals(1, dupRestore.outcome.succeeded)
+        assertEquals(1, dupRestore.outcome.failed)
+        assertEquals("alpha", File(root, n1.id.path.relativePath).readText())
+
+        val dupDelete = store.deleteTrashed(listOf(t2.trashId, t2.trashId))
+        assertEquals(1, dupDelete.succeeded)
+        assertEquals(1, dupDelete.failed)
+        assertFalse(File(trashDir, "${t2.trashId}.md").exists())
+        assertFalse(File(trashDir, "${t2.trashId}.properties").exists())
+
+        assertEquals(listOf(t3.trashId), store.trashed().map { it.trashId })
+        assertTrue(brokenDirMeta.isDirectory)
+    }
+
+    @Test
     fun noteFilesRespectsMaxSizeLimit() {
         val (root, _) = newVault()
         val huge = File(root, "huge.md").apply {

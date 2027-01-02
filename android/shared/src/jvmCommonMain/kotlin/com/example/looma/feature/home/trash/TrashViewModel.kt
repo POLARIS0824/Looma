@@ -46,14 +46,17 @@ class TrashViewModel(
             try {
                 val restoredId = notes.restoreTrashed(listOf(trashId)).restored.singleOrNull()
                 if (restoredId != null) {
-                    TrashMessage(TrashNotice.Restored, undo = restoredId, generation = 0L)
+                    TrashActionResult(
+                        message = TrashMessage(TrashNotice.Restored, undo = restoredId, generation = 0L),
+                        itemsUpdate = { items -> items.filterNot { it.trashId == trashId } },
+                    )
                 } else {
-                    TrashMessage(TrashNotice.RestoreFailed, generation = 0L)
+                    TrashActionResult(TrashMessage(TrashNotice.RestoreFailed, generation = 0L))
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                TrashMessage(TrashNotice.RestoreFailed, generation = 0L)
+                TrashActionResult(TrashMessage(TrashNotice.RestoreFailed, generation = 0L))
             }
         }
     }
@@ -61,12 +64,18 @@ class TrashViewModel(
     fun undo(id: NoteId) {
         runAction(TrashBusy.Row(id.path.relativePath)) {
             try {
-                notes.trash(id)
-                TrashMessage(TrashNotice.Undone, generation = 0L)
+                val entry = notes.trash(id).toEntry()
+                TrashActionResult(
+                    message = TrashMessage(TrashNotice.Undone, generation = 0L),
+                    itemsUpdate = { items ->
+                        (listOf(entry) + items.filterNot { it.trashId == entry.trashId })
+                            .sortedByDescending { it.deletedAt }
+                    },
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                TrashMessage(TrashNotice.UndoFailed, generation = 0L)
+                TrashActionResult(TrashMessage(TrashNotice.UndoFailed, generation = 0L))
             }
         }
     }
@@ -87,12 +96,18 @@ class TrashViewModel(
         runAction(TrashBusy.Row(entry.trashId)) {
             try {
                 val outcome = notes.deleteTrashed(listOf(entry.trashId))
-                val notice = if (outcome.succeeded > 0) TrashNotice.Deleted else TrashNotice.ActionFailed
-                TrashMessage(notice, generation = 0L)
+                if (outcome.succeeded > 0) {
+                    TrashActionResult(
+                        message = TrashMessage(TrashNotice.Deleted, generation = 0L),
+                        itemsUpdate = { items -> items.filterNot { it.trashId == entry.trashId } },
+                    )
+                } else {
+                    TrashActionResult(TrashMessage(TrashNotice.ActionFailed, generation = 0L))
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                TrashMessage(TrashNotice.ActionFailed, generation = 0L)
+                TrashActionResult(TrashMessage(TrashNotice.ActionFailed, generation = 0L))
             }
         }
     }
@@ -115,11 +130,11 @@ class TrashViewModel(
         runAction(TrashBusy.Bulk) {
             try {
                 val outcome = notes.deleteTrashed(ids)
-                TrashMessage(TrashNotice.Emptied(outcome), generation = 0L)
+                TrashActionResult(TrashMessage(TrashNotice.Emptied(outcome), generation = 0L))
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                TrashMessage(TrashNotice.ActionFailed, generation = 0L)
+                TrashActionResult(TrashMessage(TrashNotice.ActionFailed, generation = 0L))
             }
         }
     }
@@ -134,11 +149,11 @@ class TrashViewModel(
         runAction(TrashBusy.Bulk) {
             try {
                 val result = notes.restoreTrashed(ids)
-                TrashMessage(TrashNotice.RestoredAll(result.outcome), generation = 0L)
+                TrashActionResult(TrashMessage(TrashNotice.RestoredAll(result.outcome), generation = 0L))
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                TrashMessage(TrashNotice.RestoreFailed, generation = 0L)
+                TrashActionResult(TrashMessage(TrashNotice.RestoreFailed, generation = 0L))
             }
         }
     }
@@ -149,7 +164,7 @@ class TrashViewModel(
 
     private fun runAction(
         busy: TrashBusy,
-        block: suspend () -> TrashMessage,
+        block: suspend () -> TrashActionResult,
     ) {
         var claimed = false
         _uiState.update { state ->
@@ -159,22 +174,38 @@ class TrashViewModel(
         if (!claimed) return
         loadJob?.cancel()
         viewModelScope.launch {
+            var result: TrashActionResult? = null
             var published: TrashMessage? = null
             try {
-                published = block().copy(generation = ++nextGeneration)
+                result = block()
+                published = result.message.copy(generation = ++nextGeneration)
             } finally {
-                val refreshed = try {
-                    notes.trashed().map { it.toEntry() }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
+                val itemsUpdate = result?.itemsUpdate
+                val refreshed = if (itemsUpdate == null) {
+                    try {
+                        notes.trashed().map { it.toEntry() }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
+                } else {
                     null
                 }
                 _uiState.update { state ->
+                    val nextItems = when {
+                        itemsUpdate != null -> itemsUpdate(state.items)
+                        refreshed != null -> refreshed
+                        else -> state.items
+                    }
+                    val nextLoadFailed = when {
+                        itemsUpdate != null || refreshed != null -> false
+                        else -> state.loadFailed
+                    }
                     state.copy(
-                        items = refreshed ?: state.items,
+                        items = nextItems,
                         isLoading = false,
-                        loadFailed = if (refreshed != null) false else state.loadFailed,
+                        loadFailed = nextLoadFailed,
                         busy = TrashBusy.None,
                         message = published ?: state.message,
                     )
@@ -189,6 +220,11 @@ class TrashViewModel(
         }
     }
 }
+
+private data class TrashActionResult(
+    val message: TrashMessage,
+    val itemsUpdate: ((List<TrashEntry>) -> List<TrashEntry>)? = null,
+)
 
 private fun TrashedNote.toEntry(): TrashEntry = TrashEntry(
     trashId = trashId,
