@@ -30,6 +30,7 @@ import com.example.looma.core.ui.theme.LoomaTheme
 import com.example.looma.navigation.LoomaNavController
 import com.example.looma.navigation.LoomaNavGraph
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
@@ -184,7 +185,7 @@ class DesktopSplitPaneNavigationUiTest {
 
                 onAllNodesWithText("Second Target").onFirst().performClick()
                 waitUntil(timeoutMillis = 5_000L) {
-                    harness.noteFiles[0].readText().contains("\n") &&
+                    harness.noteFiles[0].readTextOrNull()?.contains("\n") == true &&
                         harness.navController.activeNoteGuard != null
                 }
 
@@ -204,16 +205,30 @@ class DesktopSplitPaneNavigationUiTest {
                 onNodeWithText("Changes are not saved").assertIsDisplayed()
 
                 onNode(hasAnyAncestor(isDialog()) and hasText("Overwrite")).performClick()
+                var secondNoteContent: String? = null
                 waitUntil(timeoutMillis = 5_000L) {
-                    harness.navController.activeNoteGuard == null
+                    val content = harness.noteFiles[1].readTextOrNull()
+                    if (harness.navController.activeNoteGuard == null && content != null) {
+                        secondNoteContent = content
+                        content.contains("Second content") && content.contains("\n")
+                    } else {
+                        false
+                    }
                 }
                 assertNull(harness.navController.activeNoteGuard)
-                assertTrue(harness.noteFiles[1].readText().contains("Second content"))
-                assertTrue(harness.noteFiles[1].readText().contains("\n"))
+                assertTrue(secondNoteContent.orEmpty().contains("Second content"))
+                assertTrue(secondNoteContent.orEmpty().contains("\n"))
                 onNode(isSelectable() and hasText("Settings")).assertIsDisplayed().assertIsSelected()
             }
         }
     }
+
+    private fun File.readTextOrNull(): String? =
+        try {
+            readText()
+        } catch (_: IOException) {
+            null
+        }
 
     private class NavGraphHarness(
         val container: DesktopAppContainer,
