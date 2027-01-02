@@ -267,12 +267,13 @@ class SemanticSearchRepository(
         val tree = files.scan(vault)
         val candidates = tree.notes.entries.map { (path, fingerprint) -> NoteId(vault.id, path) to fingerprint }
         val existingFingerprints = activeStore.fingerprints(vault.id)
+        val skippedPaths = activeStore.skippedPaths(vault.id)
         val checkActive = coroutineContext::ensureActive
         onProgress(0, candidates.size)
         for ((index, entry) in candidates.withIndex()) {
             checkActive()
             val (id, fingerprint) = entry
-            if (existingFingerprints[id.path] != fingerprint || activeStore.isSkipped(id)) {
+            if (existingFingerprints[id.path] != fingerprint || id.path in skippedPaths) {
                 try {
                     updateNote(activeStore, id, vault, rootDir, fingerprint, checkActive)
                 } catch (_: SemanticIndexIncompleteException) {
@@ -432,7 +433,11 @@ class SemanticSearchRepository(
                 if (!checkedMissing) {
                     checkedMissing = true
                     if (activeStore.initialized(vault.id)) {
-                        stale += activeStore.missing(vault.id, ids, checkActive).filterNot(activeStore::isSkipped)
+                        val missing = activeStore.missing(vault.id, ids, checkActive)
+                        if (missing.isNotEmpty()) {
+                            val skippedPaths = activeStore.skippedPaths(vault.id)
+                            missing.filterTo(stale) { it.path !in skippedPaths }
+                        }
                     }
                 }
                 if (ranked.isEmpty()) break

@@ -69,6 +69,26 @@ class PassageVectorStore(
     var lastRankCandidateNotes: Int = 0
         private set
 
+    @Volatile
+    internal var totalSkippedQueries: Int = 0
+        private set
+
+    @Volatile
+    internal var totalWriteTransactions: Int = 0
+        private set
+
+    @Volatile
+    internal var lastPruneWriteTransactions: Int = 0
+        private set
+
+    @Volatile
+    internal var lastPruneCacheScanPassages: Int = 0
+        private set
+
+    @Volatile
+    internal var lastReplaceCacheBlobReads: Int = 0
+        private set
+
     private fun maxCachedPassagesFor(dimensions: Int): Int =
         (maxCacheBytes / (dimensions.toLong() + 12L))
             .coerceAtLeast(0L)
@@ -173,6 +193,7 @@ class PassageVectorStore(
 
     fun <T> inWriteTransaction(action: (SQLiteConnection) -> T): T = dbLock.withLock {
         val conn = openConnectionLocked()
+        totalWriteTransactions++
         conn.execSQL("BEGIN IMMEDIATE")
         try {
             val result = action(conn)
@@ -323,8 +344,31 @@ class PassageVectorStore(
         return changed
     }
 
-    fun isSkipped(id: NoteId): Boolean =
-        any("SELECT 1 FROM skipped WHERE vault=? AND path=?", id.vaultId.value, id.path.relativePath)
+    fun isSkipped(id: NoteId): Boolean {
+        if (!file.isFile) return false
+        return withConnection { conn ->
+            totalSkippedQueries++
+            conn.prepare("SELECT 1 FROM skipped WHERE vault=? AND path=?").use { stmt ->
+                stmt.bindTexts(id.vaultId.value, id.path.relativePath)
+                stmt.step()
+            }
+        }
+    }
+
+    fun skippedPaths(vault: VaultId): Set<NotePath> {
+        if (!file.isFile) return emptySet()
+        return withConnection { conn ->
+            totalSkippedQueries++
+            buildSet {
+                conn.prepare("SELECT path FROM skipped WHERE vault=?").use { stmt ->
+                    stmt.bindText(1, vault.value)
+                    while (stmt.step()) {
+                        add(NotePath(stmt.getText(0)))
+                    }
+                }
+            }
+        }
+    }
 
     fun markSkipped(id: NoteId, skipped: Boolean) {
         if (skipped) {
@@ -453,23 +497,56 @@ class PassageVectorStore(
     }
 
     fun prune(vault: VaultId, keep: Set<NoteId>, checkActive: () -> Unit = {}) {
+        lastPruneWriteTransactions = 0
+        lastPruneCacheScanPassages = 0
         if (!file.isFile) return
-        val retired = withConnection { conn ->
+        val retiredPaths = withConnection { conn ->
             conn.prepare(
                 "SELECT path FROM documents WHERE vault=? UNION SELECT path FROM skipped WHERE vault=?",
             ).use { stmt ->
                 stmt.bindTexts(vault.value, vault.value)
                 buildList {
+                    var count = 0
                     while (stmt.step()) {
-                        val id = NoteId(vault, NotePath(stmt.getText(0)))
-                        if (id !in keep) add(id)
+                        if ((count++ and 255) == 0) checkActive()
+                        val path = stmt.getText(0)
+                        if (NoteId(vault, NotePath(path)) !in keep) add(path)
                     }
                 }
             }
         }
-        retired.forEach {
-            checkActive()
-            remove(it)
+        if (retiredPaths.isEmpty()) return
+        val deletedPaths = HashSet<String>(retiredPaths.size)
+        var writeTransactions = 0
+        try {
+            for (group in retiredPaths.chunked(BATCH_SIZE)) {
+                checkActive()
+                val slots = group.joinToString(",") { "?" }
+                transaction { conn ->
+                    for (table in NOTE_TABLES) {
+                        conn.prepare("DELETE FROM $table WHERE vault=? AND path IN ($slots)").use { stmt ->
+                            stmt.bindText(1, vault.value)
+                            group.forEachIndexed { index, path -> stmt.bindText(index + 2, path) }
+                            stmt.step()
+                        }
+                    }
+                }
+                writeTransactions++
+                deletedPaths.addAll(group)
+            }
+        } finally {
+            lastPruneWriteTransactions = writeTransactions
+            if (deletedPaths.isNotEmpty()) {
+                var scannedPassages = 0
+                cacheLock.write {
+                    cacheGeneration++
+                    val cache = cachedVault
+                    if (cache != null && cache.vaultId == vault) {
+                        scannedPassages = cache.removeNotes(deletedPaths)
+                    }
+                }
+                lastPruneCacheScanPassages = scannedPassages
+            }
         }
     }
 
@@ -502,6 +579,10 @@ class PassageVectorStore(
         } else {
             mutableSetOf()
         }
+        val captureQuantized = cacheLock.read {
+            cachedVault?.let { it.vaultId == id.vaultId && it.dimensions == dimensions } == true
+        }
+        val quantizedByInput = if (captureQuantized) HashMap<String, QuantizedVector>() else null
         val keys = ArrayList<String>(chunks.size)
         val batch = mutableListOf<Pair<String, ByteArray>>()
         fun flush() {
@@ -527,6 +608,13 @@ class PassageVectorStore(
             if (present.add(input)) {
                 val values = vector(chunk, input)
                 require(values.size == dimensions && values.all { it.isFinite() })
+                if (quantizedByInput != null) {
+                    val quantized = ByteArray(dimensions)
+                    val scale = quantizeInto(values, quantized, 0)
+                    if (scale.isFinite()) {
+                        quantizedByInput[input] = QuantizedVector(quantized, scale)
+                    }
+                }
                 val bytes = ByteBuffer.allocate(values.size * Float.SIZE_BYTES).order(ByteOrder.LITTLE_ENDIAN)
                 bytes.asFloatBuffer().put(values)
                 batch += input to bytes.array()
@@ -566,10 +654,17 @@ class PassageVectorStore(
                 path,
             )
         }
-        syncReplacedNoteInCache(id, dimensions)
+        syncReplacedNoteInCache(id, dimensions, chunks, keys, quantizedByInput.orEmpty())
     }
 
-    private fun syncReplacedNoteInCache(id: NoteId, dimensions: Int) {
+    private fun syncReplacedNoteInCache(
+        id: NoteId,
+        dimensions: Int,
+        chunks: List<SemanticChunk>,
+        keys: List<String>,
+        quantizedByInput: Map<String, QuantizedVector>,
+    ) {
+        lastReplaceCacheBlobReads = 0
         val cachedDims = cacheLock.read {
             cachedVault?.takeIf { it.vaultId == id.vaultId }?.dimensions
         }
@@ -581,7 +676,24 @@ class PassageVectorStore(
             evictCache()
             return
         }
-        val quantizedPassages = loadQuantizedNotePassages(id.vaultId, id.path.relativePath, dimensions)
+        val missingInputs = LinkedHashSet<String>()
+        for (input in keys) {
+            if (input !in quantizedByInput) {
+                missingInputs.add(input)
+            }
+        }
+        val reused = if (missingInputs.isEmpty()) {
+            emptyMap()
+        } else {
+            loadQuantizedVectorsByInput(id.vaultId, id.path.relativePath, missingInputs.toList(), dimensions)
+        }
+        val quantizedPassages = buildList(chunks.size) {
+            chunks.forEachIndexed { index, chunk ->
+                val input = keys[index]
+                val quantized = quantizedByInput[input] ?: reused[input] ?: return@forEachIndexed
+                add(QuantizedPassage(start = chunk.start, vector = quantized.vector, scale = quantized.scale))
+            }
+        }
         val maxPassages = maxCachedPassagesFor(dimensions)
         cacheLock.write {
             cacheGeneration++
@@ -597,28 +709,40 @@ class PassageVectorStore(
         }
     }
 
-    private fun loadQuantizedNotePassages(vaultId: VaultId, path: String, dimensions: Int): List<QuantizedPassage> {
+    private fun loadQuantizedVectorsByInput(
+        vaultId: VaultId,
+        path: String,
+        inputs: List<String>,
+        dimensions: Int,
+    ): Map<String, QuantizedVector> {
         val scratch = FloatArray(dimensions)
         val expectedByteSize = dimensions * Float.SIZE_BYTES
-        val sql = """SELECT p.start, v.bytes FROM passages p
-            JOIN documents d USING(vault,path) JOIN vectors v USING(vault,path,input)
-            WHERE p.vault=? AND p.path=?"""
-        return withConnection { conn ->
-            buildList {
-                conn.prepare(sql).use { stmt ->
-                    stmt.bindTexts(vaultId.value, path)
-                    while (stmt.step()) {
-                        val blob = stmt.getBlob(1)
-                        if (blob.size != expectedByteSize) continue
-                        ByteBuffer.wrap(blob).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(scratch)
-                        val quantized = ByteArray(dimensions)
-                        val scale = quantizeInto(scratch, quantized, 0)
-                        if (!scale.isFinite()) continue
-                        add(QuantizedPassage(start = stmt.getInt(0), vector = quantized, scale = scale))
+        var blobReads = 0
+        val loaded = withConnection { conn ->
+            buildMap(inputs.size) {
+                for (group in inputs.chunked(BATCH_SIZE)) {
+                    val slots = group.joinToString(",") { "?" }
+                    val sql = "SELECT input, bytes FROM vectors WHERE vault=? AND path=? AND input IN ($slots)"
+                    conn.prepare(sql).use { stmt ->
+                        stmt.bindText(1, vaultId.value)
+                        stmt.bindText(2, path)
+                        group.forEachIndexed { index, input -> stmt.bindText(index + 3, input) }
+                        while (stmt.step()) {
+                            val blob = stmt.getBlob(1)
+                            blobReads++
+                            if (blob.size != expectedByteSize) continue
+                            ByteBuffer.wrap(blob).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(scratch)
+                            val quantized = ByteArray(dimensions)
+                            val scale = quantizeInto(scratch, quantized, 0)
+                            if (!scale.isFinite()) continue
+                            put(stmt.getText(0), QuantizedVector(vector = quantized, scale = scale))
+                        }
                     }
                 }
             }
         }
+        lastReplaceCacheBlobReads = blobReads
+        return loaded
     }
 
     fun rank(
@@ -932,6 +1056,11 @@ class PassageVectorStore(
             .take(limit)
     }
 
+    private class QuantizedVector(
+        val vector: ByteArray,
+        val scale: Float,
+    )
+
     private class QuantizedPassage(
         val start: Int,
         val vector: ByteArray,
@@ -974,6 +1103,35 @@ class PassageVectorStore(
             val noteIdx = pathToNoteIndex.remove(path) ?: return
             tombstoneNotePassages(noteIdx)
             maybeCompact()
+        }
+
+        fun removeNotes(paths: Set<String>): Int {
+            if (paths.isEmpty()) return 0
+            val noteCount = notePaths.size
+            var removedMask: BooleanArray? = null
+            var anyRemoved = false
+            for (path in paths) {
+                indexedDocumentPaths.remove(path)
+                val noteIdx = pathToNoteIndex.remove(path)
+                if (noteIdx != null) {
+                    val mask = removedMask ?: BooleanArray(noteCount).also { removedMask = it }
+                    mask[noteIdx] = true
+                    anyRemoved = true
+                }
+            }
+            if (!anyRemoved) return 0
+            val mask = removedMask!!
+            val scanned = passageCount
+            for (p in 0 until passageCount) {
+                val noteIdx = passageNoteIndex[p]
+                if (noteIdx >= 0 && mask[noteIdx]) {
+                    passageNoteIndex[p] = -1
+                    activePassageCount--
+                    tombstoneCount++
+                }
+            }
+            maybeCompact()
+            return scanned
         }
 
         fun replaceNote(path: String, passages: List<QuantizedPassage>, maxPassages: Int): Boolean {
@@ -1213,6 +1371,8 @@ class PassageVectorStore(
         const val DEFAULT_MAX_CACHE_BYTES = 32L * 1024L * 1024L
 
         private val RANKING = compareByDescending<RankedPassage> { it.score }.thenBy { it.id.path.relativePath }
+        private val NOTE_TABLES = listOf("passages", "vectors", "documents", "skipped")
+        private const val BATCH_SIZE = 400
         private const val STAGE1_MULTIPLIER = 3
         private const val MIN_STAGE1_CANDIDATES = 64
         private const val COMPACT_MIN_TOMBSTONES = 256
