@@ -37,7 +37,7 @@ class NoteDraft {
         get() {
             if (buffer.version == baselineVersion) return false
             if (buffer.length != baseline.length) return true
-            return buffer.snapshot() != baseline
+            return !matchesBaseline(baseline)
         }
 
     fun replaceFromDisk(note: Note, selection: TextRange = TextRange.Zero) {
@@ -71,11 +71,25 @@ class NoteDraft {
         baseline = normalized
         this.revision = revision
         this.lineEnding = lineEnding
-        baselineVersion = if (buffer.length == normalized.length && buffer.snapshot() == normalized) {
+        baselineVersion = if (matchesBaseline(normalized)) {
             buffer.version
         } else {
             -1L
         }
+    }
+
+    private fun matchesBaseline(target: String): Boolean {
+        val len = target.length
+        if (buffer.length != len) return false
+        var offset = 0
+        while (offset < len) {
+            val end = (offset + BASELINE_COMPARE_CHUNK_CHARS).coerceAtMost(len)
+            if (!target.regionMatches(offset, buffer.substring(offset, end), 0, end - offset)) {
+                return false
+            }
+            offset = end
+        }
+        return true
     }
 
     fun rebaseAfterRename(note: Note): NoteSaveProblem.Conflict? {
@@ -92,5 +106,9 @@ class NoteDraft {
         }
         markWritten(normalized, note.revision, note.lineEnding)
         return if (rewritten && isDirty) NoteSaveProblem.Conflict(note.revision) else null
+    }
+
+    companion object {
+        private const val BASELINE_COMPARE_CHUNK_CHARS = 4 * 1024
     }
 }

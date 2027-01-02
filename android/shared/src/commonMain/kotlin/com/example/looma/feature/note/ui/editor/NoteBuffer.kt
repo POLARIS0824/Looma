@@ -9,7 +9,9 @@ import androidx.compose.ui.text.TextRange
 import com.example.looma.core.note.normalizeLineEndings
 import com.example.looma.feature.note.domain.MarkdownCommand
 import com.example.looma.feature.note.domain.MarkdownEditing
+import com.example.looma.feature.note.domain.TextEditRange
 import com.example.looma.feature.note.domain.TextSelection
+import com.example.looma.feature.note.domain.VersionedMarkdownTextSource
 
 data class VersionedEditDelta(
     val fromVersion: Long,
@@ -29,12 +31,12 @@ class NoteBuffer(
     initialText: String = "",
     initialSelection: TextRange = TextRange.Zero,
     val engine: NoteTextEngine = createNoteTextEngine(normalizeLineEndings(initialText)),
-) {
+) : VersionedMarkdownTextSource {
     var binding: EditorBinding? = null
 
     var onVersionChanged: ((Long) -> Unit)? = null
 
-    var version by mutableLongStateOf(0L)
+    override var version by mutableLongStateOf(0L)
         private set
 
     private val _selection = mutableStateOf(clampedRange(initialSelection, engine.length))
@@ -49,7 +51,7 @@ class NoteBuffer(
     var isEmpty by mutableStateOf(engine.length == 0)
         private set
 
-    val length: Int get() = engine.length
+    override val length: Int get() = engine.length
 
     private var cachedVersion: Long = if (initialText.isEmpty() && engine.length > 0) -1L else 0L
     private var cachedText: String = normalizeLineEndings(initialText)
@@ -71,7 +73,7 @@ class NoteBuffer(
         return cachedText
     }
 
-    fun substring(start: Int, end: Int): String {
+    override fun substring(start: Int, end: Int): String {
         val len = engine.length
         val from = minOf(start, end).coerceIn(0, len)
         val to = maxOf(start, end).coerceIn(0, len)
@@ -82,12 +84,21 @@ class NoteBuffer(
         return engine.substring(from, to)
     }
 
-    fun charAt(index: Int): Char {
+    override fun charAt(index: Int): Char {
         if (cachedVersion == version) {
             return cachedText[index]
         }
         return engine.charAt(index)
     }
+
+    override fun editRangesSince(sinceVersion: Long): List<TextEditRange>? =
+        deltasSince(sinceVersion)?.map {
+            TextEditRange(
+                start = it.start,
+                deletedLength = it.deletedLength,
+                insertedLength = it.insertedText.length,
+            )
+        }
 
     fun deltasSince(sinceVersion: Long): List<TextEditDelta>? {
         val currentVersion = version

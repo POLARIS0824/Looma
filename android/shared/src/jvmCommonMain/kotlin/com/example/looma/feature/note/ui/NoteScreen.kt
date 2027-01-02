@@ -121,6 +121,7 @@ import com.example.looma.feature.note.ui.components.NoteTopBar
 import com.example.looma.feature.note.ui.editor.EditorMediaPasteItem
 import com.example.looma.feature.note.ui.editor.LocalDesktopNoteMediaDropHost
 import com.example.looma.feature.note.ui.editor.NoteBodyEditor
+import com.example.looma.feature.note.ui.editor.NoteBuffer
 import com.example.looma.feature.note.ui.editor.NoteEditorController
 import com.example.looma.core.ui.picker.rememberImagePicker
 import com.example.looma.feature.imagebed.api.PickedMedia
@@ -128,11 +129,9 @@ import com.example.looma.feature.note.ui.editor.NoteFormatBar
 import com.example.looma.feature.note.ui.editor.NoteTitleField
 import com.example.looma.feature.note.ui.editor.WikiLinkPanel
 import com.example.looma.feature.note.ui.read.NoteReadBody
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @Composable
 fun NoteRoute(
@@ -361,12 +360,16 @@ private fun NoteWorkspace(
     val fences = remember(buffer) { FenceIndex() }
     if (mode == NoteMode.Edit && editorActive) {
         LaunchedEffect(buffer) {
-            snapshotFlow { FormatSelectionKey(buffer.version, buffer.selection) }.collectLatest { (_, selection) ->
+            snapshotFlow { FormatSelectionKey(buffer.version, buffer.selection) }.collectLatest { (version, selection) ->
                 delay(48)
-                val text = buffer.snapshot()
-                formatState.value = withContext(Dispatchers.Default) {
-                    MarkdownEditing.formatState(text, TextSelection(selection.start, selection.end), fences)
-                }
+                if (buffer.version != version) return@collectLatest
+                val currentSelection = buffer.selection
+                val targetSelection = if (currentSelection == selection) selection else currentSelection
+                formatState.value = MarkdownEditing.formatState(
+                    buffer,
+                    TextSelection(targetSelection.start, targetSelection.end),
+                    fences,
+                )
             }
         }
     }
@@ -498,25 +501,13 @@ private fun NoteWorkspace(
                 else buffer.version
             }.collectLatest { version ->
                 if (version == null) return@collectLatest
-                val current = previewState
-                if (current != null && current.version == version && current.prepared !is PreparedMarkdown.Opening) {
-                    return@collectLatest
-                }
-                val sourceVersion = buffer.version
-                val source = buffer.snapshot()
-                if (current != null && current.prepared.source == source && current.prepared !is PreparedMarkdown.Opening) {
-                    previewState = VersionedPreview(sourceVersion, current.prepared)
-                    return@collectLatest
-                }
-                if (mode == NoteMode.Edit) delay(READ_PREVIEW_IDLE_MILLIS)
-                val currentAfterDelay = previewState
-                if (
-                    source.length >= LARGE_NOTE_READ_THRESHOLD &&
-                    (currentAfterDelay == null || currentAfterDelay.prepared is PreparedMarkdown.Failed)
-                ) {
-                    prepareMarkdownOpening(source)?.let { previewState = VersionedPreview(sourceVersion, it) }
-                }
-                previewState = VersionedPreview(sourceVersion, prepareMarkdown(source))
+                prepareNotePreview(
+                    buffer = buffer,
+                    mode = mode,
+                    version = version,
+                    currentPreview = { previewState },
+                    onPreviewUpdate = { previewState = it },
+                )
             }
         }
     }
@@ -825,13 +816,63 @@ private data class FormatSelectionKey(
     val selection: TextRange,
 )
 
-private data class VersionedPreview(
+internal data class VersionedPreview(
     val version: Long,
     val prepared: PreparedMarkdown,
 )
 
-private const val LARGE_NOTE_READ_THRESHOLD = 256 * 1024
-private const val READ_PREVIEW_IDLE_MILLIS = 1_500L
+internal suspend fun prepareNotePreview(
+    buffer: NoteBuffer,
+    mode: NoteMode,
+    version: Long,
+    currentPreview: () -> VersionedPreview?,
+    onPreviewUpdate: (VersionedPreview) -> Unit,
+    idleDelayMillis: Long = READ_PREVIEW_IDLE_MILLIS,
+    prepareOpening: suspend (String) -> PreparedMarkdown.Opening? = ::prepareMarkdownOpening,
+    prepareFull: suspend (String) -> PreparedMarkdown = ::prepareMarkdown,
+) {
+    val current = currentPreview()
+    if (current != null && current.version == version && current.prepared !is PreparedMarkdown.Opening) {
+        return
+    }
+    if (mode == NoteMode.Edit) {
+        delay(idleDelayMillis)
+        if (buffer.version != version || buffer.length >= LARGE_NOTE_READ_THRESHOLD) {
+            return
+        }
+    }
+    val currentAfterDelay = currentPreview()
+    if (
+        currentAfterDelay != null &&
+        currentAfterDelay.version == version &&
+        currentAfterDelay.prepared !is PreparedMarkdown.Opening
+    ) {
+        return
+    }
+    val sourceVersion = buffer.version
+    if (mode == NoteMode.Edit && sourceVersion != version) {
+        return
+    }
+    val source = buffer.snapshot()
+    if (
+        currentAfterDelay != null &&
+        currentAfterDelay.prepared.source == source &&
+        currentAfterDelay.prepared !is PreparedMarkdown.Opening
+    ) {
+        onPreviewUpdate(VersionedPreview(sourceVersion, currentAfterDelay.prepared))
+        return
+    }
+    if (
+        source.length >= LARGE_NOTE_READ_THRESHOLD &&
+        (currentAfterDelay == null || currentAfterDelay.prepared is PreparedMarkdown.Failed)
+    ) {
+        prepareOpening(source)?.let { onPreviewUpdate(VersionedPreview(sourceVersion, it)) }
+    }
+    onPreviewUpdate(VersionedPreview(sourceVersion, prepareFull(source)))
+}
+
+internal const val LARGE_NOTE_READ_THRESHOLD = 256 * 1024
+internal const val READ_PREVIEW_IDLE_MILLIS = 1_500L
 
 @Composable
 private fun NoteEditFormatBar(
