@@ -15,6 +15,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -36,10 +37,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.looma.core.index.NoteSort
 import com.example.looma.core.model.NoteId
 import com.example.looma.core.model.PassageAnchor
+import com.example.looma.core.ui.input.DesktopShortcut
+import com.example.looma.core.ui.input.desktopShortcuts
 import com.example.looma.core.ui.theme.LoomaTokens
 import com.example.looma.core.ui.theme.searchBarColors
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
 
 @Composable
 fun HomeSearchOverlay(
@@ -57,6 +61,16 @@ fun HomeSearchOverlay(
     val textFieldState = input.field
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
+    val scope = rememberCoroutineScope()
+    val collapseOnEscape = Modifier.desktopShortcuts { shortcut ->
+        if (shortcut == DesktopShortcut.NavigateBack) {
+            keyboard?.hide()
+            scope.launch { bar.animateToCollapsed() }
+            true
+        } else {
+            false
+        }
+    }
     val isSearchExpanded =
         bar.currentValue == SearchBarValue.Expanded ||
             bar.targetValue == SearchBarValue.Expanded
@@ -110,10 +124,15 @@ fun HomeSearchOverlay(
             state = bar,
             inputField = {
                 var blockMountAutoFocus by remember { mutableStateOf(hasAutoFocusedSearch) }
+                val inputFocusRequester = remember { FocusRequester() }
                 LaunchedEffect(Unit) {
+                    val shouldRequestFocus = !hasAutoFocusedSearch
                     hasAutoFocusedSearch = true
                     withFrameNanos { }
                     blockMountAutoFocus = false
+                    if (shouldRequestFocus) {
+                        runCatching { inputFocusRequester.requestFocus() }
+                    }
                 }
                 Box(
                     Modifier
@@ -125,6 +144,7 @@ fun HomeSearchOverlay(
                                 placeable.placeRelative(pad, 0)
                             }
                         }
+                        .focusRequester(inputFocusRequester)
                         .focusProperties {
                             onEnter = {
                                 if (blockMountAutoFocus) {
@@ -135,7 +155,8 @@ fun HomeSearchOverlay(
                                 }
                             }
                         }
-                        .focusGroup(),
+                        .focusGroup()
+                        .then(collapseOnEscape),
                 ) {
                     inputField()
                 }
@@ -151,6 +172,7 @@ fun HomeSearchOverlay(
                     }
                     .focusRequester(resultsFocusRequester)
                     .focusable()
+                    .then(collapseOnEscape)
                     .graphicsLayer {
                         val lift = ((bar.progress - 0.5f) / 0.5f).coerceIn(0f, 1f)
                         translationY = (1f - lift) * 12.dp.toPx()

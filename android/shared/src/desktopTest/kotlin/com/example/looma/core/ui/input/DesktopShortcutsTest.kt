@@ -2,7 +2,9 @@ package com.example.looma.core.ui.input
 
 import androidx.compose.ui.input.key.Key
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DesktopShortcutsTest {
@@ -46,5 +48,92 @@ class DesktopShortcutsTest {
         )
         assertEquals(DesktopShortcut.Quit, matchDesktopShortcut(Key.Q, isCtrlPressed = true))
         assertNull(matchDesktopShortcut(Key.N))
+    }
+
+    @Test
+    fun registryDispatchesMostRecentlyRegisteredFirstWithFallthrough() {
+        val registry = DesktopShortcutRegistry()
+        assertFalse(registry.dispatch(DesktopShortcut.Save))
+
+        val calls = mutableListOf<String>()
+        val bottom = DesktopShortcutHandler { shortcut ->
+            calls += "bottom:$shortcut"
+            shortcut == DesktopShortcut.Search
+        }
+        val top = DesktopShortcutHandler { shortcut ->
+            calls += "top:$shortcut"
+            shortcut == DesktopShortcut.Save
+        }
+
+        registry.register(bottom)
+        registry.register(top)
+
+        assertTrue(registry.dispatch(DesktopShortcut.Save))
+        assertEquals(listOf("top:Save"), calls)
+
+        calls.clear()
+        assertTrue(registry.dispatch(DesktopShortcut.Search))
+        assertEquals(listOf("top:Search", "bottom:Search"), calls)
+
+        calls.clear()
+        assertFalse(registry.dispatch(DesktopShortcut.ToggleLayout))
+        assertEquals(listOf("top:ToggleLayout", "bottom:ToggleLayout"), calls)
+    }
+
+    @Test
+    fun registryUnregisterAndReregisterMaintainCleanStack() {
+        val registry = DesktopShortcutRegistry()
+        val calls = mutableListOf<String>()
+        val first = DesktopShortcutHandler {
+            calls += "first"
+            true
+        }
+        val second = DesktopShortcutHandler {
+            calls += "second"
+            true
+        }
+
+        registry.register(first)
+        registry.register(second)
+        registry.register(first)
+
+        assertTrue(registry.dispatch(DesktopShortcut.Save))
+        assertEquals(listOf("first"), calls)
+
+        calls.clear()
+        registry.unregister(first)
+        assertTrue(registry.dispatch(DesktopShortcut.Save))
+        assertEquals(listOf("second"), calls)
+
+        calls.clear()
+        registry.unregister(second)
+        assertFalse(registry.dispatch(DesktopShortcut.Save))
+        assertTrue(calls.isEmpty())
+    }
+
+    @Test
+    fun registryAllowsUnregisterDuringDispatchWithoutConcurrentModification() {
+        val registry = DesktopShortcutRegistry()
+        val calls = mutableListOf<String>()
+        lateinit var selfRemoving: DesktopShortcutHandler
+        selfRemoving = DesktopShortcutHandler {
+            calls += "selfRemoving"
+            registry.unregister(selfRemoving)
+            false
+        }
+        val fallback = DesktopShortcutHandler {
+            calls += "fallback"
+            true
+        }
+
+        registry.register(fallback)
+        registry.register(selfRemoving)
+
+        assertTrue(registry.dispatch(DesktopShortcut.NavigateBack))
+        assertEquals(listOf("selfRemoving", "fallback"), calls)
+
+        calls.clear()
+        assertTrue(registry.dispatch(DesktopShortcut.NavigateBack))
+        assertEquals(listOf("fallback"), calls)
     }
 }

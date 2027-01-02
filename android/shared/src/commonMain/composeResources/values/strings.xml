@@ -726,9 +726,11 @@
     <string name="desktop_shortcut_toggle_mode">Ctrl+E: Toggle Edit / Read mode</string>
     <string name="desktop_shortcut_select_all">Ctrl+A: Select all notes</string>
     <string name="desktop_shortcut_multi_select">Ctrl+Click / Shift+Click: Toggle or range select</string>
+    <string name="desktop_shortcut_toggle_layout">Ctrl+Shift+L: Toggle grid / list layout</string>
     <string name="desktop_shortcut_zoom">Ctrl+= / Ctrl+- / Ctrl+0: Zoom in / out / reset</string>
     <string name="desktop_shortcut_back">Alt+Left / Esc: Navigate back or clear selection</string>
     <string name="desktop_shortcut_refresh">F5 / Ctrl+R: Refresh vault</string>
+    <string name="desktop_shortcut_quit">Ctrl+Q: Quit</string>
     <string name="desktop_work_queued">Queued</string>
     <string name="desktop_work_running">Running</string>
 

@@ -63,6 +63,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.desktop_status_saved_note
 import com.example.looma.shared.resources.editor_back
 import com.example.looma.shared.resources.editor_encoding_readonly
 import com.example.looma.shared.resources.editor_load_failed
@@ -88,6 +89,9 @@ import com.example.looma.core.model.NoteId
 import com.example.looma.core.note.resolveImageSource
 import com.example.looma.core.ui.components.pageMargin
 import com.example.looma.core.ui.components.rememberPlatformNotice
+import com.example.looma.core.ui.input.DesktopShortcut
+import com.example.looma.core.ui.input.DesktopShortcutHandler
+import com.example.looma.core.ui.input.LocalDesktopShortcutRegistry
 import com.example.looma.core.ui.markdown.ImageSourceResolver
 import com.example.looma.core.ui.markdown.LocalImageSourceResolver
 import com.example.looma.core.ui.notecard.sharedCardBounds
@@ -383,10 +387,12 @@ private fun NoteWorkspace(
         }
     }
     val titleFocus = remember { FocusRequester() }
+    var isTitleFocused by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val snackbarHostState = remember { SnackbarHostState() }
     val mediaDropHost = LocalDesktopNoteMediaDropHost.current
+    val shortcutRegistry = LocalDesktopShortcutRegistry.current
     val handleInsertMediaBatch: (List<EditorMediaPasteItem>) -> Unit = remember(viewModel, controller) {
         { items ->
             viewModel.insertMediaBatch(items) {
@@ -441,6 +447,49 @@ private fun NoteWorkspace(
     val preview = previewState?.prepared
     val latestClearEditorFocus by rememberUpdatedState(clearEditorFocus)
     val latestOnNoticeShown by rememberUpdatedState(onNoticeShown)
+    val toggleMode: () -> Unit = {
+        val next = modeScroll.prepareModeToggle(mode, preview, state.showInlineTitle)
+        if (next == NoteMode.Read) {
+            clearEditorFocus(true, true)
+            if (previewState?.version != buffer.version) previewState = null
+        }
+        mode = next
+    }
+    val latestToggleMode by rememberUpdatedState(toggleMode)
+    val latestOnRetrySave by rememberUpdatedState(onRetrySave)
+    val latestFileName by rememberUpdatedState(state.fileName)
+    val latestTitleFocused by rememberUpdatedState(isTitleFocused)
+    val shortcutHandler = remember(scope, snackbarHostState) {
+        DesktopShortcutHandler { shortcut ->
+            when (shortcut) {
+                DesktopShortcut.Save -> {
+                    latestOnRetrySave()
+                    val fileName = latestFileName
+                    scope.launch {
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        snackbarHostState.showSnackbar(
+                            getString(Res.string.desktop_status_saved_note, fileName),
+                        )
+                    }
+                    true
+                }
+                DesktopShortcut.ToggleEditMode -> {
+                    latestToggleMode()
+                    true
+                }
+                DesktopShortcut.SelectAll -> latestTitleFocused
+                else -> false
+            }
+        }
+    }
+    DisposableEffect(shortcutRegistry, shortcutHandler, editorActive) {
+        if (shortcutRegistry != null && editorActive) {
+            shortcutRegistry.register(shortcutHandler)
+        }
+        onDispose {
+            shortcutRegistry?.unregister(shortcutHandler)
+        }
+    }
 
     if (editorActive) {
         LaunchedEffect(buffer, mode) {
@@ -548,14 +597,7 @@ private fun NoteWorkspace(
                     }
                     weave(weaveHost)
                 },
-                onToggleMode = {
-                    val next = modeScroll.prepareModeToggle(mode, preview, state.showInlineTitle)
-                    if (next == NoteMode.Read) {
-                        clearEditorFocus(true, true)
-                        if (previewState?.version != buffer.version) previewState = null
-                    }
-                    mode = next
-                },
+                onToggleMode = toggleMode,
                 scrollBehavior = appBarScroll,
                 title = {
                     if (!state.showInlineTitle) {
@@ -568,7 +610,7 @@ private fun NoteWorkspace(
                                 textStyle = MaterialTheme.typography.titleMediumEmphasized,
                                 focusRequester = titleFocus,
                                 onCommit = onCommitTitle,
-                                onFocusChange = {},
+                                onFocusChange = { isTitleFocused = it },
                                 requestInitialFocus = state.isNewNote && !initialTitleFocusTaken,
                                 onInitialFocusShown = { initialTitleFocusTaken = true },
                                 error = titleError,
@@ -698,6 +740,7 @@ private fun NoteWorkspace(
                                         focusRequester = titleFocus,
                                         onCommit = onCommitTitle,
                                         onFocusChange = { focused ->
+                                            isTitleFocused = focused
                                             if (focused) controller.expandHeader()
                                         },
                                         requestInitialFocus = state.isNewNote && !initialTitleFocusTaken,

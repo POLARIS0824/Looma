@@ -102,18 +102,24 @@ class PassageVectorStore(
         file.parentFile?.mkdirs()
         val opened = driver.open(file.absolutePath)
         try {
-            opened.execSQL("PRAGMA journal_mode=WAL")
             opened.execSQL("PRAGMA busy_timeout=5000")
+            opened.execSQL("PRAGMA journal_mode=WAL")
             opened.execSQL("PRAGMA synchronous=NORMAL")
-            val version = opened.prepare("PRAGMA user_version").use { stmt ->
-                if (stmt.step()) stmt.getInt(0) else 0
-            }
+            val version = readUserVersion(opened)
             when {
                 version == 0 -> {
                     opened.execSQL("BEGIN IMMEDIATE")
                     try {
-                        createSchema(opened)
-                        opened.execSQL("PRAGMA user_version = $SCHEMA_VERSION")
+                        val lockedVersion = readUserVersion(opened)
+                        when {
+                            lockedVersion == 0 -> {
+                                createSchema(opened)
+                                opened.execSQL("PRAGMA user_version = $SCHEMA_VERSION")
+                            }
+                            lockedVersion != SCHEMA_VERSION -> {
+                                migrateSchema(opened, lockedVersion, SCHEMA_VERSION)
+                            }
+                        }
                         opened.execSQL("COMMIT")
                     } catch (t: Throwable) {
                         runCatching { opened.execSQL("ROLLBACK") }
@@ -131,6 +137,11 @@ class PassageVectorStore(
             throw t
         }
     }
+
+    private fun readUserVersion(conn: SQLiteConnection): Int =
+        conn.prepare("PRAGMA user_version").use { stmt ->
+            if (stmt.step()) stmt.getInt(0) else 0
+        }
 
     private fun createSchema(conn: SQLiteConnection) {
         conn.execSQL(
