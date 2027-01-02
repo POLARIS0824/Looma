@@ -21,6 +21,7 @@ class DesktopSyncWorkPort(
     private val runSync: suspend (SyncVaultTarget, suspend (SyncPhase, Int, Int) -> Unit) -> Unit,
     private val timeSource: TimeSource = TimeSource.Monotonic,
     private val intentStore: DesktopWorkIntentStore? = null,
+    private val onTerminalFailure: (suspend (SyncVaultTarget, Throwable) -> Unit)? = null,
 ) : SyncWorkPort {
 
     override suspend fun enqueueSync(vault: Vault) {
@@ -50,6 +51,9 @@ class DesktopSyncWorkPort(
             kind = BackgroundWorkKind.Sync,
             title = title,
             requiresNetwork = true,
+            onTerminalFailure = onTerminalFailure?.let { handler ->
+                { error -> handler(target, error) }
+            },
         ) { reporter ->
             val throttler = WorkProgressThrottler<SyncPhase>(timeSource = timeSource)
             runSync(target) { phase, completed, total ->

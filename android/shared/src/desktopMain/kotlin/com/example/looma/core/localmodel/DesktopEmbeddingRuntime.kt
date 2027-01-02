@@ -28,7 +28,6 @@ data class DesktopEmbeddingConfig(
 )
 
 class DesktopEmbeddingRuntime(
-    private val session: LocalModelSession,
     private val httpClient: HttpClient? = null,
     private val configProvider: () -> DesktopEmbeddingConfig? = { null },
     private val delegate: EmbeddingRuntime? = null,
@@ -65,36 +64,34 @@ class DesktopEmbeddingRuntime(
         val client = httpClient ?: throw IllegalStateException("Desktop embedding HTTP client is not configured")
         val config = configProvider()?.takeIf { it.baseUrl.isNotBlank() && it.modelId.isNotBlank() }
             ?: throw IllegalStateException("Desktop embedding runtime is not configured")
-        session.use(LocalModelSession.Model.Embedding, IDLE_TIMEOUT_MS, {}) {
-            val url = "${config.baseUrl.trimEnd('/')}/embeddings"
-            val payload = buildJsonObject {
-                put("model", config.modelId)
-                put("input", input)
-            }.toString()
-            val response = client.post(url) {
-                if (config.apiKey.isNotBlank()) {
-                    header(HttpHeaders.Authorization, "Bearer ${config.apiKey.trim()}")
-                }
-                header(HttpHeaders.UserAgent, "Looma")
-                contentType(ContentType.Application.Json)
-                setBody(payload)
+        val url = "${config.baseUrl.trimEnd('/')}/embeddings"
+        val payload = buildJsonObject {
+            put("model", config.modelId)
+            put("input", input)
+        }.toString()
+        val response = client.post(url) {
+            if (config.apiKey.isNotBlank()) {
+                header(HttpHeaders.Authorization, "Bearer ${config.apiKey.trim()}")
             }
-            val code = response.status.value
-            val body = response.bodyAsText()
-            if (code !in 200..299) {
-                throw IOException("Desktop embedding request failed with HTTP $code")
-            }
-            val root = embeddingJson.parseToJsonElement(body) as? JsonObject
-                ?: throw IOException("Invalid desktop embedding response")
-            val data = root["data"] as? JsonArray
-            val first = data?.firstOrNull() as? JsonObject
-            val values = first?.get("embedding") as? JsonArray
-                ?: throw IOException("Missing embedding vector in response")
-            val vector = FloatArray(values.size) { index ->
-                (values[index] as? JsonPrimitive)?.floatOrNull ?: 0f
-            }
-            normalize(vector)
+            header(HttpHeaders.UserAgent, "Looma")
+            contentType(ContentType.Application.Json)
+            setBody(payload)
         }
+        val code = response.status.value
+        val body = response.bodyAsText()
+        if (code !in 200..299) {
+            throw IOException("Desktop embedding request failed with HTTP $code")
+        }
+        val root = embeddingJson.parseToJsonElement(body) as? JsonObject
+            ?: throw IOException("Invalid desktop embedding response")
+        val data = root["data"] as? JsonArray
+        val first = data?.firstOrNull() as? JsonObject
+        val values = first?.get("embedding") as? JsonArray
+            ?: throw IOException("Missing embedding vector in response")
+        val vector = FloatArray(values.size) { index ->
+            (values[index] as? JsonPrimitive)?.floatOrNull ?: 0f
+        }
+        normalize(vector)
     }
 
     private fun normalize(values: FloatArray): FloatArray {
@@ -106,7 +103,6 @@ class DesktopEmbeddingRuntime(
     }
 
     private companion object {
-        const val IDLE_TIMEOUT_MS = 30_000L
         val embeddingJson = Json { ignoreUnknownKeys = true }
     }
 }

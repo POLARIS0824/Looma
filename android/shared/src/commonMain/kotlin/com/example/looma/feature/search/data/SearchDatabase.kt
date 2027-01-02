@@ -11,6 +11,7 @@ import androidx.room.Transaction
 import androidx.room.Upsert
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import com.example.looma.core.storage.AppPaths
+import com.example.looma.core.storage.sqliteBusyTimeoutCallback
 import com.example.looma.core.storage.storageIoDispatcher
 
 @Entity(tableName = "search_history", primaryKeys = ["vaultId", "key"])
@@ -114,6 +115,7 @@ abstract class SearchDatabase : RoomDatabase() {
             createSearchDatabaseBuilder(appPaths)
                 .setDriver(BundledSQLiteDriver())
                 .setQueryCoroutineContext(storageIoDispatcher)
+                .addCallback(sqliteBusyTimeoutCallback())
                 .build()
     }
 }

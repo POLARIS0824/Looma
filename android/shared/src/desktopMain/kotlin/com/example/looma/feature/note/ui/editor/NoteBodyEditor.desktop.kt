@@ -84,6 +84,7 @@ import com.example.looma.core.ui.components.LoomaContextMenuItem
 import com.example.looma.core.ui.components.PlatformContextMenuArea
 import com.example.looma.core.ui.theme.LoomaTokens
 import com.example.looma.shared.resources.Res
+import com.example.looma.shared.resources.editor_paste_as_plain_text
 import com.example.looma.shared.resources.editor_redo
 import com.example.looma.shared.resources.editor_undo
 import java.awt.datatransfer.DataFlavor
@@ -220,6 +221,7 @@ internal actual fun PlatformEditorSurface(
     val focusManager = LocalFocusManager.current
     val clipboard = LocalClipboard.current
     val localization = LocalLocalization.current
+    val pasteAsPlainTextLabel = stringResource(Res.string.editor_paste_as_plain_text)
     val undoLabel = stringResource(Res.string.editor_undo)
     val redoLabel = stringResource(Res.string.editor_redo)
     val scope = rememberCoroutineScope()
@@ -390,32 +392,37 @@ internal actual fun PlatformEditorSurface(
         }
     }
 
-    val performPaste: () -> Unit = {
-        if (latestActive) {
-            imeController.cancelComposition()
-            navigationState.preferredX = null
-            scope.launch {
-                val mediaHandler = latestOnPasteMedia
-                val payload = readClipboardPayload(
-                    clipboard = clipboard,
-                    allowMedia = mediaHandler != null,
-                )
-                if (!latestActive) return@launch
-                when (payload) {
-                    is DesktopClipboardPayload.MediaBatch -> {
-                        mediaHandler?.invoke(payload.items)
-                    }
-                    is DesktopClipboardPayload.PlainText -> {
-                        val normalized = normalizeLineEndings(payload.text)
-                        val sel = buffer.selection
-                        val from = minOf(sel.start, sel.end)
-                        val to = maxOf(sel.start, sel.end)
-                        buffer.replaceRange(from, to, normalized, isolateUndo = true)
-                        viewport.syncLayout()
-                        viewport.ensureOffsetVisible(buffer.selection.end)
-                    }
-                    DesktopClipboardPayload.Empty -> Unit
+    fun performPaste(
+        allowMediaOverride: Boolean? = null,
+        onPlainText: (String) -> Unit = { pasted ->
+            val normalized = normalizeLineEndings(pasted)
+            val sel = buffer.selection
+            val from = minOf(sel.start, sel.end)
+            val to = maxOf(sel.start, sel.end)
+            buffer.replaceRange(from, to, normalized, isolateUndo = true)
+            viewport.syncLayout()
+            viewport.ensureOffsetVisible(buffer.selection.end)
+        },
+    ) {
+        if (!latestActive) return
+        imeController.cancelComposition()
+        navigationState.preferredX = null
+        scope.launch {
+            val mediaHandler = latestOnPasteMedia
+            val allowMedia = (allowMediaOverride ?: true) && mediaHandler != null
+            val payload = readClipboardPayload(
+                clipboard = clipboard,
+                allowMedia = allowMedia,
+            )
+            if (!latestActive) return@launch
+            when (payload) {
+                is DesktopClipboardPayload.MediaBatch -> {
+                    mediaHandler?.invoke(payload.items)
                 }
+                is DesktopClipboardPayload.PlainText -> {
+                    onPlainText(payload.text)
+                }
+                DesktopClipboardPayload.Empty -> Unit
             }
         }
     }
@@ -438,6 +445,7 @@ internal actual fun PlatformEditorSurface(
                         cutLabel = localization.cut,
                         copyLabel = localization.copy,
                         pasteLabel = localization.paste,
+                        pasteAsPlainTextLabel = pasteAsPlainTextLabel,
                         selectAllLabel = localization.selectAll,
                         undoLabel = undoLabel,
                         redoLabel = redoLabel,
@@ -468,7 +476,8 @@ internal actual fun PlatformEditorSurface(
                                 }
                             }
                         },
-                        onPaste = performPaste,
+                        onPaste = { performPaste() },
+                        onPasteAsPlainText = { performPaste(allowMediaOverride = false) },
                         onSelectAll = {
                             imeController.cancelComposition()
                             navigationState.preferredX = null
@@ -713,25 +722,11 @@ internal actual fun PlatformEditorSurface(
                         buffer = buffer,
                         viewport = viewport,
                         layout = layoutEngine,
-                        requestPasteText = { applyPaste ->
-                            imeController.cancelComposition()
-                            scope.launch {
-                                val mediaHandler = latestOnPasteMedia
-                                val payload = readClipboardPayload(
-                                    clipboard = clipboard,
-                                    allowMedia = mediaHandler != null,
-                                )
-                                if (!latestActive) return@launch
-                                when (payload) {
-                                    is DesktopClipboardPayload.MediaBatch -> {
-                                        mediaHandler?.invoke(payload.items)
-                                    }
-                                    is DesktopClipboardPayload.PlainText -> {
-                                        applyPaste(payload.text)
-                                    }
-                                    DesktopClipboardPayload.Empty -> Unit
-                                }
-                            }
+                        requestPasteText = { plainTextOnly, applyPaste ->
+                            performPaste(
+                                allowMediaOverride = if (plainTextOnly) false else null,
+                                onPlainText = applyPaste,
+                            )
                         },
                         setClipboardText = { text ->
                             scope.launch {
@@ -838,7 +833,7 @@ internal fun handleDesktopKeyEvent(
     buffer: NoteBuffer,
     viewport: DesktopEditorViewport,
     layout: DesktopEditorLayout,
-    requestPasteText: ((String?) -> Unit) -> Unit,
+    requestPasteText: (plainTextOnly: Boolean, applyPaste: (String?) -> Unit) -> Unit,
     setClipboardText: (String) -> Unit,
     navigationState: DesktopNavigationState = DesktopNavigationState(),
     onCancelComposition: () -> Boolean = { false },
@@ -891,7 +886,7 @@ internal fun handleDesktopKeyEvent(
             }
             Key.V -> {
                 navigationState.preferredX = null
-                requestPasteText { pasted ->
+                requestPasteText(shift) { pasted ->
                     if (!pasted.isNullOrEmpty()) {
                         val normalized = normalizeLineEndings(pasted)
                         val currentSel = buffer.selection
@@ -1288,12 +1283,14 @@ internal fun buildDesktopEditorContextMenuItems(
     cutLabel: String,
     copyLabel: String,
     pasteLabel: String,
+    pasteAsPlainTextLabel: String,
     selectAllLabel: String,
     undoLabel: String,
     redoLabel: String,
     onCut: () -> Unit,
     onCopy: () -> Unit,
     onPaste: () -> Unit,
+    onPasteAsPlainText: () -> Unit,
     onSelectAll: () -> Unit,
     onUndo: () -> Unit,
     onRedo: () -> Unit,
@@ -1301,6 +1298,7 @@ internal fun buildDesktopEditorContextMenuItems(
     LoomaContextMenuItem(label = cutLabel, enabled = active && hasSelection, onClick = onCut),
     LoomaContextMenuItem(label = copyLabel, enabled = hasSelection, onClick = onCopy),
     LoomaContextMenuItem(label = pasteLabel, enabled = active, onClick = onPaste),
+    LoomaContextMenuItem(label = pasteAsPlainTextLabel, enabled = active, onClick = onPasteAsPlainText),
     LoomaContextMenuItem(label = selectAllLabel, enabled = hasContent, onClick = onSelectAll),
     LoomaContextMenuItem(label = undoLabel, enabled = active && canUndo, onClick = onUndo),
     LoomaContextMenuItem(label = redoLabel, enabled = active && canRedo, onClick = onRedo),

@@ -1,8 +1,10 @@
 package com.example.looma.core.storage
 
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.emptyPreferences
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import okio.Path.Companion.toPath
@@ -16,6 +18,12 @@ object LoomaPreferencesDataStore {
         val key = runCatching { file.canonicalPath }.getOrDefault(file.absolutePath)
         return instances.computeIfAbsent(key) {
             PreferenceDataStoreFactory.createWithPath(
+                corruptionHandler = ReplaceFileCorruptionHandler { error ->
+                    System.err.println(
+                        "LoomaPreferencesDataStore: resetting corrupted preferences '$name' at $key: ${error.message}",
+                    )
+                    emptyPreferences()
+                },
                 produceFile = { key.toPath() },
             )
         }

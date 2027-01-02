@@ -87,10 +87,9 @@ private class ReadNoteTool(
     )
 
     override suspend fun run(context: ToolContext, args: Map<String, Any?>): Any {
-        val path = (args["path"] as? String)?.trim().orEmpty()
-        if (!isSafeRelativePath(path)) {
-            return toolError("invalid_path", "path must be a relative note path returned by a search tool")
-        }
+        val rawPath = (args["path"] as? String)?.trim().orEmpty()
+        val path = normalizeSafeRelativePath(rawPath)
+            ?: return toolError("invalid_path", "path must be a relative note path returned by a search tool")
         if (!vaults.isCurrent(vaultId)) return vaultChanged()
         val id = NoteId(vaultId, NotePath(path))
 
@@ -251,12 +250,19 @@ private suspend fun VaultProvider.isCurrent(expected: VaultId): Boolean = try {
     false
 }
 
-private fun isSafeRelativePath(path: String): Boolean {
-    if (path.isEmpty() || path.length > MAX_PATH_CHARACTERS) return false
-    if (path.startsWith('/') || path.endsWith('/') || path.contains('\\')) return false
-    val segments = path.split('/')
-    if (segments.any { it.isEmpty() || it == "." || it == ".." }) return false
-    return path.endsWith(".md", ignoreCase = true)
+private fun isSafeRelativePath(path: String): Boolean =
+    normalizeSafeRelativePath(path) != null
+
+private fun normalizeSafeRelativePath(path: String): String? {
+    if (path.isEmpty() || path.length > MAX_PATH_CHARACTERS || '\u0000' in path) return null
+    if (path.startsWith('/') || path.startsWith('\\')) return null
+    if (path.length >= 2 && path[0].isLetter() && path[1] == ':') return null
+    val normalized = path.replace('\\', '/')
+    if (normalized.endsWith('/')) return null
+    val segments = normalized.split('/')
+    if (segments.any { it.isEmpty() || it == "." || it == ".." }) return null
+    if (!normalized.endsWith(".md", ignoreCase = true)) return null
+    return normalized
 }
 
 private fun String.capped(max: Int): String {
