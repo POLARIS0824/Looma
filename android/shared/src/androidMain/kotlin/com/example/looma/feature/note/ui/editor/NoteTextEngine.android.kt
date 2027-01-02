@@ -8,7 +8,7 @@ import io.github.rosemoe.sora.text.UndoManager
 internal class SoraTextEngine(initialText: String) : NoteTextEngine {
     val content: Content = Content(initialText)
 
-    private var onMutated: (() -> Unit)? = null
+    private var onMutated: ((TextEditDelta?) -> Unit)? = null
     private var isolateNextEdit: Boolean = false
 
     init {
@@ -23,7 +23,14 @@ internal class SoraTextEngine(initialText: String) : NoteTextEngine {
                 endColumn: Int,
                 insertedContent: CharSequence,
             ) {
-                onMutated?.invoke()
+                val start = content.indexer.getCharIndex(startLine, startColumn)
+                onMutated?.invoke(
+                    TextEditDelta(
+                        start = start,
+                        deletedLength = 0,
+                        insertedText = insertedContent.toString(),
+                    ),
+                )
             }
 
             override fun afterDelete(
@@ -34,7 +41,14 @@ internal class SoraTextEngine(initialText: String) : NoteTextEngine {
                 endColumn: Int,
                 deletedContent: CharSequence,
             ) {
-                onMutated?.invoke()
+                val start = content.indexer.getCharIndex(startLine, startColumn)
+                onMutated?.invoke(
+                    TextEditDelta(
+                        start = start,
+                        deletedLength = deletedContent.length,
+                        insertedText = "",
+                    ),
+                )
             }
         })
     }
@@ -44,6 +58,15 @@ internal class SoraTextEngine(initialText: String) : NoteTextEngine {
     override val canRedo: Boolean get() = content.canRedo()
 
     override fun snapshot(): String = content.toString()
+
+    override fun substring(start: Int, end: Int): String {
+        val from = minOf(start, end).coerceIn(0, content.length)
+        val to = maxOf(start, end).coerceIn(0, content.length)
+        if (from == to) return ""
+        return content.subSequence(from, to).toString()
+    }
+
+    override fun charAt(index: Int): Char = content[index]
 
     override fun replace(start: Int, end: Int, replacement: String, isolateUndo: Boolean) {
         val from = minOf(start, end).coerceIn(0, content.length)
@@ -88,7 +111,7 @@ internal class SoraTextEngine(initialText: String) : NoteTextEngine {
         applyCursorSelection(content, range)
     }
 
-    override fun setOnMutated(listener: (() -> Unit)?) {
+    override fun setOnMutated(listener: ((TextEditDelta?) -> Unit)?) {
         onMutated = listener
     }
 }

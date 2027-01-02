@@ -899,4 +899,140 @@ class DesktopImeAndNavigationTest {
         assertEquals("Replaced", buffer.snapshot())
         assertEquals(AnnotatedString("Replaced"), surface.fetchSemanticsNode().config[SemanticsProperties.EditableText])
     }
+
+    @Test
+    fun rangedReadsWordSteppingAndImeStateAvoidFullDocumentSnapshots() {
+        val longToken = "x".repeat(700)
+        val initial = "Prefix $longToken middle 今天天气真好，我们去散步吧 A😀B\nSecond line here"
+        val delegate = PieceTableTextEngine(initial)
+        var snapshotCalls = 0
+        val trackingEngine = object : NoteTextEngine by delegate {
+            override fun snapshot(): String {
+                snapshotCalls++
+                return delegate.snapshot()
+            }
+        }
+        val buffer = NoteBuffer(initialText = initial, initialSelection = TextRange(10, 10), engine = trackingEngine)
+        val controller = NoteEditorController(buffer)
+        val layout = DesktopEditorLayout(stubMeasurer)
+        val viewport = DesktopEditorViewport(controller, layout)
+        viewport.bind {}
+        viewport.updateViewportSize(600, 400)
+        val ime = DesktopImeController(buffer, viewport)
+
+        buffer.replaceRange(6, 6, "!", isolateUndo = true)
+        viewport.syncLayout()
+        val snapshotsAfterSetup = snapshotCalls
+        val expectedText = delegate.snapshot()
+
+        assertEquals(expectedText.substring(0, 20), buffer.substring(0, 20))
+        assertEquals(expectedText.substring(700, expectedText.length), buffer.substring(700, expectedText.length))
+        for (idx in listOf(0, 6, 7, 710, expectedText.length - 1)) {
+            assertEquals(expectedText[idx], buffer.charAt(idx))
+        }
+
+        val testOffsets = listOf(0, 5, 10, 705, 720, expectedText.indexOf("今天") + 2, expectedText.length)
+        for (offset in testOffsets) {
+            assertEquals(
+                previousWordOffset(expectedText, offset, Locale.SIMPLIFIED_CHINESE),
+                previousWordOffset(buffer, offset, Locale.SIMPLIFIED_CHINESE),
+            )
+            assertEquals(
+                nextWordOffset(expectedText, offset, Locale.SIMPLIFIED_CHINESE),
+                nextWordOffset(buffer, offset, Locale.SIMPLIFIED_CHINESE),
+            )
+            assertEquals(
+                wordBoundsAt(expectedText, offset, Locale.SIMPLIFIED_CHINESE),
+                wordBoundsAt(buffer, offset, Locale.SIMPLIFIED_CHINESE),
+            )
+            assertEquals(
+                paragraphBoundsAt(expectedText, offset),
+                paragraphBoundsAt(buffer, offset),
+            )
+        }
+
+        val keys = listOf(
+            KeyEvent(key = Key.DirectionRight, type = KeyEventType.KeyDown),
+            KeyEvent(key = Key.DirectionLeft, type = KeyEventType.KeyDown),
+            KeyEvent(key = Key.DirectionRight, type = KeyEventType.KeyDown, isCtrlPressed = true),
+            KeyEvent(key = Key.DirectionLeft, type = KeyEventType.KeyDown, isCtrlPressed = true),
+            KeyEvent(key = Key.A, type = KeyEventType.KeyDown, codePoint = 'a'.code),
+            KeyEvent(key = Key.Backspace, type = KeyEventType.KeyDown),
+        )
+        for (key in keys) {
+            assertTrue(
+                handleDesktopKeyEvent(
+                    event = key,
+                    buffer = buffer,
+                    viewport = viewport,
+                    layout = layout,
+                    requestPasteText = { _, _ -> },
+                    setClipboardText = {},
+                    allowKeyDownTextInput = true,
+                ),
+            )
+        }
+
+        ime.edit {
+            setComposingText("拼音", 1)
+        }
+        val state = ime.textEditorState()
+        val compRange = state.composition
+        assertNotNull(compRange)
+        assertEquals(buffer.length + 2, state.length)
+        assertEquals('拼', state[compRange!!.start])
+        assertEquals('音', state[compRange.start + 1])
+        assertEquals("拼音", state.subSequence(compRange.start, compRange.end).toString())
+        val windowStart = (compRange.start - 3).coerceAtLeast(0)
+        val windowEnd = (compRange.end + 3).coerceAtMost(state.length)
+        assertTrue(state.subSequence(windowStart, windowEnd).toString().contains("拼音"))
+
+        assertEquals(snapshotsAfterSetup, snapshotCalls)
+    }
+
+    @Test
+    fun typingInEditorSurfaceDoesNotEagerlySnapshotForSemanticsUntilQueried() {
+        val initial = (0 until 50).joinToString("\n") { "Line $it sample text" }
+        val delegate = PieceTableTextEngine(initial)
+        var snapshotCalls = 0
+        val trackingEngine = object : NoteTextEngine by delegate {
+            override fun snapshot(): String {
+                snapshotCalls++
+                return delegate.snapshot()
+            }
+        }
+        val buffer = NoteBuffer(initialText = initial, initialSelection = TextRange(5, 5), engine = trackingEngine)
+        val controller = NoteEditorController(buffer)
+
+        composeRule.setContent {
+            LoomaTheme {
+                NoteBodyEditor(
+                    controller = controller,
+                    active = true,
+                    onScrollChanged = {},
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        val snapshotsAfterInitialRender = snapshotCalls
+
+        composeRule.runOnUiThread {
+            buffer.replaceRange(5, 5, "a")
+            buffer.replaceRange(6, 6, "b")
+            buffer.replaceRange(7, 7, "c")
+            buffer.replaceRange(6, 8, "")
+        }
+        composeRule.waitForIdle()
+
+        assertEquals(snapshotsAfterInitialRender, snapshotCalls)
+
+        composeRule.mainClock.advanceTimeBy(400L)
+        composeRule.waitForIdle()
+
+        val surface = composeRule.onNodeWithTag("desktop_editor_surface")
+        val semanticText = surface.fetchSemanticsNode().config[SemanticsProperties.EditableText]
+        assertEquals(AnnotatedString(delegate.snapshot()), semanticText)
+    }
 }

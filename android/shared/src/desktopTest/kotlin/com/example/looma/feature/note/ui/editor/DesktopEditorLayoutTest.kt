@@ -252,4 +252,242 @@ class DesktopEditorLayoutTest {
         assertEquals(viewport.scrollMaxY.toFloat(), controller.scrollMetrics.maxOffsetPx, 0.01f)
         assertEquals(viewport.scrollOffsetY.toFloat(), controller.scrollMetrics.offsetPx, 0.01f)
     }
+
+    @Test
+    fun incrementalPatchingMatchesFreshSyncAcrossSingleLineEnterBackspacePasteAndUndoRedo() {
+        val delegate = PieceTableTextEngine("alpha\nbeta gamma\ndelta\nepsilon")
+        val countingEngine = CountingNoteTextEngine(delegate)
+        val buffer = NoteBuffer(initialText = "alpha\nbeta gamma\ndelta\nepsilon", engine = countingEngine)
+        val measurer = MonospaceParagraphMeasurer(charWidthPx = 10f, rowHeightPx = 20f)
+        val layout = DesktopEditorLayout(measurer)
+        val widthPx = 80
+
+        assertTrue(layout.sync(buffer, widthPx))
+        val snapshotsAfterInit = countingEngine.snapshotCalls
+
+        fun assertMatchesFreshSync(step: String) {
+            val fresh = DesktopEditorLayout(measurer)
+            val fullText = delegate.snapshot()
+            fresh.sync(fullText, version = buffer.version, widthPx = widthPx)
+            assertEquals("$step: paragraphCount", fresh.paragraphCount, layout.paragraphCount)
+            for (i in 0 until fresh.paragraphCount) {
+                layout.ensureMeasured(i)
+                fresh.ensureMeasured(i)
+            }
+            assertEquals("$step: totalHeightPx", fresh.totalHeightPx, layout.totalHeightPx, 0.01f)
+            for (i in 0 until fresh.paragraphCount) {
+                assertEquals("$step: top[$i]", fresh.paragraphTopPx(i), layout.paragraphTopPx(i), 0.01f)
+            }
+            for (offset in 0..fullText.length) {
+                assertEquals("$step: verticalTop[$offset]", fresh.verticalTopFor(offset), layout.verticalTopFor(offset), 0.01f)
+                assertEquals("$step: verticalBottom[$offset]", fresh.verticalBottomFor(offset), layout.verticalBottomFor(offset), 0.01f)
+            }
+            assertEquals("$step: no extra snapshots", snapshotsAfterInit, countingEngine.snapshotCalls)
+        }
+
+        buffer.replaceRange(6, 10, "BETA-LONG-WORD", isolateUndo = true)
+        assertTrue(layout.sync(buffer, widthPx))
+        assertMatchesFreshSync("single-line replace")
+
+        val enterPos = 10
+        buffer.replaceRange(enterPos, enterPos, "\n", isolateUndo = true)
+        assertTrue(layout.sync(buffer, widthPx))
+        assertMatchesFreshSync("enter split")
+
+        buffer.replaceRange(enterPos, enterPos + 1, "", isolateUndo = true)
+        assertTrue(layout.sync(buffer, widthPx))
+        assertMatchesFreshSync("backspace merge across newline")
+
+        buffer.replaceRange(2, 18, "one\ntwo\nthree\nfour", isolateUndo = true)
+        assertTrue(layout.sync(buffer, widthPx))
+        assertMatchesFreshSync("multi-line paste across paragraphs")
+
+        while (buffer.canUndo) {
+            buffer.undo()
+            assertTrue(layout.sync(buffer, widthPx))
+            assertMatchesFreshSync("undo v=${buffer.version}")
+        }
+
+        while (buffer.canRedo) {
+            buffer.redo()
+            assertTrue(layout.sync(buffer, widthPx))
+            assertMatchesFreshSync("redo v=${buffer.version}")
+        }
+    }
+
+    @Test
+    fun incrementalSyncPreservesMeasuredCacheForUntouchedParagraphsAndRebuildsOnlyOnWidthOrMeasurerChange() {
+        val text = (0 until 10).joinToString("\n") { "Paragraph $it content" }
+        val delegate = PieceTableTextEngine(text)
+        val countingEngine = CountingNoteTextEngine(delegate)
+        val buffer = NoteBuffer(initialText = text, engine = countingEngine)
+        val measurer = CountingMonospaceMeasurer(charWidthPx = 10f, rowHeightPx = 20f)
+        val layout = DesktopEditorLayout(measurer)
+
+        assertTrue(layout.sync(buffer, widthPx = 120))
+        for (i in 0 until layout.paragraphCount) {
+            layout.ensureMeasured(i)
+        }
+        assertEquals(10, measurer.measureCalls)
+        val snapshotsAfterInit = countingEngine.snapshotCalls
+
+        val p5Start = layout.paragraphAtChar(text.indexOf("Paragraph 5"))!!.span.startOffset
+        buffer.replaceRange(p5Start, p5Start, "X", isolateUndo = true)
+        assertTrue(layout.sync(buffer, widthPx = 120))
+        assertEquals(snapshotsAfterInit, countingEngine.snapshotCalls)
+
+        measurer.measureCalls = 0
+        for (i in 0 until layout.paragraphCount) {
+            layout.ensureMeasured(i)
+        }
+        assertEquals(1, measurer.measureCalls)
+
+        buffer.replaceRange(p5Start + 1, p5Start + 1, "\nNewLine", isolateUndo = true)
+        assertTrue(layout.sync(buffer, widthPx = 120))
+        assertEquals(snapshotsAfterInit, countingEngine.snapshotCalls)
+
+        measurer.measureCalls = 0
+        for (i in 0 until layout.paragraphCount) {
+            layout.ensureMeasured(i)
+        }
+        assertEquals(2, measurer.measureCalls)
+
+        assertTrue(layout.sync(buffer, widthPx = 200))
+        measurer.measureCalls = 0
+        for (i in 0 until layout.paragraphCount) {
+            layout.ensureMeasured(i)
+        }
+        assertEquals(layout.paragraphCount, measurer.measureCalls)
+
+        val newMeasurer = CountingMonospaceMeasurer(charWidthPx = 12f, rowHeightPx = 24f)
+        layout.updateMeasurer(newMeasurer)
+        assertTrue(layout.sync(buffer, widthPx = 200))
+        for (i in 0 until layout.paragraphCount) {
+            layout.ensureMeasured(i)
+        }
+        assertEquals(layout.paragraphCount, newMeasurer.measureCalls)
+    }
+
+    @Test
+    fun cjkHeightEstimateAccountsForWideGlyphsAndEditingScrolledCjkNoteProducesNoScrollJump() {
+        val cjkParagraph = "中文排版测试段落包含足够多的汉字以便在窄视口中自动折行显示"
+        val latinParagraph = "a".repeat(cjkParagraph.length)
+        val measurer = ScriptAwareTestMeasurer(narrowWidthPx = 8f, wideWidthPx = 16f, rowHeightPx = 20f)
+
+        val cjkLayout = DesktopEditorLayout(measurer)
+        cjkLayout.sync(cjkParagraph, version = 0L, widthPx = 160)
+        val latinLayout = DesktopEditorLayout(measurer)
+        latinLayout.sync(latinParagraph, version = 0L, widthPx = 160)
+        assertTrue(cjkLayout.totalHeightPx > latinLayout.totalHeightPx)
+        val estimatedCjkHeight = cjkLayout.totalHeightPx
+        val measuredCjkHeight = cjkLayout.ensureMeasured(0).heightPx
+        assertEquals(measuredCjkHeight, estimatedCjkHeight, 0.01f)
+
+        val cjkDoc = (0 until 40).joinToString("\n") { idx ->
+            "第${idx}段：${cjkParagraph}"
+        }
+        val delegate = PieceTableTextEngine(cjkDoc)
+        val countingEngine = CountingNoteTextEngine(delegate)
+        val buffer = NoteBuffer(initialText = cjkDoc, engine = countingEngine)
+        val controller = NoteEditorController(buffer)
+        val layout = DesktopEditorLayout(measurer)
+        val viewport = DesktopEditorViewport(controller, layout)
+        viewport.bind {}
+        viewport.updateViewportSize(widthPx = 160, heightPx = 200)
+
+        val targetOffset = cjkDoc.indexOf("第25段")
+        val targetTop = layout.verticalTopFor(targetOffset)
+        controller.scrollToY(targetTop.toInt())
+        val scrollBeforeEdit = viewport.scrollOffsetY
+        assertTrue(scrollBeforeEdit > 0)
+
+        for (i in 0 until 25) {
+            layout.ensureMeasured(i)
+        }
+        val topOfParagraph25Before = layout.paragraphTopPx(25)
+        val snapshotsBeforeTyping = countingEngine.snapshotCalls
+        val measuresBeforeTyping = measurer.measureCalls
+
+        buffer.replaceRange(targetOffset + 4, targetOffset + 4, "新")
+        viewport.syncLayout()
+        viewport.ensureOffsetVisible(buffer.selection.end)
+
+        assertEquals(snapshotsBeforeTyping, countingEngine.snapshotCalls)
+        assertEquals(topOfParagraph25Before, layout.paragraphTopPx(25), 0.01f)
+        assertEquals(scrollBeforeEdit, viewport.scrollOffsetY)
+        assertEquals(measuresBeforeTyping + 1, measurer.measureCalls)
+    }
+}
+
+private class CountingNoteTextEngine(
+    private val delegate: PieceTableTextEngine,
+) : NoteTextEngine by delegate {
+    var snapshotCalls: Int = 0
+
+    override fun snapshot(): String {
+        snapshotCalls++
+        return delegate.snapshot()
+    }
+}
+
+private class CountingMonospaceMeasurer(
+    charWidthPx: Float = 10f,
+    rowHeightPx: Float = 20f,
+) : DesktopParagraphMeasurer {
+    private val delegate = MonospaceParagraphMeasurer(charWidthPx = charWidthPx, rowHeightPx = rowHeightPx)
+    var measureCalls: Int = 0
+
+    override val defaultLineHeightPx: Float get() = delegate.defaultLineHeightPx
+    override val defaultFirstBaselinePx: Int get() = delegate.defaultFirstBaselinePx
+    override val estimatedCharWidthPx: Float get() = delegate.estimatedCharWidthPx
+
+    override fun measure(paragraphText: String, maxWidthPx: Int): MeasuredParagraph {
+        measureCalls++
+        return delegate.measure(paragraphText, maxWidthPx)
+    }
+}
+
+private class ScriptAwareTestMeasurer(
+    private val narrowWidthPx: Float = 8f,
+    private val wideWidthPx: Float = 16f,
+    private val rowHeightPx: Float = 20f,
+) : DesktopParagraphMeasurer {
+    var measureCalls: Int = 0
+
+    override val defaultLineHeightPx: Float = rowHeightPx
+    override val defaultFirstBaselinePx: Int = 16
+    override val estimatedCharWidthPx: Float = narrowWidthPx
+    override val estimatedWideCharWidthPx: Float = wideWidthPx
+
+    override fun measure(paragraphText: String, maxWidthPx: Int): MeasuredParagraph {
+        measureCalls++
+        val width = maxWidthPx.toFloat().coerceAtLeast(1f)
+        if (paragraphText.isEmpty()) {
+            val line = VisualLineSlice(0, 0, 0f, rowHeightPx)
+            return MeasuredParagraph(
+                lines = listOf(line),
+                heightPx = rowHeightPx,
+                firstBaselinePx = defaultFirstBaselinePx,
+                xForLocalOffset = { 0f },
+                localOffsetForPosition = { _, _ -> 0 },
+            )
+        }
+        var totalWidth = 0f
+        for (ch in paragraphText) {
+            totalWidth += if (isWideEstimateChar(ch)) wideWidthPx else narrowWidthPx
+        }
+        val lineCount = ceil(totalWidth / width).toInt().coerceAtLeast(1)
+        val lines = List(lineCount) { idx ->
+            val start = (idx * paragraphText.length) / lineCount
+            val end = ((idx + 1) * paragraphText.length) / lineCount
+            VisualLineSlice(start, end, idx * rowHeightPx, (idx + 1) * rowHeightPx)
+        }
+        return MeasuredParagraph(
+            lines = lines,
+            heightPx = lineCount * rowHeightPx,
+            firstBaselinePx = defaultFirstBaselinePx,
+            xForLocalOffset = { 0f },
+            localOffsetForPosition = { _, _ -> 0 },
+        )
+    }
 }

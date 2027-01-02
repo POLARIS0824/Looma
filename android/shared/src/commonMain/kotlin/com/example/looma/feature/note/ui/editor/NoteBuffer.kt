@@ -11,6 +11,12 @@ import com.example.looma.feature.note.domain.MarkdownCommand
 import com.example.looma.feature.note.domain.MarkdownEditing
 import com.example.looma.feature.note.domain.TextSelection
 
+data class VersionedEditDelta(
+    val fromVersion: Long,
+    val toVersion: Long,
+    val delta: TextEditDelta,
+)
+
 interface EditorBinding {
     fun beforeExternalEdit()
     fun applySelection(range: TextRange)
@@ -45,12 +51,16 @@ class NoteBuffer(
 
     val length: Int get() = engine.length
 
-    private var cachedVersion: Long = 0L
+    private var cachedVersion: Long = if (initialText.isEmpty() && engine.length > 0) -1L else 0L
     private var cachedText: String = normalizeLineEndings(initialText)
+    private val deltaHistory = ArrayDeque<VersionedEditDelta>()
+
+    val lastDelta: VersionedEditDelta?
+        get() = deltaHistory.lastOrNull()
 
     init {
         engine.applySelection(selection)
-        engine.setOnMutated { onContentMutated() }
+        engine.setOnMutated { delta -> onContentMutated(delta) }
     }
 
     fun snapshot(): String {
@@ -59,6 +69,42 @@ class NoteBuffer(
             cachedVersion = version
         }
         return cachedText
+    }
+
+    fun substring(start: Int, end: Int): String {
+        val len = engine.length
+        val from = minOf(start, end).coerceIn(0, len)
+        val to = maxOf(start, end).coerceIn(0, len)
+        if (from == to) return ""
+        if (cachedVersion == version) {
+            return cachedText.substring(from, to)
+        }
+        return engine.substring(from, to)
+    }
+
+    fun charAt(index: Int): Char {
+        if (cachedVersion == version) {
+            return cachedText[index]
+        }
+        return engine.charAt(index)
+    }
+
+    fun deltasSince(sinceVersion: Long): List<TextEditDelta>? {
+        val currentVersion = version
+        if (sinceVersion == currentVersion) return emptyList()
+        if (sinceVersion < 0L || sinceVersion > currentVersion) return null
+        if (deltaHistory.isEmpty()) return null
+        if (deltaHistory.first().fromVersion > sinceVersion) return null
+        if (deltaHistory.last().toVersion != currentVersion) return null
+        val result = ArrayList<TextEditDelta>((currentVersion - sinceVersion).toInt().coerceAtMost(MAX_DELTA_HISTORY))
+        var expectedFrom = sinceVersion
+        for (entry in deltaHistory) {
+            if (entry.toVersion <= sinceVersion) continue
+            if (entry.fromVersion != expectedFrom) return null
+            result.add(entry.delta)
+            expectedFrom = entry.toVersion
+        }
+        return if (expectedFrom == currentVersion) result else null
     }
 
     fun replaceRange(
@@ -147,8 +193,23 @@ class NoteBuffer(
         syncFromEngine()
     }
 
-    private fun onContentMutated() {
+    private fun onContentMutated(delta: TextEditDelta?) {
+        val previousVersion = version
         version++
+        if (delta != null) {
+            deltaHistory.addLast(
+                VersionedEditDelta(
+                    fromVersion = previousVersion,
+                    toVersion = version,
+                    delta = delta,
+                ),
+            )
+            while (deltaHistory.size > MAX_DELTA_HISTORY) {
+                deltaHistory.removeFirst()
+            }
+        } else {
+            deltaHistory.clear()
+        }
         syncFromEngine()
         onVersionChanged?.invoke(version)
     }
@@ -158,6 +219,10 @@ class NoteBuffer(
         canUndo = engine.canUndo
         canRedo = engine.canRedo
         _selection.value = clampedRange(engine.readSelection(), engine.length)
+    }
+
+    companion object {
+        private const val MAX_DELTA_HISTORY = 128
     }
 }
 

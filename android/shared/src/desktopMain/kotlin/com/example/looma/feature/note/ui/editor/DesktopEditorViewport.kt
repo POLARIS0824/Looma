@@ -67,7 +67,7 @@ class DesktopEditorViewport(
     fun syncLayout() {
         if (!bound || _viewportWidthPx <= 0) return
         val buffer = controller.buffer
-        if (layout.sync(buffer.snapshot(), buffer.version, _viewportWidthPx)) {
+        if (layout.sync(buffer, _viewportWidthPx)) {
             _layoutRevision++
         }
         val clampedY = _scrollOffsetY.coerceIn(0, scrollMaxY)
