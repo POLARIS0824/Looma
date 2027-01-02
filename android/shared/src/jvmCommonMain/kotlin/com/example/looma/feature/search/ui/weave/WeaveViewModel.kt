@@ -11,19 +11,23 @@ import com.example.looma.core.model.NoteId
 import com.example.looma.core.model.NotePath
 import com.example.looma.feature.note.api.NoteWeaveHost
 import com.example.looma.feature.search.data.semantic.SemanticSearchPort
+import com.example.looma.feature.search.data.semantic.SemanticWorkState
 import com.example.looma.feature.search.data.weave.WeaveFeedbackState
 import com.example.looma.feature.search.data.weave.WeaveFeedbackStore
+import com.example.looma.feature.search.domain.WeaveSemanticStatus
 import com.example.looma.feature.search.domain.WeaveSuggestion
 import com.example.looma.feature.search.domain.WeaveSuggestionPool
 import com.example.looma.feature.search.domain.WeaveSuggestions
 import com.example.looma.feature.search.domain.applyWeaveInsertion
 import com.example.looma.feature.search.domain.computeWeaveSuggestions
+import com.example.looma.feature.note.api.NoteSnapshot
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -54,23 +58,78 @@ data class WeaveUiState(
         get() = (sheet as? WeaveSheetState.Preview)?.applying == true
 }
 
-class WeaveViewModel(
+private data class WeaveCacheKey(
+    val noteId: NoteId,
+    val draftVersion: Long,
+    val epoch: Long,
+    val listingVersion: Long?,
+    val semanticSupported: Boolean,
+    val semanticModelState: SemanticWorkState,
+    val semanticIndexState: SemanticWorkState,
+    val semanticHasIndex: Boolean,
+)
+
+class WeaveViewModel internal constructor(
     private val noteId: NoteId,
     private val semantic: SemanticSearchPort,
     private val feedback: WeaveFeedbackStore,
     private val noteIndex: NoteIndex,
+    private val computeSuggestions: suspend (NoteId, String, SemanticSearchPort, NoteIndex) -> WeaveSuggestionPool =
+        ::computeWeaveSuggestions,
 ) : ViewModel() {
+    constructor(
+        noteId: NoteId,
+        semantic: SemanticSearchPort,
+        feedback: WeaveFeedbackStore,
+        noteIndex: NoteIndex,
+    ) : this(noteId, semantic, feedback, noteIndex, ::computeWeaveSuggestions)
+
     private val _uiState = MutableStateFlow(WeaveUiState())
     val uiState: StateFlow<WeaveUiState> = _uiState.asStateFlow()
 
     private var cachedPool: WeaveSuggestionPool? = null
+    private var cachedKey: WeaveCacheKey? = null
     private var pinnedPaths: Set<NotePath> = emptySet()
     private var hiddenPaths: Set<NotePath> = emptySet()
     private var loadJob: Job? = null
 
+    internal suspend fun joinLoadJob() {
+        loadJob?.join()
+    }
+
     fun open(host: NoteWeaveHost) {
-        _uiState.update { it.copy(visible = true) }
-        refresh(host)
+        loadJob?.cancel()
+        _uiState.update { it.copy(visible = true, copiedNotice = false) }
+        val existingPool = cachedPool
+        val existingKey = cachedKey
+        if (existingPool == null || existingKey == null || existingPool.semanticStatus == WeaveSemanticStatus.Failed) {
+            refresh(host)
+            return
+        }
+        loadJob = viewModelScope.launch {
+            try {
+                val snapshot = host.snapshot()
+                val key = captureCacheKey(snapshot)
+                if (key == existingKey) {
+                    val feedbackMap = withContext(Dispatchers.IO) { feedback.feedbackFor(noteId) }
+                    val latestPinned = feedbackMap.filterValues { it == WeaveFeedbackState.Pinned }.keys
+                    val latestHidden = feedbackMap.filterValues { it == WeaveFeedbackState.Hidden }.keys
+                    if (latestPinned == pinnedPaths && latestHidden == hiddenPaths) {
+                        reapplyPool(forceReady = true)
+                        return@launch
+                    }
+                    recompute(snapshot, key, feedbackMap)
+                } else {
+                    recompute(snapshot, key, preloadedFeedback = null)
+                }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                cachedPool = null
+                cachedKey = null
+                _uiState.update { it.copy(sheet = WeaveSheetState.Failed) }
+            }
+        }
     }
 
     fun dismiss() {
@@ -85,28 +144,63 @@ class WeaveViewModel(
         loadJob = viewModelScope.launch {
             try {
                 val snapshot = host.snapshot()
-                val feedbackMap = withContext(Dispatchers.IO) { feedback.feedbackFor(noteId) }
-                val pool = computeWeaveSuggestions(
-                    sourceId = noteId,
-                    sourceContent = snapshot.content,
-                    semantic = semantic,
-                    noteIndex = noteIndex,
-                )
-                cachedPool = pool
-                pinnedPaths = feedbackMap.filterValues { it == WeaveFeedbackState.Pinned }.keys
-                hiddenPaths = feedbackMap.filterValues { it == WeaveFeedbackState.Hidden }.keys
-                val suggestions = pool.filterAndRank(
-                    pinnedPaths = pinnedPaths,
-                    hiddenPaths = hiddenPaths,
-                    excludeLinked = _uiState.value.excludeLinked,
-                )
-                _uiState.update { it.copy(sheet = WeaveSheetState.Ready(suggestions)) }
+                val key = captureCacheKey(snapshot)
+                recompute(snapshot, key, preloadedFeedback = null)
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (_: Exception) {
+                cachedPool = null
+                cachedKey = null
                 _uiState.update { it.copy(sheet = WeaveSheetState.Failed) }
             }
         }
+    }
+
+    private suspend fun captureCacheKey(snapshot: NoteSnapshot): WeaveCacheKey {
+        val supported = semantic.supported
+        val modelState = if (supported) semantic.modelState.first() else SemanticWorkState.Unavailable
+        val indexState = if (supported) semantic.indexState.first() else SemanticWorkState.Unavailable
+        val hasIndex = if (supported) semantic.hasIndex.first() else false
+        return WeaveCacheKey(
+            noteId = snapshot.noteId ?: noteId,
+            draftVersion = snapshot.draftVersion,
+            epoch = snapshot.epoch,
+            listingVersion = noteIndex.listing.value?.version,
+            semanticSupported = supported,
+            semanticModelState = modelState,
+            semanticIndexState = indexState,
+            semanticHasIndex = hasIndex,
+        )
+    }
+
+    private suspend fun recompute(
+        snapshot: NoteSnapshot,
+        initialKey: WeaveCacheKey,
+        preloadedFeedback: Map<NotePath, WeaveFeedbackState>?,
+    ) {
+        _uiState.update { it.copy(sheet = WeaveSheetState.Loading, copiedNotice = false) }
+        val feedbackMap = preloadedFeedback ?: withContext(Dispatchers.IO) { feedback.feedbackFor(noteId) }
+        val pool = computeSuggestions(
+            noteId,
+            snapshot.content,
+            semantic,
+            noteIndex,
+        )
+        val resolvedListingVersion = initialKey.listingVersion ?: noteIndex.listing.value?.version
+        cachedPool = pool
+        cachedKey = if (pool.semanticStatus == WeaveSemanticStatus.Failed) {
+            null
+        } else {
+            initialKey.copy(listingVersion = resolvedListingVersion)
+        }
+        pinnedPaths = feedbackMap.filterValues { it == WeaveFeedbackState.Pinned }.keys
+        hiddenPaths = feedbackMap.filterValues { it == WeaveFeedbackState.Hidden }.keys
+        val suggestions = pool.filterAndRank(
+            pinnedPaths = pinnedPaths,
+            hiddenPaths = hiddenPaths,
+            excludeLinked = _uiState.value.excludeLinked,
+        )
+        _uiState.update { it.copy(sheet = WeaveSheetState.Ready(suggestions)) }
     }
 
     fun toggleExcludeLinked() {
@@ -230,7 +324,7 @@ class WeaveViewModel(
         }
     }
 
-    private fun reapplyPool() {
+    private fun reapplyPool(forceReady: Boolean = false) {
         val pool = cachedPool ?: return
         val suggestions = pool.filterAndRank(
             pinnedPaths = pinnedPaths,
@@ -238,10 +332,14 @@ class WeaveViewModel(
             excludeLinked = _uiState.value.excludeLinked,
         )
         _uiState.update { state ->
-            when (val sheet = state.sheet) {
-                is WeaveSheetState.Ready -> state.copy(sheet = WeaveSheetState.Ready(suggestions))
-                is WeaveSheetState.Preview -> state.copy(sheet = sheet.copy(suggestions = suggestions))
-                else -> state
+            if (forceReady) {
+                state.copy(sheet = WeaveSheetState.Ready(suggestions))
+            } else {
+                when (val sheet = state.sheet) {
+                    is WeaveSheetState.Ready -> state.copy(sheet = WeaveSheetState.Ready(suggestions))
+                    is WeaveSheetState.Preview -> state.copy(sheet = sheet.copy(suggestions = suggestions))
+                    else -> state
+                }
             }
         }
     }
