@@ -87,6 +87,9 @@ class DesktopPlatformBindings(
         scope = appScope,
     ),
     val httpClient: HttpClient = createLoomaHttpClient(),
+    val localAiHttpClient: HttpClient = createLoomaHttpClient(
+        readTimeoutSeconds = LOCAL_AI_READ_TIMEOUT_SECONDS,
+    ),
     val localInferenceConfig: () -> DesktopLocalInferenceConfig? = {
         localAiPreferences.currentSettings().toLocalInferenceConfig()
     },
@@ -111,14 +114,14 @@ class DesktopPlatformBindings(
     val builtInSkills: SkillSource by lazy { createBundledSkillSource(appPaths) }
 
     val embeddingRuntime: EmbeddingRuntime = DesktopEmbeddingRuntime(
-        httpClient = httpClient,
+        httpClient = localAiHttpClient,
         configProvider = localEmbeddingConfig,
         delegate = localEmbeddingDelegate,
     )
 
     val localInferenceRuntime: LocalInferenceRuntime = DesktopLocalInferenceRuntime(
         session = localModelSession,
-        httpClient = httpClient,
+        httpClient = localAiHttpClient,
         configProvider = localInferenceConfig,
         delegate = localInferenceDelegate,
     )
@@ -392,8 +395,15 @@ class DesktopPlatformBindings(
             runCatching { indexDatabaseLazy.value.close() }
         }
         runCatching { embeddingRuntime.close() }
+        if (localAiHttpClient !== httpClient) {
+            runCatching { localAiHttpClient.close() }
+        }
         runCatching { httpClient.close() }
         runCatching { systemMemoryMonitor.close() }
+    }
+
+    companion object {
+        const val LOCAL_AI_READ_TIMEOUT_SECONDS: Long = 300L
     }
 }
 
@@ -413,6 +423,9 @@ fun createDesktopGraph(
     appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     appPaths: AppPaths = AppPaths(),
     httpClient: HttpClient = createLoomaHttpClient(),
+    localAiHttpClient: HttpClient = createLoomaHttpClient(
+        readTimeoutSeconds = DesktopPlatformBindings.LOCAL_AI_READ_TIMEOUT_SECONDS,
+    ),
 ): DesktopAppGraph {
     val storage = VaultStorageAccess()
     val provider = DesktopVaultProvider(
@@ -428,6 +441,7 @@ fun createDesktopGraph(
         vaultStorage = storage,
         vaultProvider = provider,
         httpClient = httpClient,
+        localAiHttpClient = localAiHttpClient,
     )
     val graph = LoomaGraph.create(bindings)
     bindings.restorePendingWork(graph)
