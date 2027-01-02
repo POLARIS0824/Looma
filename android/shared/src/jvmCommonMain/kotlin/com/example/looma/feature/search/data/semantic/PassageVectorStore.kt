@@ -10,6 +10,7 @@ import com.example.looma.core.model.NoteRevision
 import com.example.looma.core.model.PassageAnchor
 import com.example.looma.core.model.VaultId
 import com.example.looma.core.note.FileFingerprint
+import com.example.looma.core.storage.checkpointWalBestEffort
 import com.example.looma.feature.search.domain.SemanticChunk
 import java.io.Closeable
 import java.io.File
@@ -77,8 +78,12 @@ class PassageVectorStore(
     override fun close() {
         evictCache()
         dbLock.withLock {
-            connection?.close()
+            val active = connection
             connection = null
+            if (active != null) {
+                active.checkpointWalBestEffort()
+                runCatching { active.close() }
+            }
         }
     }
 

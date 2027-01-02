@@ -6,6 +6,7 @@ import androidx.room.RoomDatabase
 import androidx.room.RoomDatabaseConstructor
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import com.example.looma.core.storage.AppPaths
+import com.example.looma.core.storage.sqliteBusyTimeoutCallback
 import com.example.looma.core.storage.storageIoDispatcher
 
 @Database(
@@ -27,6 +28,7 @@ abstract class SyncDatabase : RoomDatabase() {
             createSyncDatabaseBuilder(appPaths)
                 .setDriver(BundledSQLiteDriver())
                 .setQueryCoroutineContext(storageIoDispatcher)
+                .addCallback(sqliteBusyTimeoutCallback())
                 .build()
     }
 }
