@@ -5,6 +5,7 @@ import com.example.looma.core.index.NoteIndex
 import com.example.looma.core.index.NoteListing
 import com.example.looma.core.localmodel.LocalModelBusyException
 import com.example.looma.core.model.Vault
+import com.example.looma.core.model.VaultId
 import com.example.looma.core.vault.VaultProvider
 import com.example.looma.feature.search.api.NoteSearch
 import com.example.looma.feature.search.api.NoteSearchHit
@@ -23,6 +24,9 @@ class NoteSearchGateway(
     private val keywordSearcher: KeywordSearcher,
     private val semanticSearch: SemanticSearchRepository?,
 ) : NoteSearch {
+    private val listingStateLock = Any()
+    private var lastReconciledListing: ReconciledListingKey? = null
+
     override suspend fun keyword(query: String, limit: Int): NoteSearchOutcome {
         val keyword = query.trim()
         if (keyword.isEmpty() || limit <= 0) return NoteSearchOutcome.Found(emptyList())
@@ -31,9 +35,27 @@ class NoteSearchGateway(
             val listing = listingFor(vault)
             val candidates = listing.items.filter { it.id.vaultId == vault.id }
             val byId = candidates.associateBy { it.id }
-            val hits = keywordSearcher.search(keyword, candidates, limit)
+            val listingKey = ReconciledListingKey(
+                vaultId = vault.id,
+                rootPath = vault.rootPath,
+                version = listing.version,
+            )
+            val needsReconcile = synchronized(listingStateLock) {
+                lastReconciledListing != listingKey
+            }
+            val reconcileMode = if (needsReconcile) {
+                KeywordReconcileMode.ALWAYS
+            } else {
+                KeywordReconcileMode.IF_UNRECONCILED
+            }
+            val hits = keywordSearcher.search(keyword, candidates, limit, reconcileMode)
             if (vaults.requireCurrentVault().id != vault.id) {
                 return NoteSearchOutcome.Unavailable(NoteSearchUnavailable.VAULT_CHANGED)
+            }
+            if (needsReconcile && keyword.length >= KeywordFtsStore.MIN_FTS_QUERY_LENGTH) {
+                synchronized(listingStateLock) {
+                    lastReconciledListing = listingKey
+                }
             }
             NoteSearchOutcome.Found(
                 hits.mapNotNull { hit ->
@@ -106,4 +128,10 @@ class NoteSearchGateway(
         if (cached != null) return cached
         return noteIndex.refresh()
     }
+
+    private data class ReconciledListingKey(
+        val vaultId: VaultId,
+        val rootPath: String,
+        val version: Long?,
+    )
 }

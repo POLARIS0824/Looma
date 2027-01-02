@@ -214,6 +214,7 @@ class LoomaGraph(
     fun evictSearchCaches() {
         if (semanticSearchLazy.isInitialized()) semanticSearchLazy.value?.evictCache()
         if (keywordFtsStoreLazy.isInitialized()) keywordFtsStoreLazy.value?.evictCache()
+        if (keywordSearcherLazy.isInitialized()) keywordSearcherLazy.value.clearReconciliationState()
     }
 
     override fun close() {
