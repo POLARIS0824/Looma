@@ -6,8 +6,6 @@ import com.sun.jna.platform.win32.Kernel32
 import com.sun.jna.platform.win32.WinCrypt
 import java.io.File
 import java.io.IOException
-import java.nio.file.Files
-import java.nio.file.attribute.PosixFilePermission
 import java.security.GeneralSecurityException
 import java.security.SecureRandom
 import java.util.Base64
@@ -172,27 +170,24 @@ actual object CredentialCipher {
         cachedFallbackMasterKey?.let { return it }
         return synchronized(keyLock) {
             cachedFallbackMasterKey?.let { return it }
-            val keyFile = File(AppPaths.defaultDesktopAppDataDir(), MASTER_KEY_FILE)
-            val loaded = if (keyFile.isFile) {
-                runCatching { keyFile.readBytes() }.getOrNull()?.takeIf { it.size == MASTER_KEY_BYTES }
-            } else {
-                null
-            }
-            val master = loaded ?: ByteArray(MASTER_KEY_BYTES).also { generated ->
-                secureRandom.nextBytes(generated)
-                runCatching {
-                    keyFile.parentFile?.mkdirs()
-                    keyFile.writeBytes(generated)
-                    runCatching {
-                        Files.setPosixFilePermissions(
-                            keyFile.toPath(),
-                            setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE),
-                        )
-                    }
-                }
-            }
+            val master = loadOrCreateFallbackMasterKey(AppPaths.defaultDesktopAppDataDir())
             cachedFallbackMasterKey = master
             master
         }
+    }
+
+    internal fun loadOrCreateFallbackMasterKey(appDataDir: File): ByteArray {
+        PosixOwnerOnlyFiles.ensureOwnerOnlyDirectory(appDataDir)
+        val keyFile = File(appDataDir, MASTER_KEY_FILE)
+        if (keyFile.isFile) {
+            PosixOwnerOnlyFiles.ensureOwnerOnlyFilePermissions(keyFile)
+            val existing = keyFile.readBytes()
+            if (existing.size == MASTER_KEY_BYTES) {
+                return existing
+            }
+        }
+        val generated = ByteArray(MASTER_KEY_BYTES).also(secureRandom::nextBytes)
+        PosixOwnerOnlyFiles.writeAtomicallyOwnerOnly(keyFile, generated)
+        return generated
     }
 }

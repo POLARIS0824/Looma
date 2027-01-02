@@ -2,6 +2,7 @@ package com.example.looma.desktop
 
 import com.example.looma.core.localmodel.DesktopSystemMemoryMonitor
 import com.example.looma.core.localmodel.SystemMemoryMonitor
+import com.example.looma.core.security.PosixOwnerOnlyFiles
 import com.example.looma.core.storage.AppPaths
 import com.example.looma.core.work.DesktopWorkRunner
 import com.example.looma.core.work.UniqueWorkPolicy
@@ -15,6 +16,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
+import java.nio.file.attribute.PosixFilePermissions
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -72,6 +74,55 @@ class DesktopSingleInstanceAndShutdownTest {
             (reacquired as SingleInstanceResult.Primary).guard.close()
         } finally {
             baseDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun primaryEnforcesOwnerOnlyPosixPermissionsOnBaseDirAndActivationFile() {
+        val root = Files.createTempDirectory("looma-single-instance-perms").toFile()
+        try {
+            val baseDir = File(root, "Looma")
+            val primary = (DesktopSingleInstanceGuard.tryAcquireOrActivate(baseDir) as SingleInstanceResult.Primary).guard
+            try {
+                val activationFile = File(baseDir, DesktopSingleInstanceGuard.ACTIVATION_FILE_NAME)
+                assertTrue(activationFile.isFile)
+                assertTrue(baseDir.listFiles().orEmpty().none { it.name.endsWith(".tmp") })
+                if (PosixOwnerOnlyFiles.isPosixFileSystem(baseDir.toPath())) {
+                    assertEquals(
+                        PosixFilePermissions.fromString("rwx------"),
+                        Files.getPosixFilePermissions(baseDir.toPath()),
+                    )
+                    assertEquals(
+                        PosixFilePermissions.fromString("rw-------"),
+                        Files.getPosixFilePermissions(activationFile.toPath()),
+                    )
+                }
+            } finally {
+                primary.close()
+            }
+
+            if (PosixOwnerOnlyFiles.isPosixFileSystem(baseDir.toPath())) {
+                Files.setPosixFilePermissions(
+                    baseDir.toPath(),
+                    PosixFilePermissions.fromString("rwxr-xr-x"),
+                )
+                val reacquired = (DesktopSingleInstanceGuard.tryAcquireOrActivate(baseDir) as SingleInstanceResult.Primary).guard
+                try {
+                    assertEquals(
+                        PosixFilePermissions.fromString("rwx------"),
+                        Files.getPosixFilePermissions(baseDir.toPath()),
+                    )
+                    val activationFile = File(baseDir, DesktopSingleInstanceGuard.ACTIVATION_FILE_NAME)
+                    assertEquals(
+                        PosixFilePermissions.fromString("rw-------"),
+                        Files.getPosixFilePermissions(activationFile.toPath()),
+                    )
+                } finally {
+                    reacquired.close()
+                }
+            }
+        } finally {
+            root.deleteRecursively()
         }
     }
 
