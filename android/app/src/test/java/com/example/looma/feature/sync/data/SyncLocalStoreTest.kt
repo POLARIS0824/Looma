@@ -8,10 +8,14 @@ import com.example.looma.feature.sync.domain.SyncSkippedItem
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.nio.file.FileSystemException
+import java.nio.file.Files
+import java.nio.file.Path
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -68,6 +72,86 @@ class SyncLocalStoreTest {
         assertFalse(result.complete)
         val expectedPath = SyncRelativePath((1 until SyncFileFilter.MAX_SYNC_DEPTH).joinToString("/") { "d$it" } + "/at-limit.md")
         assertEquals(setOf(expectedPath), result.files.keys)
+    }
+
+    @Test
+    fun `scanLocalFiles skips file symlinks, directory symlinks, dangling symlinks, and hidden entries`() {
+        val outside = temporaryFolder.newFolder("outside")
+        val outsideFile = File(outside, "secret.md").apply { writeText("outside") }
+        val outsideDir = File(outside, "linked-dir").apply {
+            mkdirs()
+            File(this, "leak.md").writeText("leak")
+        }
+
+        val alpha = writeVaultFile("notes/alpha.md", "alpha")
+        writeVaultFile("notes/beta.md", "beta")
+        writeVaultFile("notes/draft.tmp", "temp")
+        writeVaultFile("a/b/c/note.md", "nested")
+        writeVaultFile(".looma/trash/deleted.md", "trashed")
+        writeVaultFile(".hidden-file.md", "hidden")
+        writeVaultFile(".hidden-dir/nested.md", "hidden-nested")
+
+        createSymlinkOrSkip(File(root, "notes/link-to-inside.md").toPath(), alpha.toPath())
+        createSymlinkOrSkip(File(root, "notes/link-to-outside.md").toPath(), outsideFile.toPath())
+        createSymlinkOrSkip(File(root, "link-to-notes-dir").toPath(), File(root, "notes").toPath())
+        createSymlinkOrSkip(File(root, "link-to-outside-dir").toPath(), outsideDir.toPath())
+        createSymlinkOrSkip(File(root, "notes/dangling-link.md").toPath(), File(outside, "missing.md").toPath())
+        createSymlinkOrSkip(File(root, ".hidden-link.md").toPath(), outsideFile.toPath())
+
+        val result = SyncLocalStore.scanLocalFiles(root) {}
+
+        assertTrue(result.complete)
+        assertEquals(
+            listOf(
+                SyncRelativePath("notes/alpha.md"),
+                SyncRelativePath("notes/beta.md"),
+                SyncRelativePath("a/b/c/note.md"),
+            ),
+            result.files.keys.toList(),
+        )
+        assertEquals(
+            listOf(SyncSkippedItem("notes/draft.tmp", SyncSkipReason.InvalidPath)),
+            result.skipped,
+        )
+    }
+
+    @Test
+    fun `scanLocalFiles scans deeply nested vault of 1000 files accurately`() {
+        val branchCount = 20
+        val depthLevels = 15
+        val filesPerBranch = 50
+        val expectedOrder = mutableListOf<SyncRelativePath>()
+
+        writeVaultFile(".looma/state/cache.json", "{}")
+        for (b in 0 until branchCount) {
+            val branchPrefix = "branch-${b.toString().padStart(2, '0')}"
+            val nestedDirs = (1..depthLevels).joinToString("/") { "l${it.toString().padStart(2, '0')}" }
+            val dirPath = "$branchPrefix/$nestedDirs"
+            val leafDir = File(root, dirPath)
+            assertTrue(leafDir.mkdirs())
+            for (f in 0 until filesPerBranch) {
+                val fileName = "note-${f.toString().padStart(2, '0')}.md"
+                File(leafDir, fileName).writeText("# Note $b-$f\n")
+                expectedOrder += SyncRelativePath("$dirPath/$fileName")
+            }
+        }
+
+        val warmup = SyncLocalStore.scanLocalFiles(root) {}
+        assertTrue(warmup.complete)
+        assertEquals(branchCount * filesPerBranch, warmup.files.size)
+
+        val iterations = 5
+        val startNanos = System.nanoTime()
+        var lastResult = warmup
+        repeat(iterations) {
+            lastResult = SyncLocalStore.scanLocalFiles(root) {}
+        }
+        val avgMillis = (System.nanoTime() - startNanos) / iterations / 1_000_000.0
+        println("scanLocalFiles(1000 files, depth=${depthLevels + 2}) avg=${"%.2f".format(avgMillis)} ms")
+
+        assertTrue(lastResult.complete)
+        assertTrue(lastResult.skipped.isEmpty())
+        assertEquals(expectedOrder, lastResult.files.keys.toList())
     }
 
     @Test
@@ -246,4 +330,16 @@ class SyncLocalStoreTest {
 
     private fun sha256Of(content: String): String =
         S3RequestSigner.sha256Hex(content.toByteArray(Charsets.UTF_8))
+
+    private fun createSymlinkOrSkip(link: Path, target: Path) {
+        try {
+            Files.createSymbolicLink(link, target)
+        } catch (e: Exception) {
+            val isWindows = System.getProperty("os.name")?.contains("Windows", ignoreCase = true) == true
+            if (isWindows && (e is UnsupportedOperationException || e is FileSystemException)) {
+                assumeTrue("Symlinks unavailable on Windows: ${e.message}", false)
+            }
+            throw e
+        }
+    }
 }
