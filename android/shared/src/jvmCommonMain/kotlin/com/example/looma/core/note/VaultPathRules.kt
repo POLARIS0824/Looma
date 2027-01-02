@@ -209,6 +209,14 @@ internal class VaultPathRules(
             .toList()
     }
 
+    fun trashRecord(trashId: String): TrashRecord? {
+        if (!UUID_PATTERN.matches(trashId)) return null
+        val trashDir = trashDirectory(create = false) ?: return null
+        val metaFile = File(trashDir, "$trashId$META_SUFFIX")
+        if (Files.isSymbolicLink(metaFile.toPath()) || !metaFile.isFile || !metaFile.isInside(rootDir)) return null
+        return readTrashRecord(trashDir, metaFile)
+    }
+
     fun restore(record: TrashRecord): File {
         if (Files.isSymbolicLink(record.file.toPath()) || Files.isSymbolicLink(record.metaFile.toPath())) {
             throw VaultFileException(VaultFileFailure.INVALID_PATH)

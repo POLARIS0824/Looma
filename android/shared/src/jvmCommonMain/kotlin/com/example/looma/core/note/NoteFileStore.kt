@@ -215,11 +215,10 @@ internal class NoteFileStore(private val vault: Vault) {
         trashIds: List<String>,
         action: (TrashRecord) -> T,
     ): Pair<List<T>, TrashBulkOutcome> {
-        val records = rules.trashed().associateBy { it.trashId }
         val results = mutableListOf<T>()
         var failed = 0
         for (trashId in trashIds) {
-            val record = records[trashId]
+            val record = rules.trashRecord(trashId)
             if (record == null) {
                 failed++
                 continue
