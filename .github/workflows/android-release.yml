@@ -109,9 +109,12 @@ jobs:
           path: android/dist-android/
 
   release-windows:
-    name: Build Windows MSI and EXE installers
+    name: Build signed Windows MSI and EXE installers
     runs-on: windows-latest
     timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
     env:
       TAG: ${{ github.event.inputs.tag || github.ref_name }}
     steps:
@@ -146,14 +149,14 @@ jobs:
         with:
           cache-read-only: true
 
-      - name: Run desktop tests, checks, and build Windows distributable
+      - name: Run desktop tests, checks, and build Windows release distributable
         shell: pwsh
-        run: .\gradlew.bat :shared:desktopTest :desktopApp:test verifyTypography verifyFeatureBoundaries :desktopApp:createDistributable --stacktrace
+        run: .\gradlew.bat :shared:desktopTest :desktopApp:test verifyTypography verifyFeatureBoundaries :desktopApp:createReleaseDistributable --stacktrace
 
       - name: Verify embedded PE manifest in Looma.exe (longPathAware, PerMonitorV2)
         shell: pwsh
         run: |
-          $exePath = Resolve-Path "desktopApp\build\compose\binaries\main\app\Looma\Looma.exe"
+          $exePath = Resolve-Path "desktopApp\build\compose\binaries\main-release\app\Looma\Looma.exe"
           $mt = Get-Command mt.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
           if (-not $mt) {
             $mt = Get-ChildItem -Path "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\mt.exe" -ErrorAction SilentlyContinue |
@@ -178,10 +181,10 @@ jobs:
             throw "Embedded manifest in $exePath does not declare PerMonitorV2 dpiAwareness"
           }
 
-      - name: Smoke-test packaged Looma.exe (TLS, memory monitor, SQLite, DPAPI, locale data)
+      - name: Smoke-test packaged release Looma.exe
         shell: pwsh
         run: |
-          $exePath = Resolve-Path "desktopApp\build\compose\binaries\main\app\Looma\Looma.exe"
+          $exePath = Resolve-Path "desktopApp\build\compose\binaries\main-release\app\Looma\Looma.exe"
           $logPath = Join-Path $env:RUNNER_TEMP "looma-smoke-test.log"
           if (Test-Path $logPath) { Remove-Item $logPath -Force }
           try {
@@ -202,28 +205,121 @@ jobs:
             Write-Host "::error::$msg"
             throw $msg
           }
-          if ($logContent -notmatch '\[PASS\] locale-data') {
-            $msg = "Smoke-test log did not record [PASS] locale-data"
-            Write-Host "::error::$msg"
-            throw $msg
+          $requiredChecks = @(
+            'tls-and-ec',
+            'system-memory-monitor',
+            'room-sqlite-index-db',
+            'credential-cipher',
+            'locale-data',
+            'bundled-skills',
+            'sqlite-memory-fts5',
+            'passage-vector-store',
+            'desktop-app-graph'
+          )
+          foreach ($checkName in $requiredChecks) {
+            if ($logContent -notmatch "\[PASS\] $([regex]::Escape($checkName))\b") {
+              $msg = "Smoke-test log did not record [PASS] $checkName"
+              Write-Host "::error::$msg"
+              throw $msg
+            }
           }
 
-      - name: Package Windows MSI and EXE installers
+      - name: Validate Azure Trusted Signing configuration
         shell: pwsh
-        run: .\gradlew.bat :desktopApp:packageMsi :desktopApp:packageExe --stacktrace
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          AZURE_TRUSTED_SIGNING_ENDPOINT: ${{ vars.AZURE_TRUSTED_SIGNING_ENDPOINT || secrets.AZURE_TRUSTED_SIGNING_ENDPOINT }}
+          AZURE_TRUSTED_SIGNING_ACCOUNT_NAME: ${{ vars.AZURE_TRUSTED_SIGNING_ACCOUNT_NAME || secrets.AZURE_TRUSTED_SIGNING_ACCOUNT_NAME }}
+          AZURE_TRUSTED_SIGNING_CERT_PROFILE_NAME: ${{ vars.AZURE_TRUSTED_SIGNING_CERT_PROFILE_NAME || secrets.AZURE_TRUSTED_SIGNING_CERT_PROFILE_NAME }}
+        run: |
+          $required = @(
+            'AZURE_CLIENT_ID',
+            'AZURE_TENANT_ID',
+            'AZURE_SUBSCRIPTION_ID',
+            'AZURE_TRUSTED_SIGNING_ENDPOINT',
+            'AZURE_TRUSTED_SIGNING_ACCOUNT_NAME',
+            'AZURE_TRUSTED_SIGNING_CERT_PROFILE_NAME'
+          )
+          $missing = $required | Where-Object { [string]::IsNullOrWhiteSpace((Get-Item "env:$_" -ErrorAction SilentlyContinue).Value) }
+          if ($missing.Count -gt 0) {
+            Write-Host "::error::Missing Azure Trusted Signing configuration: $($missing -join ', ')"
+            exit 1
+          }
 
-      - name: Collect Windows installers
+      - name: Log in to Azure (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Sign Looma.exe in release appImage with Azure Trusted Signing
+        uses: azure/trusted-signing-action@v0.5.1
+        with:
+          endpoint: ${{ vars.AZURE_TRUSTED_SIGNING_ENDPOINT || secrets.AZURE_TRUSTED_SIGNING_ENDPOINT }}
+          trusted-signing-account-name: ${{ vars.AZURE_TRUSTED_SIGNING_ACCOUNT_NAME || secrets.AZURE_TRUSTED_SIGNING_ACCOUNT_NAME }}
+          certificate-profile-name: ${{ vars.AZURE_TRUSTED_SIGNING_CERT_PROFILE_NAME || secrets.AZURE_TRUSTED_SIGNING_CERT_PROFILE_NAME }}
+          files: android/desktopApp/build/compose/binaries/main-release/app/Looma/Looma.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      - name: Package Windows release MSI and EXE installers
+        shell: pwsh
+        run: .\gradlew.bat :desktopApp:packageReleaseMsi :desktopApp:packageReleaseExe -x :desktopApp:createReleaseDistributable --stacktrace
+
+      - name: Collect Windows release installers
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist-windows | Out-Null
-          $msi = Get-ChildItem -Path desktopApp/build/compose/binaries/main/msi -Filter '*.msi' | Select-Object -First 1
-          $exe = Get-ChildItem -Path desktopApp/build/compose/binaries/main/exe -Filter '*.exe' | Select-Object -First 1
+          $msi = Get-ChildItem -Path desktopApp/build/compose/binaries/main-release/msi -Filter '*.msi' | Select-Object -First 1
+          $exe = Get-ChildItem -Path desktopApp/build/compose/binaries/main-release/exe -Filter '*.exe' | Select-Object -First 1
           if (-not $msi -or -not $exe) {
-            Write-Error "Expected both MSI and EXE installers in desktopApp/build/compose/binaries/main/"
+            Write-Error "Expected both MSI and EXE installers in desktopApp/build/compose/binaries/main-release/"
             exit 1
           }
           Copy-Item $msi.FullName "dist-windows/Looma-$($env:VERSION)-windows-x64.msi"
           Copy-Item $exe.FullName "dist-windows/Looma-$($env:VERSION)-windows-x64.exe"
+
+      - name: Sign Windows release MSI and EXE installers with Azure Trusted Signing
+        uses: azure/trusted-signing-action@v0.5.1
+        with:
+          endpoint: ${{ vars.AZURE_TRUSTED_SIGNING_ENDPOINT || secrets.AZURE_TRUSTED_SIGNING_ENDPOINT }}
+          trusted-signing-account-name: ${{ vars.AZURE_TRUSTED_SIGNING_ACCOUNT_NAME || secrets.AZURE_TRUSTED_SIGNING_ACCOUNT_NAME }}
+          certificate-profile-name: ${{ vars.AZURE_TRUSTED_SIGNING_CERT_PROFILE_NAME || secrets.AZURE_TRUSTED_SIGNING_CERT_PROFILE_NAME }}
+          files: android/dist-windows/Looma-${{ env.VERSION }}-windows-x64.msi,android/dist-windows/Looma-${{ env.VERSION }}-windows-x64.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      - name: Verify Authenticode signatures on Looma.exe, MSI, and EXE installers
+        shell: pwsh
+        run: |
+          $signtool = Get-Command signtool.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
+          if (-not $signtool) {
+            $signtool = Get-ChildItem -Path "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue |
+              Sort-Object FullName -Descending |
+              Select-Object -First 1 -ExpandProperty FullName
+          }
+          if (-not $signtool) {
+            throw "Could not locate Windows SDK signtool.exe to verify Authenticode signatures"
+          }
+          $targets = @(
+            (Resolve-Path "desktopApp\build\compose\binaries\main-release\app\Looma\Looma.exe").Path,
+            (Resolve-Path "dist-windows\Looma-$($env:VERSION)-windows-x64.msi").Path,
+            (Resolve-Path "dist-windows\Looma-$($env:VERSION)-windows-x64.exe").Path
+          )
+          foreach ($target in $targets) {
+            Write-Host "Verifying signature for $target"
+            & $signtool verify /pa /v $target
+            if ($LASTEXITCODE -ne 0) {
+              $msg = "signtool verify /pa /v failed for $target (exit code $LASTEXITCODE)"
+              Write-Host "::error::$msg"
+              throw $msg
+            }
+          }
 
       - name: Upload Windows release artifacts
         uses: actions/upload-artifact@v4

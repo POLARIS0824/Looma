@@ -60,6 +60,10 @@ class DesktopSmokeTestTest {
             assertTrue("Expected Room SQLite check in log:\n$content", content.contains("[PASS] room-sqlite-index-db"))
             assertTrue("Expected CredentialCipher check in log:\n$content", content.contains("[PASS] credential-cipher"))
             assertTrue("Expected locale data check in log:\n$content", content.contains("[PASS] locale-data"))
+            assertTrue("Expected bundled skills check in log:\n$content", content.contains("[PASS] bundled-skills"))
+            assertTrue("Expected SQLite memory FTS5 check in log:\n$content", content.contains("[PASS] sqlite-memory-fts5"))
+            assertTrue("Expected PassageVectorStore check in log:\n$content", content.contains("[PASS] passage-vector-store"))
+            assertTrue("Expected DesktopAppGraph check in log:\n$content", content.contains("[PASS] desktop-app-graph"))
         } finally {
             if (original == null) {
                 System.clearProperty("java.net.useSystemProxies")
