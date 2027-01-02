@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.example.looma.core.localmodel.DesktopEmbeddingConfig
+import com.example.looma.core.localmodel.DesktopLocalAiUrlValidator
 import com.example.looma.core.localmodel.EmbeddingRuntime
 import com.example.looma.core.security.CredentialCipher
 import com.example.looma.core.storage.AppPaths
@@ -113,14 +114,28 @@ class DesktopLocalAiPreferences(
     }
 
     suspend fun save(updated: DesktopLocalAiSettings): Unit = withContext(Dispatchers.IO) {
+        val inferenceBaseUrl = updated.inferenceBaseUrl.trim().let { url ->
+            if (url.isEmpty()) {
+                ""
+            } else {
+                DesktopLocalAiUrlValidator.validateBaseUrl(url, "Inference base URL").getOrThrow()
+            }
+        }
+        val embeddingBaseUrl = updated.embeddingBaseUrl.trim().let { url ->
+            if (url.isEmpty()) {
+                ""
+            } else {
+                DesktopLocalAiUrlValidator.validateBaseUrl(url, "Embedding base URL").getOrThrow()
+            }
+        }
         writeVersion.incrementAndGet()
         val previous = mutableSettings.value
         val sanitized = updated.copy(
-            inferenceBaseUrl = updated.inferenceBaseUrl.trim(),
+            inferenceBaseUrl = inferenceBaseUrl,
             inferenceApiKey = updated.inferenceApiKey.trim(),
             inferenceModelIdOverride = updated.inferenceModelIdOverride.trim(),
             inferenceThinkingModels = updated.inferenceThinkingModels.trim(),
-            embeddingBaseUrl = updated.embeddingBaseUrl.trim(),
+            embeddingBaseUrl = embeddingBaseUrl,
             embeddingModelId = updated.embeddingModelId.trim(),
             embeddingApiKey = updated.embeddingApiKey.trim(),
             embeddingDimensions = updated.embeddingDimensions.takeIf { it > 0 } ?: EmbeddingRuntime.DIMENSIONS,

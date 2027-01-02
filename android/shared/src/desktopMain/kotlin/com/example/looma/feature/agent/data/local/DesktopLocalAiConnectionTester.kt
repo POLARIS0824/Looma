@@ -1,6 +1,7 @@
 package com.example.looma.feature.agent.data.local
 
 import com.example.looma.core.localmodel.DesktopEmbeddingConfig
+import com.example.looma.core.localmodel.DesktopLocalAiUrlValidator
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -34,13 +35,13 @@ object DesktopLocalAiConnectionTester {
         httpClient: HttpClient,
         config: DesktopLocalInferenceConfig,
     ): Result<String> = withContext(Dispatchers.IO) {
-        val baseUrl = config.baseUrl.trim().trimEnd('/')
-        val apiKey = config.apiKey.trim()
-        if (!isValidHttpUrl(baseUrl)) {
-            return@withContext Result.failure(
-                IllegalArgumentException("Inference base URL must start with http:// or https://"),
-            )
+        val baseUrl = DesktopLocalAiUrlValidator.validateBaseUrl(
+            config.baseUrl,
+            "Inference base URL",
+        ).getOrElse { error ->
+            return@withContext Result.failure(error)
         }
+        val apiKey = config.apiKey.trim()
         try {
             val modelsResponse = httpClient.get("$baseUrl/models") {
                 if (apiKey.isNotEmpty()) {
@@ -121,14 +122,14 @@ object DesktopLocalAiConnectionTester {
         httpClient: HttpClient,
         config: DesktopEmbeddingConfig,
     ): Result<DesktopEmbeddingConnectionCheck> = withContext(Dispatchers.IO) {
-        val baseUrl = config.baseUrl.trim().trimEnd('/')
+        val baseUrl = DesktopLocalAiUrlValidator.validateBaseUrl(
+            config.baseUrl,
+            "Embedding base URL",
+        ).getOrElse { error ->
+            return@withContext Result.failure(error)
+        }
         val modelId = config.modelId.trim()
         val apiKey = config.apiKey.trim()
-        if (!isValidHttpUrl(baseUrl)) {
-            return@withContext Result.failure(
-                IllegalArgumentException("Embedding base URL must start with http:// or https://"),
-            )
-        }
         if (modelId.isEmpty()) {
             return@withContext Result.failure(
                 IllegalArgumentException("Embedding model ID is required"),
@@ -179,9 +180,6 @@ object DesktopLocalAiConnectionTester {
             )
         }
     }
-
-    private fun isValidHttpUrl(url: String): Boolean =
-        url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)
 
     private fun parseModelCount(body: String): Int? = runCatching {
         val root = json.parseToJsonElement(body) as? JsonObject ?: return null

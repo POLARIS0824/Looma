@@ -26,6 +26,8 @@ import com.example.looma.feature.agent.data.memory.SqliteMemoryService
 import com.example.looma.feature.agent.data.provider.AgentModelFactory
 import com.example.looma.feature.agent.data.session.AgentSessionDatabase
 import com.example.looma.feature.agent.data.session.KmpRoomSessionService
+import com.example.looma.feature.agent.domain.AgentFailure
+import com.example.looma.feature.agent.domain.ModelRequestException
 import com.example.looma.feature.agent.domain.ThinkingEffort
 import com.example.looma.feature.search.api.NoteSearch
 import com.example.looma.feature.search.api.NoteSearchOutcome
@@ -64,9 +66,11 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -559,6 +563,139 @@ class DesktopAiRuntimeTest {
             }
         } finally {
             memoryService.close()
+            client.close()
+        }
+    }
+
+    @Test
+    fun desktopRuntimesAllowLoopbackHttpAndRemoteHttpsEndpoints() = runTest {
+        val allowedUrls = listOf(
+            "http://127.0.0.1:11434/v1",
+            "http://localhost:11434/v1",
+            "http://LOCALHOST:11434/v1",
+            "http://[::1]:11434/v1",
+            "https://example.com/v1",
+        )
+        val session = LocalModelSession(StaticMemoryMonitor())
+        val client = HttpClient(
+            MockEngine { request ->
+                if (request.url.encodedPath.endsWith("/chat/completions")) {
+                    respond(
+                        content = "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n",
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(HttpHeaders.ContentType, ContentType.Text.EventStream.toString()),
+                    )
+                } else {
+                    respond(
+                        content = """{"data":[{"embedding":[1.0,0.0,0.0,0.0]}]}""",
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                    )
+                }
+            },
+        )
+        val request = LocalInferenceRequest(
+            modelId = "gemma-local",
+            systemInstruction = null,
+            history = emptyList(),
+            lastMessage = LocalInferenceMessage(LocalInferenceRole.USER, "hi"),
+            effort = ThinkingEffort.OFF,
+            toolDescriptions = emptyList(),
+        )
+        try {
+            for (url in allowedUrls) {
+                val infRuntime = DesktopLocalInferenceRuntime(
+                    session = session,
+                    httpClient = client,
+                    configProvider = { DesktopLocalInferenceConfig(baseUrl = url, apiKey = "sk-test-inert") },
+                )
+                val chunks = infRuntime.stream(request).toList()
+                assertEquals("ok", chunks.joinToString("") { it.text })
+
+                val embRuntime = DesktopEmbeddingRuntime(
+                    httpClient = client,
+                    configProvider = {
+                        DesktopEmbeddingConfig(
+                            baseUrl = url,
+                            modelId = "test-embed",
+                            apiKey = "sk-test-inert",
+                            dimensions = 4,
+                        )
+                    },
+                )
+                assertTrue("Expected embedding runtime ready for $url", embRuntime.isReady)
+                val vector = embRuntime.document("hello", "Note")
+                assertEquals(4, vector.size)
+            }
+        } finally {
+            client.close()
+        }
+    }
+
+    @Test
+    fun desktopRuntimesRejectRemoteHttpAndMalformedUrlsWithoutSendingRequests() = runTest {
+        val rejectedUrls = listOf(
+            "http://198.51.100.10:8080/v1",
+            "http://user:pass@localhost:11434/v1",
+            "https://example.com/v1?x=1",
+            "https://example.com/v1#frag",
+            "ftp://localhost:11434/v1",
+            "file:///etc/passwd",
+        )
+        val session = LocalModelSession(StaticMemoryMonitor())
+        val requestCount = AtomicInteger(0)
+        val client = HttpClient(
+            MockEngine { _ ->
+                requestCount.incrementAndGet()
+                respond(
+                    content = """{"data":[{"embedding":[1.0,0.0,0.0,0.0]}]}""",
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                )
+            },
+        )
+        val request = LocalInferenceRequest(
+            modelId = "gemma-local",
+            systemInstruction = null,
+            history = emptyList(),
+            lastMessage = LocalInferenceMessage(LocalInferenceRole.USER, "CANARY_NOTE_PLAINTEXT_MARKER"),
+            effort = ThinkingEffort.OFF,
+            toolDescriptions = emptyList(),
+        )
+        try {
+            for (url in rejectedUrls) {
+                val infRuntime = DesktopLocalInferenceRuntime(
+                    session = session,
+                    httpClient = client,
+                    configProvider = { DesktopLocalInferenceConfig(baseUrl = url, apiKey = "sk-test-inert-inf") },
+                )
+                try {
+                    infRuntime.stream(request).toList()
+                    fail("Expected DesktopLocalInferenceRuntime.stream to reject $url")
+                } catch (error: ModelRequestException) {
+                    assertEquals(AgentFailure.INVALID_CONFIGURATION, error.failure)
+                }
+
+                val embRuntime = DesktopEmbeddingRuntime(
+                    httpClient = client,
+                    configProvider = {
+                        DesktopEmbeddingConfig(
+                            baseUrl = url,
+                            modelId = "test-embed",
+                            apiKey = "sk-test-inert-emb",
+                            dimensions = 4,
+                        )
+                    },
+                )
+                assertFalse("Expected embedding runtime not ready for $url", embRuntime.isReady)
+                try {
+                    embRuntime.document("CANARY_NOTE_PLAINTEXT_MARKER", "Private Note")
+                    fail("Expected DesktopEmbeddingRuntime.document to reject $url")
+                } catch (_: IllegalArgumentException) {
+                }
+            }
+            assertEquals(0, requestCount.get())
+        } finally {
             client.close()
         }
     }

@@ -42,7 +42,9 @@ class DesktopEmbeddingRuntime(
         get() {
             if (delegate != null) return delegate.isReady
             val config = configProvider() ?: return false
-            return httpClient != null && config.baseUrl.isNotBlank() && config.modelId.isNotBlank()
+            return httpClient != null &&
+                DesktopLocalAiUrlValidator.isValidBaseUrl(config.baseUrl) &&
+                config.modelId.isNotBlank()
         }
 
     override suspend fun query(text: String): FloatArray {
@@ -64,7 +66,11 @@ class DesktopEmbeddingRuntime(
         val client = httpClient ?: throw IllegalStateException("Desktop embedding HTTP client is not configured")
         val config = configProvider()?.takeIf { it.baseUrl.isNotBlank() && it.modelId.isNotBlank() }
             ?: throw IllegalStateException("Desktop embedding runtime is not configured")
-        val url = "${config.baseUrl.trimEnd('/')}/embeddings"
+        val baseUrl = DesktopLocalAiUrlValidator.validateBaseUrl(
+            config.baseUrl,
+            "Embedding base URL",
+        ).getOrThrow()
+        val url = "$baseUrl/embeddings"
         val payload = buildJsonObject {
             put("model", config.modelId)
             put("input", input)
