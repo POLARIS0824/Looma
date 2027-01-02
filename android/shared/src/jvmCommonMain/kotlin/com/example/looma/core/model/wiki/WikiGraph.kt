@@ -22,16 +22,19 @@ data class WikiContext(
     private val notes: List<WikiNote> = emptyList(),
     private val byPath: Map<String, WikiNote>? = null,
     private val byName: Map<String, List<WikiNote>>? = null,
+    private val bySuffix: Map<String, List<WikiNote>>? = null,
+    private val byExactPath: Map<NotePath, NoteId>? = null,
 ) {
     fun localNote(destination: String): NoteId? {
         val path = LocalNoteLink.resolve(sourcePath ?: return null, destination) ?: return null
+        if (byExactPath != null) return byExactPath[path]
         return notes.firstOrNull { it.id.path == path }?.id
     }
 
     fun resolve(target: String): NoteId? {
         targets[normalizeWikiName(target)]?.let { return it }
         val from = sourcePath ?: return null
-        return resolveWikiTarget(target, from, notes, byPath, byName)
+        return resolveWikiTarget(target, from, notes, byPath, byName, bySuffix)
     }
 
     companion object {
@@ -49,17 +52,32 @@ class WikiGraph(
 ) {
     private val byPath: Map<String, WikiNote>
     private val byName: Map<String, List<WikiNote>>
+    private val bySuffix: Map<String, List<WikiNote>>
+    private val byExactPath: Map<NotePath, NoteId>
     private val all: List<WikiNote>
     private val titles: Map<NoteId, String>
 
     init {
         val sorted = notes.sortedWith(compareBy({ it.id.path.relativePath.length }, { it.id.path.relativePath }))
-        byPath = buildMap(sorted.size) {
-            for (note in sorted) {
-                val key = normalizeWikiName(note.id.path.relativePath)
-                if (key.isNotEmpty()) getOrPut(key) { note }
+        val pathMap = HashMap<String, WikiNote>(sorted.size)
+        val suffixMap = mutableMapOf<String, MutableList<WikiNote>>()
+        val exactPathMap = HashMap<NotePath, NoteId>(sorted.size)
+        for (note in sorted) {
+            exactPathMap.getOrPut(note.id.path) { note.id }
+            val key = normalizeWikiName(note.id.path.relativePath)
+            if (key.isNotEmpty()) {
+                pathMap.getOrPut(key) { note }
+                val lastSlash = key.lastIndexOf('/')
+                var slash = key.indexOf('/')
+                while (slash in 0 until lastSlash) {
+                    suffixMap.getOrPut(key.substring(slash + 1)) { mutableListOf() }.add(note)
+                    slash = key.indexOf('/', slash + 1)
+                }
             }
         }
+        byPath = pathMap
+        bySuffix = suffixMap
+        byExactPath = exactPathMap
         byName = sorted.groupBy { baseNameOf(it.id.path) }
         all = sorted
         titles = notes.associate { it.id to it.title }
@@ -87,7 +105,7 @@ class WikiGraph(
     }
 
     fun resolve(target: String, from: NotePath): NoteId? =
-        resolveWikiTarget(target, from, all, byPath, byName)
+        resolveWikiTarget(target, from, all, byPath, byName, bySuffix)
 
     fun backlinksOf(note: NoteId): List<Backlink> = backlinksByTarget[note].orEmpty()
 
@@ -101,6 +119,8 @@ class WikiGraph(
         notes = all,
         byPath = byPath,
         byName = byName,
+        bySuffix = bySuffix,
+        byExactPath = byExactPath,
     )
 
     private fun displayTitle(id: NoteId): String =
@@ -118,6 +138,7 @@ private fun resolveWikiTarget(
     sortedNotes: List<WikiNote>,
     byPath: Map<String, WikiNote>? = null,
     byName: Map<String, List<WikiNote>>? = null,
+    bySuffix: Map<String, List<WikiNote>>? = null,
 ): NoteId? {
     val key = normalizeWikiName(target)
     if (key.isEmpty()) return null
@@ -130,8 +151,12 @@ private fun resolveWikiTarget(
     }
 
     val candidates = if ('/' in key) {
-        val suffix = "/$key"
-        sortedNotes.filter { normalizeWikiName(it.id.path.relativePath).endsWith(suffix) }
+        if (bySuffix != null) {
+            bySuffix[key].orEmpty()
+        } else {
+            val suffix = "/$key"
+            sortedNotes.filter { normalizeWikiName(it.id.path.relativePath).endsWith(suffix) }
+        }
     } else if (byName != null) {
         byName[key].orEmpty()
     } else {
