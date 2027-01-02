@@ -225,9 +225,16 @@ class DesktopPlatformBindings(
         val workPort = DesktopSyncWorkPort(
             runner = workRunner,
             runSync = { target, onProgress ->
-                repository.runSync(target, onProgress)
+                repository.runSync(
+                    target = target,
+                    onProgress = onProgress,
+                    recordFailureOnException = false,
+                )
             },
             intentStore = workIntentStore,
+            onTerminalFailure = { target, error ->
+                repository.recordSyncFailure(target, error)
+            },
         )
         repository = SyncRepository(
             work = workPort,
