@@ -136,17 +136,17 @@ class DesktopImeController(
     private inner class DesktopEditorTextEditingScope : TextEditingScope {
         override fun deleteSurroundingTextInCodePoints(lengthBeforeCursor: Int, lengthAfterCursor: Int) {
             composition = null
-            val text = buffer.snapshot()
+            val len = buffer.length
             val sel = buffer.selection
-            val minSel = minOf(sel.start, sel.end).coerceIn(0, text.length)
-            val maxSel = maxOf(sel.start, sel.end).coerceIn(0, text.length)
+            val minSel = minOf(sel.start, sel.end).coerceIn(0, len)
+            val maxSel = maxOf(sel.start, sel.end).coerceIn(0, len)
             var deleteStart = minSel
             repeat(lengthBeforeCursor.coerceAtLeast(0)) {
-                deleteStart = previousCodePointOffset(text, deleteStart)
+                deleteStart = previousCodePointOffset(buffer, deleteStart)
             }
             var deleteEnd = maxSel
             repeat(lengthAfterCursor.coerceAtLeast(0)) {
-                deleteEnd = nextCodePointOffset(text, deleteEnd)
+                deleteEnd = nextCodePointOffset(buffer, deleteEnd)
             }
             if (deleteEnd > maxSel) {
                 buffer.replaceRange(maxSel, deleteEnd, "")
@@ -201,7 +201,7 @@ class DesktopImeController(
                 composition = null
                 return
             }
-            val regionText = buffer.snapshot().substring(from, to)
+            val regionText = buffer.substring(from, to)
             val currentSelectionEnd = buffer.selection.end.coerceIn(0, buffer.length)
             val cursorInRegion = (currentSelectionEnd - from).coerceIn(0, regionText.length)
             buffer.replaceRange(from, to, "", newSelection = TextRange(from))
@@ -269,41 +269,77 @@ class DesktopImeController(
 
 private class DesktopEditorTextEditorState(
     private val buffer: NoteBuffer,
-    private val activeComposition: DesktopImeComposition?,
+    activeComposition: DesktopImeComposition?,
 ) : TextEditorState {
-    private val baseText: String = buffer.snapshot()
+    private val baseLength: Int = buffer.length
+    private val compText: String = activeComposition?.text.orEmpty()
+    private val compAnchor: Int = activeComposition?.anchor?.coerceIn(0, baseLength) ?: 0
 
-    override val text: String = if (activeComposition == null || activeComposition.text.isEmpty()) {
-        baseText
+    override val length: Int = baseLength + compText.length
+
+    override val selection: TextRange = if (compText.isEmpty()) {
+        buffer.selection
     } else {
-        val anchor = activeComposition.anchor.coerceIn(0, baseText.length)
-        buildString(baseText.length + activeComposition.text.length) {
-            append(baseText, 0, anchor)
-            append(activeComposition.text)
-            append(baseText, anchor, baseText.length)
+        TextRange((compAnchor + (activeComposition?.cursor ?: 0)).coerceIn(0, length))
+    }
+
+    override val composition: TextRange? = if (compText.isEmpty()) {
+        null
+    } else {
+        TextRange(compAnchor, compAnchor + compText.length)
+    }
+
+    override val text: String by lazy(LazyThreadSafetyMode.NONE) {
+        if (compText.isEmpty()) {
+            buffer.snapshot()
+        } else {
+            buildString(length) {
+                if (compAnchor > 0) {
+                    append(buffer.substring(0, compAnchor))
+                }
+                append(compText)
+                if (compAnchor < baseLength) {
+                    append(buffer.substring(compAnchor, baseLength))
+                }
+            }
         }
     }
 
-    override val selection: TextRange = if (activeComposition == null || activeComposition.text.isEmpty()) {
-        buffer.selection
-    } else {
-        val anchor = activeComposition.anchor.coerceIn(0, baseText.length)
-        TextRange((anchor + activeComposition.cursor).coerceIn(0, text.length))
+    override fun get(index: Int): Char {
+        if (index !in 0 until length) {
+            throw IndexOutOfBoundsException("index=$index, length=$length")
+        }
+        if (compText.isEmpty()) return buffer.charAt(index)
+        return when {
+            index < compAnchor -> buffer.charAt(index)
+            index < compAnchor + compText.length -> compText[index - compAnchor]
+            else -> buffer.charAt(index - compText.length)
+        }
     }
 
-    override val composition: TextRange? = if (activeComposition == null || activeComposition.text.isEmpty()) {
-        null
-    } else {
-        val anchor = activeComposition.anchor.coerceIn(0, baseText.length)
-        TextRange(anchor, anchor + activeComposition.text.length)
+    override fun subSequence(startIndex: Int, endIndex: Int): CharSequence {
+        if (startIndex < 0 || endIndex > length || startIndex > endIndex) {
+            throw IndexOutOfBoundsException("startIndex=$startIndex, endIndex=$endIndex, length=$length")
+        }
+        if (startIndex == endIndex) return ""
+        if (compText.isEmpty()) return buffer.substring(startIndex, endIndex)
+        val compEnd = compAnchor + compText.length
+        return when {
+            endIndex <= compAnchor -> buffer.substring(startIndex, endIndex)
+            startIndex >= compEnd -> buffer.substring(startIndex - compText.length, endIndex - compText.length)
+            else -> buildString(endIndex - startIndex) {
+                if (startIndex < compAnchor) {
+                    append(buffer.substring(startIndex, compAnchor))
+                }
+                val compSliceStart = (startIndex - compAnchor).coerceAtLeast(0)
+                val compSliceEnd = (endIndex - compAnchor).coerceAtMost(compText.length)
+                append(compText, compSliceStart, compSliceEnd)
+                if (endIndex > compEnd) {
+                    append(buffer.substring(compAnchor, endIndex - compText.length))
+                }
+            }
+        }
     }
-
-    override val length: Int get() = text.length
-
-    override fun get(index: Int): Char = text[index]
-
-    override fun subSequence(startIndex: Int, endIndex: Int): CharSequence =
-        text.subSequence(startIndex, endIndex)
 
     override fun toString(): String = text
 }

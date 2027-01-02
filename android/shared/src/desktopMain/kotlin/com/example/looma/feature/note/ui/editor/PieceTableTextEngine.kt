@@ -34,7 +34,7 @@ class PieceTableTextEngine(
 
     private var currentLength: Int = original.length
     private var selection: TextRange = TextRange.Zero
-    private var onMutated: (() -> Unit)? = null
+    private var onMutated: ((TextEditDelta?) -> Unit)? = null
 
     init {
         if (original.isNotEmpty()) {
@@ -55,7 +55,7 @@ class PieceTableTextEngine(
         return result.toString()
     }
 
-    fun substring(start: Int, end: Int): String {
+    override fun substring(start: Int, end: Int): String {
         val from = minOf(start, end).coerceIn(0, currentLength)
         val to = maxOf(start, end).coerceIn(0, currentLength)
         if (from == to) return ""
@@ -72,6 +72,25 @@ class PieceTableTextEngine(
             if (offset >= to) break
         }
         return result.toString()
+    }
+
+    override fun charAt(index: Int): Char {
+        if (index !in 0 until currentLength) {
+            throw IndexOutOfBoundsException("index=$index, length=$currentLength")
+        }
+        var offset = 0
+        for (piece in pieces) {
+            val pieceEnd = offset + piece.length
+            if (index < pieceEnd) {
+                val localIndex = index - offset
+                return when (piece.kind) {
+                    BufferKind.Original -> original[piece.start + localIndex]
+                    BufferKind.Add -> addBuffer[piece.start + localIndex]
+                }
+            }
+            offset = pieceEnd
+        }
+        throw IndexOutOfBoundsException("index=$index, length=$currentLength")
     }
 
     override fun replace(start: Int, end: Int, replacement: String, isolateUndo: Boolean) {
@@ -113,7 +132,13 @@ class PieceTableTextEngine(
             }
         }
         redoStack.clear()
-        onMutated?.invoke()
+        onMutated?.invoke(
+            TextEditDelta(
+                start = from,
+                deletedLength = to - from,
+                insertedText = normalized,
+            ),
+        )
     }
 
     override fun undo(): Boolean {
@@ -122,7 +147,13 @@ class PieceTableTextEngine(
         applyRawReplace(entry.start, entry.start + entry.inserted.length, entry.deleted)
         selection = clamped(entry.beforeSelection)
         redoStack.add(entry)
-        onMutated?.invoke()
+        onMutated?.invoke(
+            TextEditDelta(
+                start = entry.start,
+                deletedLength = entry.inserted.length,
+                insertedText = entry.deleted,
+            ),
+        )
         return true
     }
 
@@ -132,7 +163,13 @@ class PieceTableTextEngine(
         applyRawReplace(entry.start, entry.start + entry.deleted.length, entry.inserted)
         selection = clamped(entry.afterSelection)
         undoStack.add(entry)
-        onMutated?.invoke()
+        onMutated?.invoke(
+            TextEditDelta(
+                start = entry.start,
+                deletedLength = entry.deleted.length,
+                insertedText = entry.inserted,
+            ),
+        )
         return true
     }
 
@@ -142,7 +179,7 @@ class PieceTableTextEngine(
         selection = clamped(range)
     }
 
-    override fun setOnMutated(listener: (() -> Unit)?) {
+    override fun setOnMutated(listener: ((TextEditDelta?) -> Unit)?) {
         onMutated = listener
     }
 

@@ -133,6 +133,7 @@ private class ComposeDesktopParagraphMeasurer(
     override val defaultLineHeightPx: Float,
     override val defaultFirstBaselinePx: Int,
     override val estimatedCharWidthPx: Float,
+    override val estimatedWideCharWidthPx: Float,
 ) : DesktopParagraphMeasurer {
     override fun measure(paragraphText: String, maxWidthPx: Int): MeasuredParagraph {
         val result = textMeasurer.measure(
@@ -232,12 +233,16 @@ internal actual fun PlatformEditorSurface(
     val sampleLayout = remember(textMeasurer, bodyStyle) {
         textMeasurer.measure(AnnotatedString("Ag"), style = bodyStyle)
     }
+    val wideSampleLayout = remember(textMeasurer, bodyStyle) {
+        textMeasurer.measure(AnnotatedString("汉中"), style = bodyStyle)
+    }
     val defaultLineHeightPx = with(density) {
         if (bodyStyle.lineHeight.isSp) bodyStyle.lineHeight.toPx()
         else sampleLayout.size.height.toFloat().coerceAtLeast(1f)
     }
     val defaultFirstBaselinePx = sampleLayout.firstBaseline.roundToInt().coerceAtLeast(1)
     val estimatedCharWidthPx = (sampleLayout.size.width / 2f).coerceAtLeast(4f)
+    val estimatedWideCharWidthPx = (wideSampleLayout.size.width / 2f).coerceAtLeast(estimatedCharWidthPx * 1.5f)
 
     val paragraphMeasurer = remember(
         textMeasurer,
@@ -245,6 +250,7 @@ internal actual fun PlatformEditorSurface(
         defaultLineHeightPx,
         defaultFirstBaselinePx,
         estimatedCharWidthPx,
+        estimatedWideCharWidthPx,
     ) {
         ComposeDesktopParagraphMeasurer(
             textMeasurer = textMeasurer,
@@ -252,6 +258,7 @@ internal actual fun PlatformEditorSurface(
             defaultLineHeightPx = defaultLineHeightPx,
             defaultFirstBaselinePx = defaultFirstBaselinePx,
             estimatedCharWidthPx = estimatedCharWidthPx,
+            estimatedWideCharWidthPx = estimatedWideCharWidthPx,
         )
     }
 
@@ -287,8 +294,18 @@ internal actual fun PlatformEditorSurface(
     val selection = buffer.selection
     val composition = imeController.composition
     val scrollOffsetY = viewport.scrollOffsetY
-    val semanticEditableText = remember(buffer, version) {
-        AnnotatedString(buffer.snapshot())
+    var semanticEditableText by remember(buffer) {
+        mutableStateOf(AnnotatedString(buffer.snapshot()))
+    }
+    var semanticTextVersion by remember(buffer) {
+        mutableStateOf(buffer.version)
+    }
+
+    LaunchedEffect(buffer, version) {
+        if (semanticTextVersion == version) return@LaunchedEffect
+        delay(SEMANTIC_TEXT_DEBOUNCE_MS)
+        semanticEditableText = AnnotatedString(buffer.snapshot())
+        semanticTextVersion = buffer.version
     }
 
     val focusCallbacks = remember(buffer, imeController, navigationState) {
@@ -478,7 +495,7 @@ internal actual fun PlatformEditorSurface(
                             if (from < to) {
                                 imeController.cancelComposition()
                                 navigationState.preferredX = null
-                                val text = buffer.snapshot().substring(from, to)
+                                val text = buffer.substring(from, to)
                                 scope.launch {
                                     writeClipboardPlainText(clipboard, text)
                                 }
@@ -492,7 +509,7 @@ internal actual fun PlatformEditorSurface(
                             val from = minOf(sel.start, sel.end)
                             val to = maxOf(sel.start, sel.end)
                             if (from < to) {
-                                val text = buffer.snapshot().substring(from, to)
+                                val text = buffer.substring(from, to)
                                 scope.launch {
                                     writeClipboardPlainText(clipboard, text)
                                 }
@@ -532,6 +549,8 @@ internal actual fun PlatformEditorSurface(
                         buffer.replaceRange(0, buffer.length, text.text, isolateUndo = true)
                         viewport.syncLayout()
                         viewport.ensureOffsetVisible(buffer.selection.end)
+                        semanticEditableText = AnnotatedString(buffer.snapshot())
+                        semanticTextVersion = buffer.version
                         true
                     }
                     insertTextAtCursor { text ->
@@ -544,6 +563,8 @@ internal actual fun PlatformEditorSurface(
                         buffer.replaceRange(minSel, maxSel, text.text)
                         viewport.syncLayout()
                         viewport.ensureOffsetVisible(buffer.selection.end)
+                        semanticEditableText = AnnotatedString(buffer.snapshot())
+                        semanticTextVersion = buffer.version
                         true
                     }
                     setSelection { start, end, _ ->
@@ -561,7 +582,7 @@ internal actual fun PlatformEditorSurface(
                         val minSel = minOf(currentSel.start, currentSel.end)
                         val maxSel = maxOf(currentSel.start, currentSel.end)
                         if (minSel >= maxSel) return@copyText false
-                        val copied = buffer.snapshot().substring(minSel, maxSel)
+                        val copied = buffer.substring(minSel, maxSel)
                         scope.launch {
                             writeClipboardPlainText(clipboard, copied)
                         }
@@ -575,18 +596,32 @@ internal actual fun PlatformEditorSurface(
                         if (minSel >= maxSel) return@cutText false
                         imeController.cancelComposition()
                         navigationState.preferredX = null
-                        val cut = buffer.snapshot().substring(minSel, maxSel)
+                        val cut = buffer.substring(minSel, maxSel)
                         scope.launch {
                             writeClipboardPlainText(clipboard, cut)
                         }
                         buffer.replaceRange(minSel, maxSel, "", isolateUndo = true)
                         viewport.syncLayout()
                         viewport.ensureOffsetVisible(buffer.selection.end)
+                        semanticEditableText = AnnotatedString(buffer.snapshot())
+                        semanticTextVersion = buffer.version
                         true
                     }
                     pasteText {
                         if (!active) return@pasteText false
-                        performPaste()
+                        performPaste(
+                            onPlainText = { pasted ->
+                                val normalized = normalizeLineEndings(pasted)
+                                val sel = buffer.selection
+                                val from = minOf(sel.start, sel.end)
+                                val to = maxOf(sel.start, sel.end)
+                                buffer.replaceRange(from, to, normalized, isolateUndo = true)
+                                viewport.syncLayout()
+                                viewport.ensureOffsetVisible(buffer.selection.end)
+                                semanticEditableText = AnnotatedString(buffer.snapshot())
+                                semanticTextVersion = buffer.version
+                            },
+                        )
                         true
                     }
                 }
@@ -651,7 +686,7 @@ internal actual fun PlatformEditorSurface(
                             lastTapOffset = anchor
                         }
                         val (dragAnchor, initialSelection) = resolvePointerClickSelection(
-                            text = buffer.snapshot(),
+                            buffer = buffer,
                             currentSelection = buffer.selection,
                             clickedOffset = anchor,
                             clickCount = tapCount,
@@ -901,14 +936,14 @@ internal fun handleDesktopKeyEvent(
             }
             Key.C -> {
                 if (minSel < maxSel) {
-                    setClipboardText(buffer.snapshot().substring(minSel, maxSel))
+                    setClipboardText(buffer.substring(minSel, maxSel))
                 }
                 return true
             }
             Key.X -> {
                 navigationState.preferredX = null
                 if (minSel < maxSel) {
-                    setClipboardText(buffer.snapshot().substring(minSel, maxSel))
+                    setClipboardText(buffer.substring(minSel, maxSel))
                     buffer.replaceRange(minSel, maxSel, "", isolateUndo = true)
                     viewport.syncLayout()
                     viewport.ensureOffsetVisible(buffer.selection.end)
@@ -949,7 +984,7 @@ internal fun handleDesktopKeyEvent(
             Key.DirectionLeft -> {
                 onCancelComposition()
                 navigationState.preferredX = null
-                val next = previousWordOffset(buffer.snapshot(), selection.end)
+                val next = previousWordOffset(buffer, selection.end)
                 buffer.setSelection(if (shift) TextRange(selection.start, next) else TextRange(next))
                 viewport.ensureOffsetVisible(next)
                 return true
@@ -957,7 +992,7 @@ internal fun handleDesktopKeyEvent(
             Key.DirectionRight -> {
                 onCancelComposition()
                 navigationState.preferredX = null
-                val next = nextWordOffset(buffer.snapshot(), selection.end)
+                val next = nextWordOffset(buffer, selection.end)
                 buffer.setSelection(if (shift) TextRange(selection.start, next) else TextRange(next))
                 viewport.ensureOffsetVisible(next)
                 return true
@@ -967,7 +1002,7 @@ internal fun handleDesktopKeyEvent(
                 if (minSel < maxSel) {
                     buffer.replaceRange(minSel, maxSel, "")
                 } else if (minSel > 0) {
-                    val wordStart = previousWordOffset(buffer.snapshot(), minSel)
+                    val wordStart = previousWordOffset(buffer, minSel)
                     buffer.replaceRange(wordStart, minSel, "")
                 }
                 viewport.syncLayout()
@@ -979,7 +1014,7 @@ internal fun handleDesktopKeyEvent(
                 if (minSel < maxSel) {
                     buffer.replaceRange(minSel, maxSel, "")
                 } else if (maxSel < buffer.length) {
-                    val wordEnd = nextWordOffset(buffer.snapshot(), maxSel)
+                    val wordEnd = nextWordOffset(buffer, maxSel)
                     buffer.replaceRange(maxSel, wordEnd, "")
                 }
                 viewport.syncLayout()
@@ -1008,7 +1043,7 @@ internal fun handleDesktopKeyEvent(
             val next = if (!shift && minSel < maxSel) {
                 minSel
             } else {
-                previousCodePointOffset(buffer.snapshot(), selection.end)
+                previousCodePointOffset(buffer, selection.end)
             }
             buffer.setSelection(if (shift) TextRange(selection.start, next) else TextRange(next))
             viewport.ensureOffsetVisible(next)
@@ -1020,7 +1055,7 @@ internal fun handleDesktopKeyEvent(
             val next = if (!shift && minSel < maxSel) {
                 maxSel
             } else {
-                nextCodePointOffset(buffer.snapshot(), selection.end)
+                nextCodePointOffset(buffer, selection.end)
             }
             buffer.setSelection(if (shift) TextRange(selection.start, next) else TextRange(next))
             viewport.ensureOffsetVisible(next)
@@ -1089,7 +1124,7 @@ internal fun handleDesktopKeyEvent(
             if (minSel < maxSel) {
                 buffer.replaceRange(minSel, maxSel, "")
             } else if (minSel > 0) {
-                val prev = previousCodePointOffset(buffer.snapshot(), minSel)
+                val prev = previousCodePointOffset(buffer, minSel)
                 buffer.replaceRange(prev, minSel, "")
             }
             viewport.syncLayout()
@@ -1101,7 +1136,7 @@ internal fun handleDesktopKeyEvent(
             if (minSel < maxSel) {
                 buffer.replaceRange(minSel, maxSel, "")
             } else if (maxSel < buffer.length) {
-                val next = nextCodePointOffset(buffer.snapshot(), maxSel)
+                val next = nextCodePointOffset(buffer, maxSel)
                 buffer.replaceRange(maxSel, next, "")
             }
             viewport.syncLayout()
@@ -1168,6 +1203,20 @@ internal fun previousCodePointOffset(text: String, offset: Int): Int {
     }
 }
 
+internal fun previousCodePointOffset(buffer: NoteBuffer, offset: Int): Int {
+    val pos = offset.coerceIn(0, buffer.length)
+    if (pos <= 0) return 0
+    return if (
+        pos >= 2 &&
+        Character.isLowSurrogate(buffer.charAt(pos - 1)) &&
+        Character.isHighSurrogate(buffer.charAt(pos - 2))
+    ) {
+        pos - 2
+    } else {
+        pos - 1
+    }
+}
+
 internal fun nextCodePointOffset(text: String, offset: Int): Int {
     val pos = offset.coerceIn(0, text.length)
     if (pos >= text.length) return text.length
@@ -1175,6 +1224,132 @@ internal fun nextCodePointOffset(text: String, offset: Int): Int {
         pos + 2
     } else {
         pos + 1
+    }
+}
+
+internal fun nextCodePointOffset(buffer: NoteBuffer, offset: Int): Int {
+    val len = buffer.length
+    val pos = offset.coerceIn(0, len)
+    if (pos >= len) return len
+    return if (
+        pos + 1 < len &&
+        Character.isHighSurrogate(buffer.charAt(pos)) &&
+        Character.isLowSurrogate(buffer.charAt(pos + 1))
+    ) {
+        pos + 2
+    } else {
+        pos + 1
+    }
+}
+
+internal fun previousWordOffset(buffer: NoteBuffer, offset: Int, locale: Locale = Locale.getDefault()): Int {
+    val len = buffer.length
+    val pos = offset.coerceIn(0, len)
+    if (pos <= 0 || len == 0) return 0
+    var windowSize = WORD_WINDOW_INITIAL_CHARS
+    while (true) {
+        val windowStart = (pos - windowSize).coerceAtLeast(0)
+        val windowEnd = (pos + WORD_WINDOW_CONTEXT_CHARS).coerceAtMost(len)
+        val slice = buffer.substring(windowStart, windowEnd)
+        val localResult = previousWordOffset(slice, pos - windowStart, locale)
+        if (windowStart == 0 || localResult > WORD_WINDOW_CONTEXT_CHARS) {
+            return windowStart + localResult
+        }
+        windowSize = (windowSize * 2).coerceAtMost(pos)
+    }
+}
+
+internal fun nextWordOffset(buffer: NoteBuffer, offset: Int, locale: Locale = Locale.getDefault()): Int {
+    val len = buffer.length
+    val pos = offset.coerceIn(0, len)
+    if (pos >= len || len == 0) return len
+    var windowSize = WORD_WINDOW_INITIAL_CHARS
+    while (true) {
+        val windowStart = (pos - WORD_WINDOW_CONTEXT_CHARS).coerceAtLeast(0)
+        val windowEnd = (pos + windowSize).coerceAtMost(len)
+        val slice = buffer.substring(windowStart, windowEnd)
+        val localResult = nextWordOffset(slice, pos - windowStart, locale)
+        if (windowEnd == len || localResult < slice.length - WORD_WINDOW_CONTEXT_CHARS) {
+            return windowStart + localResult
+        }
+        windowSize = (windowSize * 2).coerceAtMost(len - pos)
+    }
+}
+
+internal fun wordBoundsAt(buffer: NoteBuffer, offset: Int, locale: Locale = Locale.getDefault()): TextRange {
+    val len = buffer.length
+    if (len == 0) return TextRange.Zero
+    val pos = offset.coerceIn(0, len)
+    var radius = WORD_WINDOW_INITIAL_CHARS / 2
+    while (true) {
+        val windowStart = (pos - radius).coerceAtLeast(0)
+        val windowEnd = (pos + radius).coerceAtMost(len)
+        val slice = buffer.substring(windowStart, windowEnd)
+        val localBounds = wordBoundsAt(slice, pos - windowStart, locale)
+        val leftSafe = windowStart == 0 || localBounds.start > WORD_WINDOW_CONTEXT_CHARS
+        val rightSafe = windowEnd == len || localBounds.end < slice.length - WORD_WINDOW_CONTEXT_CHARS
+        if (leftSafe && rightSafe) {
+            return TextRange(windowStart + localBounds.start, windowStart + localBounds.end)
+        }
+        radius = (radius * 2).coerceAtMost(len)
+    }
+}
+
+internal fun paragraphBoundsAt(buffer: NoteBuffer, offset: Int): TextRange {
+    val len = buffer.length
+    if (len == 0) return TextRange.Zero
+    val pos = offset.coerceIn(0, len)
+    var start = 0
+    var scanBack = pos
+    while (scanBack > 0) {
+        val chunkStart = (scanBack - PARAGRAPH_SCAN_CHUNK_CHARS).coerceAtLeast(0)
+        val chunk = buffer.substring(chunkStart, scanBack)
+        val nl = chunk.lastIndexOf('\n')
+        if (nl >= 0) {
+            start = chunkStart + nl + 1
+            break
+        }
+        scanBack = chunkStart
+    }
+    var end = len
+    var scanForward = pos
+    while (scanForward < len) {
+        val chunkEnd = (scanForward + PARAGRAPH_SCAN_CHUNK_CHARS).coerceAtMost(len)
+        val chunk = buffer.substring(scanForward, chunkEnd)
+        val nl = chunk.indexOf('\n')
+        if (nl >= 0) {
+            end = scanForward + nl
+            break
+        }
+        scanForward = chunkEnd
+    }
+    return TextRange(start, end)
+}
+
+internal fun resolvePointerClickSelection(
+    buffer: NoteBuffer,
+    currentSelection: TextRange,
+    clickedOffset: Int,
+    clickCount: Int,
+    shiftPressed: Boolean,
+    locale: Locale = Locale.getDefault(),
+): Pair<Int, TextRange> {
+    val len = buffer.length
+    val clampedOffset = clickedOffset.coerceIn(0, len)
+    if (shiftPressed) {
+        val anchor = currentSelection.start.coerceIn(0, len)
+        return anchor to TextRange(anchor, clampedOffset)
+    }
+    return when (clickCount) {
+        2 -> {
+            val word = wordBoundsAt(buffer, clampedOffset, locale)
+            word.start to word
+        }
+        3 -> {
+            val paragraph = paragraphBoundsAt(buffer, clampedOffset)
+            paragraph.start to paragraph
+        }
+        else -> clampedOffset to TextRange(clampedOffset)
     }
 }
 
@@ -1346,3 +1521,7 @@ private fun isPrintableChar(ch: Char): Boolean =
 
 private const val DOUBLE_CLICK_MS = 350L
 private const val DRAG_AUTOSCROLL_INTERVAL_MS = 32L
+private const val SEMANTIC_TEXT_DEBOUNCE_MS = 300L
+private const val WORD_WINDOW_INITIAL_CHARS = 512
+private const val WORD_WINDOW_CONTEXT_CHARS = 16
+private const val PARAGRAPH_SCAN_CHUNK_CHARS = 256
