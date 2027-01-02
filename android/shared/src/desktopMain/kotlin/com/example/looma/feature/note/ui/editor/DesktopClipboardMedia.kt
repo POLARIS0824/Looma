@@ -61,17 +61,6 @@ internal suspend fun extractClipboardPayload(
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ): DesktopClipboardPayload {
     if (allowMedia) {
-        if (transferable.isDataFlavorSupported(DataFlavor.imageFlavor)) {
-            val image = runCatching {
-                transferable.getTransferData(DataFlavor.imageFlavor) as? Image
-            }.getOrNull()
-            if (image != null) {
-                val item = withContext(ioDispatcher) {
-                    encodeAwtImageToPasteItem(image, maxImageBytes)
-                }
-                return DesktopClipboardPayload.MediaBatch(listOf(item))
-            }
-        }
         if (transferable.isDataFlavorSupported(DataFlavor.javaFileListFlavor)) {
             val files = runCatching {
                 val raw = transferable.getTransferData(DataFlavor.javaFileListFlavor)
@@ -90,16 +79,34 @@ internal suspend fun extractClipboardPayload(
                 }
             }
         }
-    }
-    if (transferable.isDataFlavorSupported(DataFlavor.stringFlavor)) {
-        val text = runCatching {
-            transferable.getTransferData(DataFlavor.stringFlavor) as? String
-        }.getOrNull()
-        if (!text.isNullOrEmpty()) {
-            return DesktopClipboardPayload.PlainText(text)
+        if (transferable.isDataFlavorSupported(DataFlavor.imageFlavor)) {
+            val plainText = readPlainText(transferable)
+            if (!plainText.isNullOrBlank()) {
+                return DesktopClipboardPayload.PlainText(plainText)
+            }
+            val image = runCatching {
+                transferable.getTransferData(DataFlavor.imageFlavor) as? Image
+            }.getOrNull()
+            if (image != null) {
+                val item = withContext(ioDispatcher) {
+                    encodeAwtImageToPasteItem(image, maxImageBytes)
+                }
+                return DesktopClipboardPayload.MediaBatch(listOf(item))
+            }
         }
     }
+    val text = readPlainText(transferable)
+    if (!text.isNullOrEmpty()) {
+        return DesktopClipboardPayload.PlainText(text)
+    }
     return DesktopClipboardPayload.Empty
+}
+
+private fun readPlainText(transferable: Transferable): String? {
+    if (!transferable.isDataFlavorSupported(DataFlavor.stringFlavor)) return null
+    return runCatching {
+        transferable.getTransferData(DataFlavor.stringFlavor) as? String
+    }.getOrNull()
 }
 
 internal fun encodeAwtImageToPasteItem(

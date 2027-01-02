@@ -1,12 +1,19 @@
-@file:OptIn(ExperimentalComposeUiApi::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+@file:OptIn(
+    ExperimentalComposeUiApi::class,
+    InternalComposeUiApi::class,
+    kotlinx.coroutines.ExperimentalCoroutinesApi::class,
+)
 
 package com.example.looma.feature.note.ui.editor
 
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
@@ -63,6 +70,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -273,6 +281,285 @@ class DesktopClipboardMediaTest {
 
             val plainOnly = extractClipboardPayload(StringSelection("hello\r\nworld"), allowMedia = true)
             assertEquals(DesktopClipboardPayload.PlainText("hello\r\nworld"), plainOnly)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun mixedImageAndStringFlavorPrefersPlainTextWhileBlankOrNullFallsBackToImage() = runTest {
+        val mixedOfficeClipboard = MultiFlavorTransferable(
+            mapOf(
+                DataFlavor.imageFlavor to sampleBufferedImage(),
+                DataFlavor.stringFlavor to "Copied from Word",
+            ),
+        )
+        assertEquals(
+            DesktopClipboardPayload.PlainText("Copied from Word"),
+            extractClipboardPayload(mixedOfficeClipboard, allowMedia = true),
+        )
+
+        val blankTextWithImage = MultiFlavorTransferable(
+            mapOf(
+                DataFlavor.imageFlavor to sampleBufferedImage(),
+                DataFlavor.stringFlavor to "   \r\n\t ",
+            ),
+        )
+        val blankFallback = extractClipboardPayload(blankTextWithImage, allowMedia = true)
+        assertTrue(blankFallback is DesktopClipboardPayload.MediaBatch)
+        val blankMedia = (blankFallback as DesktopClipboardPayload.MediaBatch).items.single() as EditorMediaPasteItem.Media
+        assertEquals("image/png", blankMedia.media.mimeType)
+
+        val nullTextWithImage = object : Transferable {
+            private val image = sampleBufferedImage()
+            override fun getTransferDataFlavors(): Array<DataFlavor> =
+                arrayOf(DataFlavor.imageFlavor, DataFlavor.stringFlavor)
+
+            override fun isDataFlavorSupported(flavor: DataFlavor): Boolean =
+                flavor == DataFlavor.imageFlavor || flavor == DataFlavor.stringFlavor
+
+            override fun getTransferData(flavor: DataFlavor): Any =
+                when (flavor) {
+                    DataFlavor.imageFlavor -> image
+                    DataFlavor.stringFlavor -> throw UnsupportedFlavorException(flavor)
+                    else -> throw UnsupportedFlavorException(flavor)
+                }
+        }
+        val nullFallback = extractClipboardPayload(nullTextWithImage, allowMedia = true)
+        assertTrue(nullFallback is DesktopClipboardPayload.MediaBatch)
+        val nullMedia = (nullFallback as DesktopClipboardPayload.MediaBatch).items.single() as EditorMediaPasteItem.Media
+        assertEquals("image/png", nullMedia.media.mimeType)
+    }
+
+    @Test
+    fun javaFileListImageWithStringFlavorStillPastesAsMediaUnlessMediaDisabled() = runTest {
+        val tempDir = Files.createTempDirectory("looma-clipboard-file-and-string").toFile()
+        try {
+            val imageFile = File(tempDir, "diagram.png").also {
+                ImageIO.write(sampleBufferedImage(4, 4), "png", it)
+            }
+            val fileManagerCopy = MultiFlavorTransferable(
+                mapOf(
+                    DataFlavor.javaFileListFlavor to listOf(imageFile),
+                    DataFlavor.stringFlavor to imageFile.absolutePath,
+                ),
+            )
+            val mediaResult = extractClipboardPayload(fileManagerCopy, allowMedia = true)
+            assertTrue(mediaResult is DesktopClipboardPayload.MediaBatch)
+            val mediaItem = (mediaResult as DesktopClipboardPayload.MediaBatch).items.single() as EditorMediaPasteItem.Media
+            assertEquals("diagram.png", mediaItem.media.displayName)
+            assertEquals("image/png", mediaItem.media.mimeType)
+
+            val plainTextResult = extractClipboardPayload(fileManagerCopy, allowMedia = false)
+            assertEquals(DesktopClipboardPayload.PlainText(imageFile.absolutePath), plainTextResult)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun handleDesktopKeyEventMarksShiftPasteAsPlainTextOnly() {
+        val buffer = NoteBuffer(initialText = "")
+        val controller = NoteEditorController(buffer)
+        val measurer = object : DesktopParagraphMeasurer {
+            override val defaultLineHeightPx: Float = 20f
+            override val defaultFirstBaselinePx: Int = 16
+            override val estimatedCharWidthPx: Float = 8f
+            override fun measure(paragraphText: String, maxWidthPx: Int): MeasuredParagraph =
+                MeasuredParagraph(
+                    lines = listOf(VisualLineSlice(0, paragraphText.length, 0f, 20f)),
+                    heightPx = 20f,
+                    firstBaselinePx = 16,
+                    xForLocalOffset = { it * 8f },
+                    localOffsetForPosition = { x, _ -> (x / 8f).toInt().coerceIn(0, paragraphText.length) },
+                )
+        }
+        val layout = DesktopEditorLayout(measurer)
+        val viewport = DesktopEditorViewport(controller = controller, layout = layout)
+        viewport.bind {}
+        viewport.updateViewportSize(600, 400)
+
+        val recordedFlags = mutableListOf<Boolean>()
+        val events = listOf(
+            KeyEvent(key = Key.V, type = KeyEventType.KeyDown, isCtrlPressed = true),
+            KeyEvent(key = Key.V, type = KeyEventType.KeyDown, isCtrlPressed = true, isShiftPressed = true),
+            KeyEvent(key = Key.V, type = KeyEventType.KeyDown, isMetaPressed = true),
+            KeyEvent(key = Key.V, type = KeyEventType.KeyDown, isMetaPressed = true, isShiftPressed = true),
+        )
+        for (event in events) {
+            assertTrue(
+                handleDesktopKeyEvent(
+                    event = event,
+                    buffer = buffer,
+                    viewport = viewport,
+                    layout = layout,
+                    requestPasteText = { plainTextOnly, _ -> recordedFlags += plainTextOnly },
+                    setClipboardText = {},
+                ),
+            )
+        }
+        assertEquals(listOf(false, true, false, true), recordedFlags)
+    }
+
+    @Test
+    fun contextMenuIncludesPasteAsPlainTextAfterPasteAndInvokesCallback() {
+        var pasteClicks = 0
+        var plainTextPasteClicks = 0
+        val activeItems = buildDesktopEditorContextMenuItems(
+            active = true,
+            hasSelection = false,
+            hasContent = true,
+            canUndo = false,
+            canRedo = false,
+            cutLabel = "Cut",
+            copyLabel = "Copy",
+            pasteLabel = "Paste",
+            pasteAsPlainTextLabel = "Paste as plain text",
+            selectAllLabel = "Select All",
+            undoLabel = "Undo",
+            redoLabel = "Redo",
+            onCut = {},
+            onCopy = {},
+            onPaste = { pasteClicks += 1 },
+            onPasteAsPlainText = { plainTextPasteClicks += 1 },
+            onSelectAll = {},
+            onUndo = {},
+            onRedo = {},
+        )
+        val pasteIndex = activeItems.indexOfFirst { it.label == "Paste" }
+        val plainTextIndex = activeItems.indexOfFirst { it.label == "Paste as plain text" }
+        assertTrue(pasteIndex >= 0)
+        assertEquals(pasteIndex + 1, plainTextIndex)
+        assertTrue(activeItems[plainTextIndex].enabled)
+        activeItems[plainTextIndex].onClick()
+        assertEquals(0, pasteClicks)
+        assertEquals(1, plainTextPasteClicks)
+
+        val inactiveItems = buildDesktopEditorContextMenuItems(
+            active = false,
+            hasSelection = false,
+            hasContent = true,
+            canUndo = false,
+            canRedo = false,
+            cutLabel = "Cut",
+            copyLabel = "Copy",
+            pasteLabel = "Paste",
+            pasteAsPlainTextLabel = "Paste as plain text",
+            selectAllLabel = "Select All",
+            undoLabel = "Undo",
+            redoLabel = "Redo",
+            onCut = {},
+            onCopy = {},
+            onPaste = {},
+            onPasteAsPlainText = {},
+            onSelectAll = {},
+            onUndo = {},
+            onRedo = {},
+        )
+        assertFalse(inactiveItems[plainTextIndex].enabled)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun ctrlVOnMixedImageAndTextClipboardPastesPlainTextWithoutUploadingImage() {
+        val buffer = NoteBuffer(initialText = "")
+        val controller = NoteEditorController(buffer)
+        val clipboard = TestClipboard(
+            MultiFlavorTransferable(
+                mapOf(
+                    DataFlavor.imageFlavor to sampleBufferedImage(),
+                    DataFlavor.stringFlavor to "Cell A1\r\nCell A2",
+                ),
+            ),
+        )
+        val pastedBatches = mutableListOf<List<EditorMediaPasteItem>>()
+
+        composeRule.setContent {
+            LoomaTheme {
+                CompositionLocalProvider(LocalClipboard provides clipboard) {
+                    NoteBodyEditor(
+                        controller = controller,
+                        active = true,
+                        onScrollChanged = {},
+                        onPasteMedia = { pastedBatches += it },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+        }
+
+        val surface = composeRule.onNodeWithTag("desktop_editor_surface")
+        surface.performClick()
+        composeRule.waitForIdle()
+
+        surface.performKeyInput {
+            withKeyDown(Key.CtrlLeft) {
+                pressKey(Key.V)
+            }
+        }
+        composeRule.waitUntil(timeoutMillis = 5_000L) { buffer.snapshot() == "Cell A1\nCell A2" }
+
+        assertTrue(pastedBatches.isEmpty())
+        assertEquals("Cell A1\nCell A2", buffer.snapshot())
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun ctrlShiftVAndCmdShiftVBypassMediaPasteForImageFileClipboard() {
+        val tempDir = Files.createTempDirectory("looma-clipboard-shift-v").toFile()
+        try {
+            val imageFile = File(tempDir, "photo.png").also {
+                ImageIO.write(sampleBufferedImage(4, 4), "png", it)
+            }
+            val buffer = NoteBuffer(initialText = "")
+            val controller = NoteEditorController(buffer)
+            val clipboard = TestClipboard(
+                MultiFlavorTransferable(
+                    mapOf(
+                        DataFlavor.javaFileListFlavor to listOf(imageFile),
+                        DataFlavor.stringFlavor to "photo.png",
+                    ),
+                ),
+            )
+            val pastedBatches = mutableListOf<List<EditorMediaPasteItem>>()
+
+            composeRule.setContent {
+                LoomaTheme {
+                    CompositionLocalProvider(LocalClipboard provides clipboard) {
+                        NoteBodyEditor(
+                            controller = controller,
+                            active = true,
+                            onScrollChanged = {},
+                            onPasteMedia = { pastedBatches += it },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+            }
+
+            val surface = composeRule.onNodeWithTag("desktop_editor_surface")
+            surface.performClick()
+            composeRule.waitForIdle()
+
+            surface.performKeyInput {
+                withKeyDown(Key.CtrlLeft) {
+                    withKeyDown(Key.ShiftLeft) {
+                        pressKey(Key.V)
+                    }
+                }
+            }
+            composeRule.waitUntil(timeoutMillis = 5_000L) { buffer.snapshot() == "photo.png" }
+            assertTrue(pastedBatches.isEmpty())
+
+            surface.performKeyInput {
+                withKeyDown(Key.MetaLeft) {
+                    withKeyDown(Key.ShiftLeft) {
+                        pressKey(Key.V)
+                    }
+                }
+            }
+            composeRule.waitUntil(timeoutMillis = 5_000L) { buffer.snapshot() == "photo.pngphoto.png" }
+            assertTrue(pastedBatches.isEmpty())
         } finally {
             tempDir.deleteRecursively()
         }

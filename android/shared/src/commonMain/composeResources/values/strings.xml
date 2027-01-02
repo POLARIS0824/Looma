@@ -240,6 +240,7 @@
     <string name="editor_placeholder">Start writing Markdown…</string>
     <string name="editor_undo">Undo</string>
     <string name="editor_redo">Redo</string>
+    <string name="editor_paste_as_plain_text">Paste as plain text</string>
     <string name="editor_bold">Bold</string>
     <string name="editor_italic">Italic</string>
     <string name="editor_strikethrough">Strikethrough</string>
