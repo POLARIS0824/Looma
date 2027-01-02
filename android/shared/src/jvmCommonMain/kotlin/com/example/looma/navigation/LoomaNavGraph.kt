@@ -16,15 +16,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -35,7 +34,6 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.metadata
 import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
-import androidx.navigation3.scene.SceneInfo
 import androidx.navigation3.scene.SinglePaneSceneStrategy
 import androidx.navigation3.scene.rememberNavigationEventState
 import androidx.navigation3.scene.rememberSceneState
@@ -43,7 +41,6 @@ import androidx.navigation3.ui.NavDisplay
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.NavigationEventTransitionState.InProgress
 import androidx.navigationevent.compose.NavigationBackHandler
-import androidx.navigationevent.compose.NavigationEventState
 import androidx.navigationevent.compose.rememberNavigationEventState
 import com.example.looma.LaunchGate
 import com.example.looma.LoomaAppContainer
@@ -51,8 +48,10 @@ import com.example.looma.core.model.NoteId
 import com.example.looma.core.model.PassageAnchor
 import com.example.looma.core.ui.components.LoadingPage
 import com.example.looma.core.ui.components.isCompactWindow
+import com.example.looma.core.ui.components.isExpandedWindow
 import com.example.looma.core.ui.input.DesktopShortcut
 import com.example.looma.core.ui.input.desktopShortcuts
+import com.example.looma.core.ui.navigation.ListDetailScene
 import com.example.looma.core.ui.navigation.ListDetailSceneStrategy
 import com.example.looma.core.ui.navigation.rememberListDetailSceneStrategy
 import com.example.looma.core.ui.notecard.LocalSharedTransitionScope
@@ -83,10 +82,6 @@ import com.example.looma.feature.vault.VaultSetupViewModel
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-
-private val LocalSceneBackState = compositionLocalOf<NavigationEventState<SceneInfo<NavKey>>> {
-    error("Missing scene back state")
-}
 
 class LoomaNavController {
     internal var onOpenNote: ((NoteId, Boolean, PassageAnchor?) -> Unit)? = null
@@ -166,6 +161,7 @@ fun LoomaNavGraph(
     val backStack = rememberLoomaNavBackStack(root)
     val railState = rememberWideNavigationRailState()
     val compact = isCompactWindow()
+    val expanded = isExpandedWindow()
     val scope = rememberCoroutineScope()
 
     if (root == LoomaRoute.VaultSetup && backStack.lastOrNull() != LoomaRoute.VaultSetup) {
@@ -217,10 +213,41 @@ fun LoomaNavGraph(
     }
 
     var activeNoteGuard by remember { mutableStateOf<ActiveNoteLifecycleGuard?>(null) }
+    var activeNoteLeaveState by remember { mutableStateOf(NoteLeave.Idle) }
+    val leaveCoordinator = remember { ActiveNoteLeaveCoordinator() }
+    val activeNoteVisitId = (backStack.lastOrNull() as? LoomaRoute.Note)?.visitId
+    LaunchedEffect(activeNoteVisitId) {
+        activeNoteLeaveState = NoteLeave.Idle
+        leaveCoordinator.onActiveNoteChanged()
+    }
 
     val pushRoute: (LoomaRoute) -> Unit = { target ->
         if (backStack.lastOrNull() != target) {
             backStack.add(target)
+        }
+    }
+    val openNoteFromListOrExternal: (NoteId, Boolean, PassageAnchor?) -> Unit = { noteId, isNew, passage ->
+        val activeNote = backStack.lastOrNull() as? LoomaRoute.Note
+        val isSameSingleNote = expanded &&
+            activeNote != null &&
+            activeNote.noteId() == noteId &&
+            !isNew &&
+            passage == null &&
+            backStack.count { it is LoomaRoute.Note } == 1
+        if (!isSameSingleNote) {
+            val target = LoomaRoute.Note.from(noteId, isNew = isNew, passage = passage)
+            val navigate: () -> Unit = {
+                if (expanded) {
+                    backStack.replaceTopNotesWith(target)
+                } else {
+                    backStack.add(target)
+                }
+            }
+            if (activeNote != null) {
+                leaveCoordinator.requestNavigation(activeNoteGuard, navigate)
+            } else {
+                navigate()
+            }
         }
     }
     val navigateUp: () -> Unit = {
@@ -230,6 +257,7 @@ fun LoomaNavGraph(
     }
     val guardedNavigateUp: () -> Unit = {
         if (backStack.size > 1) {
+            leaveCoordinator.cancelPendingAction()
             val guard = activeNoteGuard
             if (backStack.lastOrNull() is LoomaRoute.Note && guard != null) {
                 guard.requestLeave()
@@ -239,13 +267,17 @@ fun LoomaNavGraph(
         }
     }
 
+    val latestOpenNote by rememberUpdatedState(openNoteFromListOrExternal)
+    val latestGuardedNavigateUp by rememberUpdatedState(guardedNavigateUp)
+    val latestPushRoute by rememberUpdatedState(pushRoute)
+
     if (navController != null) {
         DisposableEffect(navController, backStack) {
             navController.onOpenNote = { noteId, isNew, passage ->
-                backStack.add(LoomaRoute.Note.from(noteId, isNew = isNew, passage = passage))
+                latestOpenNote(noteId, isNew, passage)
             }
-            navController.onNavigateUp = guardedNavigateUp
-            navController.onPushRoute = pushRoute
+            navController.onNavigateUp = { latestGuardedNavigateUp() }
+            navController.onPushRoute = { latestPushRoute(it) }
             onDispose {
                 navController.onOpenNote = null
                 navController.onNavigateUp = null
@@ -285,8 +317,8 @@ fun LoomaNavGraph(
                 HomeRoute(
                     viewModel = viewModel(factory = app.home.homeViewModelFactory),
                     storage = app.home.storage,
-                    onOpenNote = { backStack.add(LoomaRoute.Note.from(it)) },
-                    onCreatedNote = { backStack.add(LoomaRoute.Note.from(it, isNew = true)) },
+                    onOpenNote = { openNoteFromListOrExternal(it, false, null) },
+                    onCreatedNote = { openNoteFromListOrExternal(it, true, null) },
                     onMenuClick = { scope.launch { railState.toggle() } },
                     onSettingsClick = { pushRoute(LoomaRoute.Settings) },
                     searchField = { bar, trailing ->
@@ -311,7 +343,7 @@ fun LoomaNavGraph(
                             sort = sort,
                             visible = visible,
                             onOpenNote = { noteId, passage ->
-                                backStack.add(LoomaRoute.Note.from(noteId, passage = passage))
+                                openNoteFromListOrExternal(noteId, false, passage)
                             },
                             onOpenSemanticSettings = { pushRoute(LoomaRoute.SemanticSearchSettings) },
                         )
@@ -451,7 +483,9 @@ fun LoomaNavGraph(
                 }
                 val noteNavigateUp = {
                     if (isActive()) {
-                        if (navController?.consumeActiveNoteLeft() != true && backStack.size > 1) {
+                        if (navController?.consumeActiveNoteLeft() == true) {
+                            leaveCoordinator.cancelPendingAction()
+                        } else if (!leaveCoordinator.consumePendingAction() && backStack.size > 1) {
                             backStack.removeLastOrNull()
                         }
                     }
@@ -480,23 +514,17 @@ fun LoomaNavGraph(
                 } else {
                     null
                 }
-                if (active && navController != null) {
+                if (active) {
                     LaunchedEffect(noteViewModel, navController) {
                         noteViewModel.uiState
                             .map { it.leave }
                             .distinctUntilChanged()
                             .collect { leave ->
-                                navController.notifyActiveNoteLeaveState(leave)
+                                activeNoteLeaveState = leave
+                                leaveCoordinator.onActiveNoteLeaveStateChanged(leave)
+                                navController?.notifyActiveNoteLeaveState(leave)
                             }
                     }
-                }
-                if (active) {
-                    NoteBackHandler(
-                        viewModel = noteViewModel,
-                        enabled = backStack.size > 1,
-                        canLeave = isActive,
-                        onNavigateUp = noteNavigateUp,
-                    )
                 }
                 NoteRoute(
                     viewModel = noteViewModel,
@@ -519,35 +547,13 @@ fun LoomaNavGraph(
         },
     )
 
-    val currentTop = backStack.lastOrNull()
-    val currentDestination = when (currentTop) {
-        LoomaRoute.Home -> LoomaDestination.Notes
-        LoomaRoute.Agent -> LoomaDestination.Agent
-        LoomaRoute.Trash -> LoomaDestination.Trash
-        LoomaRoute.Settings,
-        LoomaRoute.About,
-        LoomaRoute.ImageBedSettings,
-        LoomaRoute.SyncSettings,
-        LoomaRoute.SemanticSearchSettings,
-        -> LoomaDestination.Settings
-        else -> null
-    }
-    val railBackState = rememberNavigationEventState(NavigationEventInfo.None)
-    if (currentDestination != null && compact && railState.targetValue == WideNavigationRailValue.Expanded) {
-        NavigationBackHandler(
-            state = railBackState,
-            isBackEnabled = true,
-            onBackCompleted = { scope.launch { railState.collapse() } },
-        )
-    }
-
     val onBack = {
         if (backStack.size > 1 && backStack.lastOrNull() !is LoomaRoute.Note) {
             backStack.removeLastOrNull()
         }
         Unit
     }
-    val listDetailStrategy = rememberListDetailSceneStrategy<NavKey>()
+    val listDetailStrategy = rememberListDetailSceneStrategy<NavKey>(isExpanded = expanded)
     val sceneStrategies = remember(listDetailStrategy) {
         listOf(listDetailStrategy, SinglePaneSceneStrategy<NavKey>())
     }
@@ -556,14 +562,37 @@ fun LoomaNavGraph(
         sceneStrategies = sceneStrategies,
         onBack = onBack,
     )
-    val sceneBackState = rememberNavigationEventState(sceneState)
-    if (backStack.lastOrNull() !is LoomaRoute.Note) {
+    val currentDestination = resolveCurrentDestination(
+        backStack = backStack,
+        isListDetailActive = sceneState.currentScene is ListDetailScene<*>,
+    )
+    val railBackState = rememberNavigationEventState(NavigationEventInfo.None)
+    if (currentDestination != null && compact && railState.targetValue == WideNavigationRailValue.Expanded) {
         NavigationBackHandler(
-            state = sceneBackState,
-            isBackEnabled = backStack.size > 1,
-            onBackCompleted = onBack,
+            state = railBackState,
+            isBackEnabled = true,
+            onBackCompleted = { scope.launch { railState.collapse() } },
         )
     }
+    val sceneBackState = rememberNavigationEventState(sceneState)
+    val blockBackState = rememberNavigationEventState(NavigationEventInfo.None)
+    val isNoteOnTop = backStack.lastOrNull() is LoomaRoute.Note
+    val activeBackState = if (isNoteOnTop && sceneBackState.transitionState !is InProgress && activeNoteLeaveState == NoteLeave.Blocked) {
+        blockBackState
+    } else {
+        sceneBackState
+    }
+    NavigationBackHandler(
+        state = activeBackState,
+        isBackEnabled = backStack.size > 1,
+        onBackCompleted = {
+            if (isNoteOnTop) {
+                guardedNavigateUp()
+            } else {
+                onBack()
+            }
+        },
+    )
 
     LoomaNavigationRail(
         state = railState,
@@ -578,17 +607,11 @@ fun LoomaNavGraph(
                 LoomaDestination.Trash -> LoomaRoute.Trash
                 LoomaDestination.Settings -> LoomaRoute.Settings
             }
-            if (target == LoomaRoute.Home) {
-                while (backStack.size > 1) backStack.removeLastOrNull()
-                if (backStack.lastOrNull() != LoomaRoute.Home) {
-                    backStack.clear()
-                    backStack.add(LoomaRoute.Home)
-                }
+            val navigate = { backStack.selectTopLevelDestination(target) }
+            if (backStack.lastOrNull() is LoomaRoute.Note) {
+                leaveCoordinator.requestNavigation(activeNoteGuard, navigate)
             } else {
-                while (backStack.size > 1) backStack.removeLastOrNull()
-                if (backStack.lastOrNull() != target) {
-                    backStack.add(target)
-                }
+                navigate()
             }
         },
         modifier = modifier.desktopShortcuts { shortcut ->
@@ -603,8 +626,7 @@ fun LoomaNavGraph(
         val directionMultiplier = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
         SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
             CompositionLocalProvider(
-                LocalSceneBackState provides sceneBackState,
-                LocalSharedTransitionScope provides this,
+                LocalSharedTransitionScope provides if (expanded) null else this,
             ) {
                 NavDisplay(
                     sceneState = sceneState,
@@ -653,34 +675,5 @@ fun LoomaNavGraph(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun NoteBackHandler(
-    viewModel: NoteViewModel,
-    enabled: Boolean,
-    canLeave: () -> Boolean,
-    onNavigateUp: () -> Unit,
-) {
-    val focusManager = LocalFocusManager.current
-    val sceneBackState = LocalSceneBackState.current
-    val blockBackState = rememberNavigationEventState(NavigationEventInfo.None)
-    val backBlocked by remember(viewModel) {
-        viewModel.uiState.map { it.leave == NoteLeave.Blocked }.distinctUntilChanged()
-    }.collectAsStateWithLifecycle(initialValue = false)
-    val backState = if (sceneBackState.transitionState is InProgress) {
-        sceneBackState
-    } else if (backBlocked) {
-        blockBackState
-    } else {
-        sceneBackState
-    }
-    NavigationBackHandler(state = backState, isBackEnabled = enabled) {
-        if (!canLeave()) return@NavigationBackHandler
-        viewModel.requestLeave(
-            clearFocus = { focusManager.clearFocus(force = true) },
-            onLeft = onNavigateUp,
-        )
     }
 }
