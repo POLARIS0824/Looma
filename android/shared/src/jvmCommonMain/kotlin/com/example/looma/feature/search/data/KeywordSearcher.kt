@@ -5,6 +5,7 @@ import com.example.looma.core.index.NoteEntry
 import com.example.looma.core.model.NoteId
 import com.example.looma.core.model.NotePath
 import com.example.looma.core.model.Vault
+import com.example.looma.core.model.VaultId
 import com.example.looma.core.note.FileFingerprint
 import com.example.looma.core.note.MAX_MARKDOWN_BYTES
 import com.example.looma.core.note.NoteFiles
@@ -23,27 +24,71 @@ import java.nio.file.Path
 import java.nio.file.attribute.BasicFileAttributes
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-class KeywordSearcher(
+enum class KeywordReconcileMode {
+    ALWAYS,
+    IF_UNRECONCILED,
+}
+
+class KeywordSearcher internal constructor(
     private val vaults: VaultProvider,
     private val files: NoteFiles,
-    private val ftsStore: KeywordFtsStore? = null,
+    private val ftsStore: KeywordFtsStore?,
+    private val readFileAttributes: (Path) -> BasicFileAttributes,
 ) {
+    constructor(
+        vaults: VaultProvider,
+        files: NoteFiles,
+        ftsStore: KeywordFtsStore? = null,
+    ) : this(
+        vaults = vaults,
+        files = files,
+        ftsStore = ftsStore,
+        readFileAttributes = { path -> Files.readAttributes(path, BasicFileAttributes::class.java) },
+    )
+
+    private val reconcileLock = Any()
+    private var activeVaultKey: ReconcileVaultKey? = null
+    private val reconciledVaults = HashSet<ReconcileVaultKey>()
+    private val inFlightReconciles = HashMap<ReconcileVaultKey, CompletableDeferred<ReconcileSignal>>()
+
     suspend fun search(
         query: String,
         candidates: List<NoteEntry>,
         limit: Int = Int.MAX_VALUE,
+        reconcileMode: KeywordReconcileMode = KeywordReconcileMode.ALWAYS,
     ): List<KeywordHit> {
         val keyword = query.trim()
         if (keyword.isEmpty() || limit <= 0 || candidates.isEmpty()) return emptyList()
         val vault = vaults.requireCurrentVault()
-        return searchCandidates(vault, candidates, keyword, limit)
+        return searchCandidates(vault, candidates, keyword, limit, reconcileMode)
+    }
+
+    suspend fun reconcile(candidates: List<NoteEntry>) {
+        val store = ftsStore ?: return
+        if (candidates.isEmpty()) return
+        val vault = vaults.requireCurrentVault()
+        val distinctCandidates = distinctForVault(vault, candidates)
+        if (distinctCandidates.isEmpty()) return
+        val rootDir = withContext(Dispatchers.IO) { File(vault.rootPath).canonicalFile }
+        val key = ReconcileVaultKey(vault.id, rootDir.path)
+        reconcileVault(vault, rootDir, store, distinctCandidates, key)
+    }
+
+    fun clearReconciliationState() {
+        synchronized(reconcileLock) {
+            activeVaultKey = null
+            reconciledVaults.clear()
+        }
     }
 
     suspend fun applyIndexChange(change: IndexChange.Updated) {
@@ -107,12 +152,9 @@ class KeywordSearcher(
         candidates: List<NoteEntry>,
         keyword: String,
         limit: Int,
+        reconcileMode: KeywordReconcileMode,
     ): List<KeywordHit> {
-        val distinctCandidates = candidates
-            .asSequence()
-            .filter { it.id.vaultId == vault.id }
-            .distinctBy { it.id }
-            .toList()
+        val distinctCandidates = distinctForVault(vault, candidates)
         if (distinctCandidates.isEmpty()) return emptyList()
 
         val rootDir = withContext(Dispatchers.IO) { File(vault.rootPath).canonicalFile }
@@ -121,7 +163,191 @@ class KeywordSearcher(
             return verifyCandidates(rootDir, distinctCandidates, keyword, limit, emptyMap())
         }
 
-        return searchWithFts(vault, rootDir, store, distinctCandidates, keyword, limit)
+        return searchWithFts(vault, rootDir, store, distinctCandidates, keyword, limit, reconcileMode)
+    }
+
+    private fun distinctForVault(
+        vault: Vault,
+        candidates: List<NoteEntry>,
+    ): List<NoteEntry> = candidates
+        .asSequence()
+        .filter { it.id.vaultId == vault.id }
+        .distinctBy { it.id }
+        .toList()
+
+    private fun updateActiveVaultLocked(key: ReconcileVaultKey) {
+        if (activeVaultKey != null && activeVaultKey != key) {
+            reconciledVaults.clear()
+        }
+        activeVaultKey = key
+    }
+
+    private suspend fun reconcileVault(
+        vault: Vault,
+        rootDir: File,
+        store: KeywordFtsStore,
+        distinctCandidates: List<NoteEntry>,
+        key: ReconcileVaultKey,
+    ) {
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            var existing: CompletableDeferred<ReconcileSignal>? = null
+            var created: CompletableDeferred<ReconcileSignal>? = null
+            synchronized(reconcileLock) {
+                updateActiveVaultLocked(key)
+                val active = inFlightReconciles[key]
+                if (active != null) {
+                    existing = active
+                } else {
+                    val next = CompletableDeferred<ReconcileSignal>()
+                    inFlightReconciles[key] = next
+                    created = next
+                }
+            }
+            if (existing != null) {
+                when (val signal = existing.await()) {
+                    ReconcileSignal.Succeeded -> return
+                    ReconcileSignal.Cancelled -> {
+                        currentCoroutineContext().ensureActive()
+                        continue
+                    }
+                    is ReconcileSignal.Failed -> throw signal.error
+                }
+            }
+            val leader = created!!
+            var signal: ReconcileSignal = ReconcileSignal.Cancelled
+            try {
+                runReconcile(vault, rootDir, store, distinctCandidates)
+                synchronized(reconcileLock) {
+                    if (activeVaultKey == key) {
+                        reconciledVaults.add(key)
+                    }
+                }
+                signal = ReconcileSignal.Succeeded
+                return
+            } catch (cancel: CancellationException) {
+                signal = ReconcileSignal.Cancelled
+                throw cancel
+            } catch (error: Throwable) {
+                signal = ReconcileSignal.Failed(error)
+                throw error
+            } finally {
+                synchronized(reconcileLock) {
+                    if (inFlightReconciles[key] === leader) {
+                        inFlightReconciles.remove(key)
+                    }
+                }
+                leader.complete(signal)
+            }
+        }
+    }
+
+    private suspend fun runReconcile(
+        vault: Vault,
+        rootDir: File,
+        store: KeywordFtsStore,
+        distinctCandidates: List<NoteEntry>,
+    ) {
+        val indexedMeta = withContext(Dispatchers.IO) { store.indexedMetadata(vault.id) }
+        val rootPath = rootDir.toPath()
+        val dirtyCandidates: List<DirtyCandidate>
+        val missingPaths: List<NotePath>
+
+        if (distinctCandidates.size < PARALLEL_RECONCILE_THRESHOLD) {
+            val dirty = ArrayList<DirtyCandidate>()
+            val missing = ArrayList<NotePath>()
+            withContext(Dispatchers.IO) {
+                for (entry in distinctCandidates) {
+                    ensureActive()
+                    checkCandidateFreshness(rootDir, rootPath, entry, indexedMeta, dirty, missing)
+                }
+            }
+            dirtyCandidates = dirty
+            missingPaths = missing
+        } else {
+            val workerCount = SEARCH_IO_PARALLELISM
+            val chunkSize = (distinctCandidates.size + workerCount - 1) / workerCount
+            val dirtyBuckets = Array(workerCount) { ArrayList<DirtyCandidate>() }
+            val missingBuckets = Array(workerCount) { ArrayList<NotePath>() }
+            coroutineScope {
+                for (worker in 0 until workerCount) {
+                    val start = worker * chunkSize
+                    val end = minOf(start + chunkSize, distinctCandidates.size)
+                    if (start >= end) continue
+                    launch(Dispatchers.IO) {
+                        val localDirty = dirtyBuckets[worker]
+                        val localMissing = missingBuckets[worker]
+                        for (i in start until end) {
+                            ensureActive()
+                            checkCandidateFreshness(rootDir, rootPath, distinctCandidates[i], indexedMeta, localDirty, localMissing)
+                        }
+                    }
+                }
+            }
+            val totalDirty = dirtyBuckets.sumOf { it.size }
+            val totalMissing = missingBuckets.sumOf { it.size }
+            dirtyCandidates = if (totalDirty == 0) emptyList() else ArrayList<DirtyCandidate>(totalDirty).apply {
+                for (bucket in dirtyBuckets) addAll(bucket)
+            }
+            missingPaths = if (totalMissing == 0) emptyList() else ArrayList<NotePath>(totalMissing).apply {
+                for (bucket in missingBuckets) addAll(bucket)
+            }
+        }
+
+        if (dirtyCandidates.isEmpty() && missingPaths.isEmpty()) return
+
+        val upserts = arrayOfNulls<IndexedKeywordDocument>(dirtyCandidates.size)
+        val discoveredMissing = ConcurrentHashMap.newKeySet<NotePath>()
+        if (dirtyCandidates.isNotEmpty()) {
+            val workerCount = minOf(SEARCH_IO_PARALLELISM, dirtyCandidates.size)
+            if (workerCount == 1) {
+                withContext(Dispatchers.IO) {
+                    indexDirtyCandidate(
+                        rootDir = rootDir,
+                        dirty = dirtyCandidates[0],
+                        keyword = null,
+                        wasIndexed = indexedMeta.containsKey(dirtyCandidates[0].entry.id.path.relativePath),
+                        upserts = upserts,
+                        index = 0,
+                        dirtyVerified = null,
+                        discoveredMissing = discoveredMissing,
+                    )
+                }
+            } else {
+                val cursor = AtomicInteger()
+                coroutineScope {
+                    repeat(workerCount) {
+                        launch(Dispatchers.IO) {
+                            while (true) {
+                                ensureActive()
+                                val idx = cursor.getAndIncrement()
+                                if (idx >= dirtyCandidates.size) break
+                                val dirty = dirtyCandidates[idx]
+                                indexDirtyCandidate(
+                                    rootDir = rootDir,
+                                    dirty = dirty,
+                                    keyword = null,
+                                    wasIndexed = indexedMeta.containsKey(dirty.entry.id.path.relativePath),
+                                    upserts = upserts,
+                                    index = idx,
+                                    dirtyVerified = null,
+                                    discoveredMissing = discoveredMissing,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        val allRemoved = ArrayList<NotePath>(missingPaths.size + discoveredMissing.size)
+        allRemoved.addAll(missingPaths)
+        allRemoved.addAll(discoveredMissing)
+        val allUpserts = upserts.filterNotNull()
+        if (allUpserts.isNotEmpty() || allRemoved.isNotEmpty()) {
+            withContext(Dispatchers.IO) {
+                store.applyBatch(vault.id, allUpserts, allRemoved)
+            }
+        }
     }
 
     private suspend fun searchWithFts(
@@ -131,7 +357,45 @@ class KeywordSearcher(
         distinctCandidates: List<NoteEntry>,
         keyword: String,
         limit: Int,
+        reconcileMode: KeywordReconcileMode,
     ): List<KeywordHit> {
+        val key = ReconcileVaultKey(vault.id, rootDir.path)
+        if (reconcileMode == KeywordReconcileMode.IF_UNRECONCILED) {
+            val pending = synchronized(reconcileLock) {
+                updateActiveVaultLocked(key)
+                inFlightReconciles[key]
+            }
+            if (pending != null) {
+                when (val signal = pending.await()) {
+                    ReconcileSignal.Succeeded -> Unit
+                    ReconcileSignal.Cancelled -> currentCoroutineContext().ensureActive()
+                    is ReconcileSignal.Failed -> throw signal.error
+                }
+            }
+            val alreadyReconciled = synchronized(reconcileLock) {
+                updateActiveVaultLocked(key)
+                key in reconciledVaults
+            }
+            val needsReconcile = !alreadyReconciled ||
+                withContext(Dispatchers.IO) { store.indexedMetadata(vault.id).isEmpty() }
+            if (needsReconcile) {
+                reconcileVault(vault, rootDir, store, distinctCandidates, key)
+            }
+            val matchedPaths = withContext(Dispatchers.IO) { store.queryCandidatePaths(vault.id, keyword) }
+            if (matchedPaths.isEmpty()) return emptyList()
+            val candidatesToVerify = ArrayList<NoteEntry>(minOf(matchedPaths.size, distinctCandidates.size))
+            for (entry in distinctCandidates) {
+                if (entry.id.path.relativePath in matchedPaths) {
+                    candidatesToVerify += entry
+                }
+            }
+            if (candidatesToVerify.isEmpty()) return emptyList()
+            return verifyCandidates(rootDir, candidatesToVerify, keyword, limit, emptyMap())
+        }
+
+        synchronized(reconcileLock) {
+            updateActiveVaultLocked(key)
+        }
         val indexedMeta = withContext(Dispatchers.IO) { store.indexedMetadata(vault.id) }
         val rootPath = rootDir.toPath()
         val dirtyCandidates: List<DirtyCandidate>
@@ -239,6 +503,11 @@ class KeywordSearcher(
                 }
             }
         }
+        synchronized(reconcileLock) {
+            if (activeVaultKey == key) {
+                reconciledVaults.add(key)
+            }
+        }
 
         val matchedPaths = if (!indexMutated && prefetchedMatches != null) {
             prefetchedMatches
@@ -272,7 +541,7 @@ class KeywordSearcher(
         var sizeBytes: Long
         var modifiedAtMillis: Long
         try {
-            val attrs = Files.readAttributes(rootPath.resolve(relPath), BasicFileAttributes::class.java)
+            val attrs = readFileAttributes(rootPath.resolve(relPath))
             sizeBytes = attrs.size()
             modifiedAtMillis = attrs.lastModifiedTime().toMillis()
         } catch (_: NoSuchFileException) {
@@ -302,18 +571,22 @@ class KeywordSearcher(
     private suspend fun indexDirtyCandidate(
         rootDir: File,
         dirty: DirtyCandidate,
-        keyword: String,
+        keyword: String?,
         wasIndexed: Boolean,
         upserts: Array<IndexedKeywordDocument?>,
         index: Int,
-        dirtyVerified: ConcurrentHashMap<NoteId, VerifiedResult>,
+        dirtyVerified: ConcurrentHashMap<NoteId, VerifiedResult>?,
         discoveredMissing: MutableSet<NotePath>,
     ) {
         if (!dirty.file.isInside(rootDir)) {
-            dirtyVerified[dirty.entry.id] = VerifiedResult(null)
+            if (dirtyVerified != null) dirtyVerified[dirty.entry.id] = VerifiedResult(null)
             return
         }
-        val target = SearchableNote(dirty.entry.id, dirty.entry.title, dirty.entry.tags)
+        val target = if (keyword != null && dirtyVerified != null) {
+            SearchableNote(dirty.entry.id, dirty.entry.title, dirty.entry.tags)
+        } else {
+            null
+        }
         if (dirty.fingerprint.sizeBytes > MAX_MARKDOWN_BYTES) {
             upserts[index] = IndexedKeywordDocument(
                 path = dirty.entry.id.path,
@@ -321,7 +594,9 @@ class KeywordSearcher(
                 metaHash = dirty.metaHash,
                 tokens = KeywordFtsStore.buildDocumentTokens(dirty.entry.title, dirty.entry.tags, ""),
             )
-            dirtyVerified[dirty.entry.id] = VerifiedResult(searchNote(target, "", keyword))
+            if (target != null && keyword != null && dirtyVerified != null) {
+                dirtyVerified[dirty.entry.id] = VerifiedResult(searchNote(target, "", keyword))
+            }
             return
         }
         when (val read = files.readStable(rootDir, dirty.entry.id.path, dirty.fingerprint)) {
@@ -332,11 +607,13 @@ class KeywordSearcher(
                     metaHash = dirty.metaHash,
                     tokens = KeywordFtsStore.buildDocumentTokens(dirty.entry.title, dirty.entry.tags, read.text),
                 )
-                dirtyVerified[dirty.entry.id] = VerifiedResult(searchNote(target, read.text, keyword))
+                if (target != null && keyword != null && dirtyVerified != null) {
+                    dirtyVerified[dirty.entry.id] = VerifiedResult(searchNote(target, read.text, keyword))
+                }
             }
             StableRead.Missing -> {
                 if (wasIndexed) discoveredMissing += dirty.entry.id.path
-                dirtyVerified[dirty.entry.id] = VerifiedResult(null)
+                if (dirtyVerified != null) dirtyVerified[dirty.entry.id] = VerifiedResult(null)
             }
             StableRead.Unreadable -> {
                 upserts[index] = IndexedKeywordDocument(
@@ -345,10 +622,14 @@ class KeywordSearcher(
                     metaHash = dirty.metaHash,
                     tokens = KeywordFtsStore.buildDocumentTokens(dirty.entry.title, dirty.entry.tags, ""),
                 )
-                dirtyVerified[dirty.entry.id] = VerifiedResult(searchNote(target, "", keyword))
+                if (target != null && keyword != null && dirtyVerified != null) {
+                    dirtyVerified[dirty.entry.id] = VerifiedResult(searchNote(target, "", keyword))
+                }
             }
             StableRead.Changed -> {
-                dirtyVerified[dirty.entry.id] = VerifiedResult(searchNote(target, "", keyword))
+                if (target != null && keyword != null && dirtyVerified != null) {
+                    dirtyVerified[dirty.entry.id] = VerifiedResult(searchNote(target, "", keyword))
+                }
             }
         }
     }
@@ -433,6 +714,17 @@ class KeywordSearcher(
             StableRead.Missing -> null
             StableRead.Changed, StableRead.Unreadable -> searchNote(target, "", keyword)
         }
+    }
+
+    private data class ReconcileVaultKey(
+        val vaultId: VaultId,
+        val canonicalRootPath: String,
+    )
+
+    private sealed interface ReconcileSignal {
+        data object Succeeded : ReconcileSignal
+        data object Cancelled : ReconcileSignal
+        data class Failed(val error: Throwable) : ReconcileSignal
     }
 
     private class DirtyCandidate(

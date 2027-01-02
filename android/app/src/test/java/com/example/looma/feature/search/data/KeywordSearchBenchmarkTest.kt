@@ -221,6 +221,114 @@ class KeywordSearchBenchmarkTest {
         )
     }
 
+    @Test
+    fun benchmarkTwoThousandNotesInteractiveWarmQueriesUnboundedAndLimit50() = runBlocking {
+        val noteCount = 2_000
+        val matchingIndices = setOf(150, 350, 550, 750, 950, 1_150, 1_350, 1_550, 1_750, 1_950)
+        val query = "heliosphere_telemetry"
+        val fillerBody = buildString {
+            repeat(18) { line ->
+                append("## Section ").append(line + 1).append('\n')
+                append("- Local-first markdown knowledge bases benefit from incremental indexing and fast search.\n")
+                append("Structured notes with **inline formatting** and `code_blocks` remain searchable offline.\n")
+            }
+        }
+
+        val candidates = ArrayList<NoteEntry>(noteCount)
+        for (i in 0 until noteCount) {
+            val folder = "folder-${i % 20}"
+            val relPath = "$folder/note-$i.md"
+            val file = File(vaultDir, relPath)
+            file.parentFile?.mkdirs()
+            val extra = if (i in matchingIndices) {
+                "\nTelemetry report containing $query metrics for probe $i.\n"
+            } else {
+                "\nStandard archive entry $i without target token.\n"
+            }
+            file.writeText(
+                "---\ntags: [archive, bucket-${i % 10}]\n---\n# Note $i\n$fillerBody$extra",
+            )
+            candidates += NoteEntry(
+                id = NoteId(vault.id, NotePath(relPath)),
+                title = "Note $i",
+                modifiedAt = Instant.ofEpochMilli(1_700_000_000_000L - i * 1_000L),
+                tags = setOf("archive", "bucket-${i % 10}"),
+                coverPath = null,
+                markdownSnippet = "",
+            )
+        }
+
+        val ftsFiles = CountingNoteFiles()
+        val ftsSearcher = KeywordSearcher(vaults, ftsFiles, ftsStore = ftsStore)
+        ftsSearcher.reconcile(candidates)
+        ftsSearcher.search(query, candidates, reconcileMode = KeywordReconcileMode.ALWAYS)
+        ftsSearcher.search(query, candidates, reconcileMode = KeywordReconcileMode.IF_UNRECONCILED)
+
+        val runs = 7
+        val alwaysUnboundedMs = DoubleArray(runs)
+        val interactiveUnboundedMs = DoubleArray(runs)
+        var interactiveUnboundedReads = 0
+        for (r in 0 until runs) {
+            val startAlways = System.nanoTime()
+            val alwaysHits = ftsSearcher.search(query, candidates, reconcileMode = KeywordReconcileMode.ALWAYS)
+            alwaysUnboundedMs[r] = (System.nanoTime() - startAlways) / 1_000_000.0
+            assertEquals(matchingIndices.size, alwaysHits.size)
+
+            ftsFiles.readStableCalls.set(0)
+            val startInteractive = System.nanoTime()
+            val interactiveHits = ftsSearcher.search(query, candidates, reconcileMode = KeywordReconcileMode.IF_UNRECONCILED)
+            interactiveUnboundedMs[r] = (System.nanoTime() - startInteractive) / 1_000_000.0
+            interactiveUnboundedReads = ftsFiles.readStableCalls.get()
+            assertEquals(matchingIndices.size, interactiveHits.size)
+        }
+
+        val alwaysLimit50Ms = DoubleArray(runs)
+        val interactiveLimit50Ms = DoubleArray(runs)
+        var interactiveLimit50Reads = 0
+        for (r in 0 until runs) {
+            val startAlways = System.nanoTime()
+            val alwaysHits = ftsSearcher.search(query, candidates, limit = 50, reconcileMode = KeywordReconcileMode.ALWAYS)
+            alwaysLimit50Ms[r] = (System.nanoTime() - startAlways) / 1_000_000.0
+            assertEquals(matchingIndices.size, alwaysHits.size)
+
+            ftsFiles.readStableCalls.set(0)
+            val startInteractive = System.nanoTime()
+            val interactiveHits = ftsSearcher.search(query, candidates, limit = 50, reconcileMode = KeywordReconcileMode.IF_UNRECONCILED)
+            interactiveLimit50Ms[r] = (System.nanoTime() - startInteractive) / 1_000_000.0
+            interactiveLimit50Reads = ftsFiles.readStableCalls.get()
+            assertEquals(matchingIndices.size, interactiveHits.size)
+        }
+
+        val alwaysUnboundedMedian = median(alwaysUnboundedMs)
+        val interactiveUnboundedMedian = median(interactiveUnboundedMs)
+        val alwaysLimit50Median = median(alwaysLimit50Ms)
+        val interactiveLimit50Median = median(interactiveLimit50Ms)
+
+        println(
+            "BENCHMARK interactive 2000 notes unbounded: " +
+                "alwaysReconcile=${"%.2f".format(alwaysUnboundedMedian)}ms, " +
+                "interactiveWarm=${"%.2f".format(interactiveUnboundedMedian)}ms ($interactiveUnboundedReads reads)",
+        )
+        println(
+            "BENCHMARK interactive 2000 notes limit=50: " +
+                "alwaysReconcile=${"%.2f".format(alwaysLimit50Median)}ms, " +
+                "interactiveWarm=${"%.2f".format(interactiveLimit50Median)}ms ($interactiveLimit50Reads reads)",
+        )
+
+        assertTrue(interactiveUnboundedReads <= matchingIndices.size)
+        assertTrue(interactiveLimit50Reads <= matchingIndices.size)
+        assertTrue(
+            "Expected interactive warm unbounded latency (${"%.2f".format(interactiveUnboundedMedian)}ms) " +
+                "to be lower than always-reconcile (${"%.2f".format(alwaysUnboundedMedian)}ms)",
+            interactiveUnboundedMedian < alwaysUnboundedMedian,
+        )
+        assertTrue(
+            "Expected interactive warm limit=50 latency (${"%.2f".format(interactiveLimit50Median)}ms) " +
+                "to be lower than always-reconcile (${"%.2f".format(alwaysLimit50Median)}ms)",
+            interactiveLimit50Median < alwaysLimit50Median,
+        )
+    }
+
     private suspend fun baselineFullVaultScan(
         vault: Vault,
         files: NoteFiles,

@@ -11,6 +11,7 @@ import com.example.looma.core.index.NoteSort
 import com.example.looma.core.index.sortedByNote
 import com.example.looma.core.vault.VaultRepository
 import com.example.looma.feature.search.domain.SearchMatch
+import com.example.looma.feature.search.data.KeywordReconcileMode
 import com.example.looma.feature.search.data.KeywordSearcher
 import com.example.looma.feature.search.data.SearchHistoryRepository
 import com.example.looma.feature.search.data.semantic.SemanticIndexMissingException
@@ -45,6 +46,7 @@ class HomeSearchViewModel(
     private var sort: NoteSort = NoteSort.LAST_MODIFIED
     private var opened: Boolean = false
     private var searchJob: Job? = null
+    private var reconcileJob: Job? = null
     private var semanticAvailabilityJob: Job? = null
 
     init {
@@ -64,6 +66,18 @@ class HomeSearchViewModel(
 
     fun onOpened() {
         opened = true
+        reconcileJob?.cancel()
+        reconcileJob = viewModelScope.launch {
+            try {
+                val candidates = loadCandidates()
+                if (candidates.isNotEmpty()) {
+                    keywordSearcher.reconcile(candidates)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+        }
         viewModelScope.launch {
             val name = try {
                 vaults.currentVault.first()?.name.orEmpty()
@@ -82,6 +96,7 @@ class HomeSearchViewModel(
     fun onClosed() {
         opened = false
         searchJob?.cancel()
+        reconcileJob?.cancel()
         semanticAvailabilityJob?.cancel()
         _uiState.update {
             it.copy(
@@ -224,7 +239,11 @@ class HomeSearchViewModel(
                 if (candidates.isEmpty()) {
                     emptyList()
                 } else {
-                    val hits = keywordSearcher.search(keyword, candidates)
+                    val hits = keywordSearcher.search(
+                        query = keyword,
+                        candidates = candidates,
+                        reconcileMode = KeywordReconcileMode.IF_UNRECONCILED,
+                    )
                     withContext(Dispatchers.Default) {
                         val byId = candidates.associateBy { it.id }
                         hits.mapNotNull { hit ->
