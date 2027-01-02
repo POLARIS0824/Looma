@@ -16,6 +16,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 class DesktopLocalAiPreferencesTest {
@@ -102,6 +103,70 @@ class DesktopLocalAiPreferencesTest {
             httpClient.close()
             scopeA.cancel()
             scopeB.cancel()
+            tempRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun validatesBaseUrlsOnSaveAndAllowsBlankClearing() = runBlocking {
+        val tempRoot = Files.createTempDirectory("looma-desktop-local-ai-url-validation-test").toFile()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val httpClient = createLoomaHttpClient()
+
+        try {
+            val prefs = DesktopLocalAiPreferences(appPaths = AppPaths(tempRoot), scope = scope)
+            val port = DesktopLocalHttpAiSettingsPort(
+                preferences = prefs,
+                httpClient = httpClient,
+                scope = scope,
+            )
+
+            val allowedUrls = listOf(
+                "http://127.0.0.1:11434/v1",
+                "http://localhost:11434/v1",
+                "http://LOCALHOST:11434/v1",
+                "http://[::1]:11434/v1",
+                "https://example.com/v1",
+            )
+            for (url in allowedUrls) {
+                port.saveInference(LocalHttpInferenceConfig(baseUrl = url))
+                assertEquals(url, prefs.currentSettings().inferenceBaseUrl)
+
+                port.saveEmbedding(LocalHttpEmbeddingConfig(baseUrl = url, modelId = "test-embed"))
+                assertEquals(url, prefs.currentSettings().embeddingBaseUrl)
+            }
+
+            val rejectedUrls = listOf(
+                "http://198.51.100.10:8080/v1",
+                "http://user:pass@localhost:11434/v1",
+                "https://example.com/v1?x=1",
+                "https://example.com/v1#frag",
+                "ftp://localhost:11434/v1",
+            )
+            for (url in rejectedUrls) {
+                try {
+                    port.saveInference(LocalHttpInferenceConfig(baseUrl = url))
+                    fail("Expected saveInference to reject $url")
+                } catch (_: IllegalArgumentException) {
+                }
+                assertEquals("https://example.com/v1", prefs.currentSettings().inferenceBaseUrl)
+
+                try {
+                    port.saveEmbedding(LocalHttpEmbeddingConfig(baseUrl = url, modelId = "test-embed"))
+                    fail("Expected saveEmbedding to reject $url")
+                } catch (_: IllegalArgumentException) {
+                }
+                assertEquals("https://example.com/v1", prefs.currentSettings().embeddingBaseUrl)
+            }
+
+            port.saveInference(LocalHttpInferenceConfig(baseUrl = "   "))
+            assertEquals("", prefs.currentSettings().inferenceBaseUrl)
+
+            port.saveEmbedding(LocalHttpEmbeddingConfig(baseUrl = "", modelId = ""))
+            assertEquals("", prefs.currentSettings().embeddingBaseUrl)
+        } finally {
+            httpClient.close()
+            scope.cancel()
             tempRoot.deleteRecursively()
         }
     }

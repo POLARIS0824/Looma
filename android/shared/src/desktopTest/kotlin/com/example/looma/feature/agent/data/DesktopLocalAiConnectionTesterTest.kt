@@ -11,6 +11,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -183,6 +184,108 @@ class DesktopLocalAiConnectionTesterTest {
         } finally {
             authClient.close()
             failClient.close()
+        }
+    }
+
+    @Test
+    fun allowsLoopbackHttpAndRemoteHttpsEndpoints() = runTest {
+        val allowedUrls = listOf(
+            "http://127.0.0.1:11434/v1",
+            "http://localhost:11434/v1",
+            "http://LOCALHOST:11434/v1",
+            "http://[::1]:11434/v1",
+            "https://example.com/v1",
+        )
+        val client = HttpClient(
+            MockEngine { request ->
+                if (request.url.encodedPath.endsWith("/models")) {
+                    respond(
+                        content = """{"data":[{"id":"qwen3:8b"}]}""",
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                    )
+                } else {
+                    respond(
+                        content = """{"data":[{"embedding":[0.1,0.2,0.3,0.4]}]}""",
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                    )
+                }
+            },
+        )
+        try {
+            for (url in allowedUrls) {
+                val infResult = DesktopLocalAiConnectionTester.testInference(
+                    httpClient = client,
+                    config = DesktopLocalInferenceConfig(baseUrl = url, apiKey = "sk-test-inert"),
+                )
+                assertTrue("Expected inference to allow $url", infResult.isSuccess)
+
+                val embResult = DesktopLocalAiConnectionTester.testEmbedding(
+                    httpClient = client,
+                    config = DesktopEmbeddingConfig(
+                        baseUrl = url,
+                        modelId = "nomic-embed-text",
+                        apiKey = "sk-test-inert",
+                        dimensions = 4,
+                    ),
+                )
+                assertTrue("Expected embedding to allow $url", embResult.isSuccess)
+            }
+        } finally {
+            client.close()
+        }
+    }
+
+    @Test
+    fun rejectsRemoteHttpAndMalformedUrlsWithoutSendingRequests() = runTest {
+        val rejectedUrls = listOf(
+            "http://198.51.100.10:8080/v1",
+            "http://user:pass@localhost:11434/v1",
+            "https://example.com/v1?x=1",
+            "https://example.com/v1#frag",
+            "ftp://localhost:11434/v1",
+            "file:///etc/passwd",
+            "ws://localhost:11434/v1",
+            "http://localhost.evil.com:11434/v1",
+            "https://example.com/" + "a".repeat(2050),
+            "   ",
+        )
+        val requestCount = AtomicInteger(0)
+        val client = HttpClient(
+            MockEngine { _ ->
+                requestCount.incrementAndGet()
+                respond(
+                    content = """{"data":[]}""",
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                )
+            },
+        )
+        try {
+            for (url in rejectedUrls) {
+                val infResult = DesktopLocalAiConnectionTester.testInference(
+                    httpClient = client,
+                    config = DesktopLocalInferenceConfig(baseUrl = url, apiKey = "sk-test-inert-inf"),
+                )
+                assertTrue("Expected inference to reject $url", infResult.isFailure)
+                assertTrue(infResult.exceptionOrNull() is IllegalArgumentException)
+
+                val embResult = DesktopLocalAiConnectionTester.testEmbedding(
+                    httpClient = client,
+                    config = DesktopEmbeddingConfig(
+                        baseUrl = url,
+                        modelId = "test-embed",
+                        apiKey = "sk-test-inert-emb",
+                        dimensions = 4,
+                    ),
+                )
+                assertTrue("Expected embedding to reject $url", embResult.isFailure)
+                assertTrue(embResult.exceptionOrNull() is IllegalArgumentException)
+            }
+            assertEquals(0, requestCount.get())
+        } finally {
+            client.close()
         }
     }
 }

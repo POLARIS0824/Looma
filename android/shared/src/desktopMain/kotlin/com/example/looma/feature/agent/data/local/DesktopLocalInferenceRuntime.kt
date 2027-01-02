@@ -1,5 +1,6 @@
 package com.example.looma.feature.agent.data.local
 
+import com.example.looma.core.localmodel.DesktopLocalAiUrlValidator
 import com.example.looma.core.localmodel.LocalModelSession
 import com.example.looma.feature.agent.data.parseJsonArguments
 import com.example.looma.feature.agent.data.provider.NativeModelClient
@@ -72,6 +73,12 @@ class DesktopLocalInferenceRuntime(
                 ?: throw ModelRequestException(AgentFailure.MODEL_NOT_INSTALLED)
             val config = configProvider()?.takeIf { it.baseUrl.isNotBlank() }
                 ?: throw ModelRequestException(AgentFailure.MODEL_NOT_INSTALLED)
+            val baseUrl = DesktopLocalAiUrlValidator.validateBaseUrl(
+                config.baseUrl,
+                "Inference base URL",
+            ).getOrElse { error ->
+                throw ModelRequestException(AgentFailure.INVALID_CONFIGURATION, error)
+            }
             val resolvedModel = config.modelIdOverride?.takeIf { it.isNotBlank() } ?: request.modelId
             val payload = buildRequestBody(request, resolvedModel)
             val headers = buildMap {
@@ -79,7 +86,7 @@ class DesktopLocalInferenceRuntime(
                     put("Authorization", "Bearer $it")
                 }
             }
-            val url = "${config.baseUrl.trimEnd('/')}/chat/completions"
+            val url = "$baseUrl/chat/completions"
 
             session.use(LocalModelSession.Model.Generation, IDLE_TIMEOUT_MS, {}) {
                 activeJob = coroutineContext[Job]
