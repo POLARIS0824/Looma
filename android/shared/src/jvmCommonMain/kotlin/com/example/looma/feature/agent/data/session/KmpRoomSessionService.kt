@@ -1,5 +1,6 @@
 package com.example.looma.feature.agent.data.session
 
+import com.example.looma.core.storage.checkpointAndCloseBestEffort
 import com.google.adk.kt.annotations.SecretAccess
 import com.google.adk.kt.events.Event
 import com.google.adk.kt.sessions.GetSessionConfig
@@ -153,7 +154,7 @@ class KmpRoomSessionService(
 
     override fun close() {
         if (closeDatabaseOnClose) {
-            runCatching { database.close() }
+            database.checkpointAndCloseBestEffort()
         }
     }
 }

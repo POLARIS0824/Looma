@@ -5,6 +5,7 @@ import androidx.sqlite.SQLiteDriver
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import com.example.looma.core.localmodel.EmbeddingRuntime
+import com.example.looma.core.storage.checkpointWalBestEffort
 import com.google.adk.kt.events.Event
 import com.google.adk.kt.memory.MemoryEntry
 import com.google.adk.kt.memory.MemoryService
@@ -293,7 +294,12 @@ class SqliteMemoryService internal constructor(
                 closed = true
                 val toClose = connection
                 connection = null
-                runCatching { toClose?.close() }
+                if (toClose != null) {
+                    if (databasePath != ":memory:") {
+                        toClose.checkpointWalBestEffort()
+                    }
+                    runCatching { toClose.close() }
+                }
             }
         }
     }

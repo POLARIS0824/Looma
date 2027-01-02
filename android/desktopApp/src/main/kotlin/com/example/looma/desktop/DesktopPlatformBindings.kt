@@ -21,6 +21,7 @@ import com.example.looma.core.s3.S3Client
 import com.example.looma.core.s3.S3ErrorKind
 import com.example.looma.core.s3.S3Exception
 import com.example.looma.core.storage.AppPaths
+import com.example.looma.core.storage.checkpointAndCloseBestEffort
 import com.example.looma.core.vault.DesktopVaultWatcher
 import com.example.looma.core.vault.VaultProvider
 import com.example.looma.core.vault.VaultStorageAccess
@@ -126,7 +127,7 @@ class DesktopPlatformBindings(
     private val indexDatabaseLazy = lazy {
         IndexDatabase.build(appPaths).also { db ->
             appScope.coroutineContext[Job]?.invokeOnCompletion {
-                runCatching { db.close() }
+                db.checkpointAndCloseBestEffort()
             }
         }
     }
@@ -137,7 +138,7 @@ class DesktopPlatformBindings(
     private val syncDatabaseLazy = lazy {
         SyncDatabase.build(appPaths).also { db ->
             appScope.coroutineContext[Job]?.invokeOnCompletion {
-                runCatching { db.close() }
+                db.checkpointAndCloseBestEffort()
             }
         }
     }
@@ -145,7 +146,7 @@ class DesktopPlatformBindings(
     private val agentSessionDatabaseLazy = lazy {
         AgentSessionDatabase.build(appPaths).also { db ->
             appScope.coroutineContext[Job]?.invokeOnCompletion {
-                runCatching { db.close() }
+                db.checkpointAndCloseBestEffort()
             }
         }
     }
@@ -383,13 +384,13 @@ class DesktopPlatformBindings(
             runCatching { sqliteMemoryServiceLazy.value.close() }
         }
         if (agentSessionDatabaseLazy.isInitialized()) {
-            runCatching { agentSessionDatabaseLazy.value.close() }
+            agentSessionDatabaseLazy.value.checkpointAndCloseBestEffort()
         }
         if (syncDatabaseLazy.isInitialized()) {
-            runCatching { syncDatabaseLazy.value.close() }
+            syncDatabaseLazy.value.checkpointAndCloseBestEffort()
         }
         if (indexDatabaseLazy.isInitialized()) {
-            runCatching { indexDatabaseLazy.value.close() }
+            indexDatabaseLazy.value.checkpointAndCloseBestEffort()
         }
         runCatching { embeddingRuntime.close() }
         runCatching { httpClient.close() }

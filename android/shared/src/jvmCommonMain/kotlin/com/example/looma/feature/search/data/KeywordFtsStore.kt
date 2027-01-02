@@ -9,6 +9,7 @@ import com.example.looma.core.model.NotePath
 import com.example.looma.core.model.VaultId
 import com.example.looma.core.note.FileFingerprint
 import com.example.looma.core.storage.AppPaths
+import com.example.looma.core.storage.checkpointWalBestEffort
 import com.example.looma.feature.search.domain.MAX_MARKDOWN_CONTEXT_CHARS
 import com.example.looma.feature.search.domain.plainText
 import java.io.Closeable
@@ -49,8 +50,12 @@ class KeywordFtsStore(
     override fun close() {
         evictCache()
         dbLock.withLock {
-            runCatching { connection?.close() }
+            val active = connection
             connection = null
+            if (active != null) {
+                active.checkpointWalBestEffort()
+                runCatching { active.close() }
+            }
         }
     }
 
