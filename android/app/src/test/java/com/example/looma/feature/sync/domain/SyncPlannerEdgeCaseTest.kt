@@ -25,7 +25,7 @@ class SyncPlannerEdgeCaseTest {
             assertEquals(listOf(SyncPlanItem.ClearBaseline(path)), clearPlan.items)
 
             val uploadNewPlan = SyncPlanner.plan(initial, mapOf(path to loc), emptyMap(), emptyMap())
-            assertEquals(listOf(SyncPlanItem.UploadNew(path, 50)), uploadNewPlan.items)
+            assertEquals(listOf(SyncPlanItem.UploadNew(path, 50, modifiedAtMillis = 1_000L, sha256 = "sha-1")), uploadNewPlan.items)
 
             val downloadNewPlan = SyncPlanner.plan(initial, emptyMap(), mapOf(path to rem), emptyMap())
             assertEquals(listOf(SyncPlanItem.DownloadNew(path, rem)), downloadNewPlan.items)
@@ -47,11 +47,11 @@ class SyncPlannerEdgeCaseTest {
             SyncPlanner.plan(false, mapOf(path to loc), emptyMap(), mapOf(path to base)).items,
         )
         assertEquals(
-            listOf(SyncPlanItem.UploadNew(path, 60)),
+            listOf(SyncPlanItem.UploadNew(path, 60, modifiedAtMillis = 2_000L, sha256 = "sha-2")),
             SyncPlanner.plan(false, mapOf(path to locChanged), emptyMap(), mapOf(path to base)).items,
         )
         assertEquals(
-            listOf(SyncPlanItem.UploadNew(path, 50)),
+            listOf(SyncPlanItem.UploadNew(path, 50, modifiedAtMillis = 1_000L, sha256 = "sha-1")),
             SyncPlanner.plan(true, mapOf(path to loc), emptyMap(), mapOf(path to base)).items,
         )
 
@@ -69,7 +69,7 @@ class SyncPlannerEdgeCaseTest {
         )
 
         assertEquals(
-            listOf(SyncPlanItem.UploadUpdate(path, 60, md5A)),
+            listOf(SyncPlanItem.UploadUpdate(path, 60, md5A, modifiedAtMillis = 2_000L, sha256 = "sha-2")),
             SyncPlanner.plan(false, mapOf(path to locChanged), mapOf(path to rem), mapOf(path to base)).items,
         )
         assertEquals(
@@ -98,7 +98,7 @@ class SyncPlannerEdgeCaseTest {
         assertFalse(SyncPlanner.needsLocalHash(loc, rem, boundaryBase))
 
         val insidePlan = SyncPlanner.plan(false, mapOf(path to loc), mapOf(path to rem), mapOf(path to insideBase))
-        assertEquals(listOf(SyncPlanItem.UploadUpdate(path, 50, md5A)), insidePlan.items)
+        assertEquals(listOf(SyncPlanItem.UploadUpdate(path, 50, md5A, modifiedAtMillis = modifiedAt, sha256 = null)), insidePlan.items)
 
         val boundaryPlan = SyncPlanner.plan(false, mapOf(path to loc), mapOf(path to rem), mapOf(path to boundaryBase))
         assertTrue(boundaryPlan.items.isEmpty())
