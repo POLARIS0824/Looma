@@ -25,6 +25,23 @@ enum class MarkdownInlineStyle { Bold, Italic, Strikethrough, Highlight, InlineC
 
 enum class MarkdownBlockStyle { Paragraph, Heading, BulletList, NumberedList, Checklist, Quote }
 
+data class TextEditRange(
+    val start: Int,
+    val deletedLength: Int,
+    val insertedLength: Int,
+)
+
+interface MarkdownTextSource {
+    val length: Int
+    fun charAt(index: Int): Char
+    fun substring(start: Int, end: Int): String
+}
+
+interface VersionedMarkdownTextSource : MarkdownTextSource {
+    val version: Long
+    fun editRangesSince(sinceVersion: Long): List<TextEditRange>?
+}
+
 data class MarkdownFormatState(
     val inline: Set<MarkdownInlineStyle> = emptySet(),
     val headingLevel: Int? = null,
@@ -82,7 +99,58 @@ object MarkdownEditing {
                 .filter { localFrom >= it.openStart && localTo <= it.closeEnd }
                 .mapTo(mutableSetOf()) { it.style }
         }
-        val parsedLines = nonBlankLines(text, from, to).map(::parseLine)
+        return buildFormatState(
+            active = active,
+            nonBlankLines = nonBlankLines(text, from, to),
+            inCodeBlock = inCodeBlock,
+        )
+    }
+
+    fun formatState(
+        source: MarkdownTextSource,
+        selection: TextSelection,
+        fences: FenceIndex = FenceIndex(),
+    ): MarkdownFormatState {
+        val totalLength = source.length
+        if (totalLength == 0) return MarkdownFormatState()
+        val from = selection.from.coerceIn(0, totalLength)
+        val to = selection.to.coerceIn(0, totalLength)
+        val lineStart = findLineStart(source, from)
+        val lineEnd = findLineEnd(source, from)
+        val inCodeBlock = fences.isInside(source, lineEnd)
+        val singleLineSlice = if (to <= lineEnd) source.substring(lineStart, lineEnd) else null
+        val active = if (inCodeBlock || singleLineSlice == null) {
+            emptySet()
+        } else {
+            val localFrom = from - lineStart
+            val localTo = to - lineStart
+            spansInLine(singleLineSlice, 0, singleLineSlice.length)
+                .filter { localFrom >= it.openStart && localTo <= it.closeEnd }
+                .mapTo(mutableSetOf()) { it.style }
+        }
+        val lines = if (singleLineSlice != null) {
+            val trimmed = if (singleLineSlice.isNotEmpty() && singleLineSlice.last() == '\r') {
+                singleLineSlice.substring(0, singleLineSlice.length - 1)
+            } else {
+                singleLineSlice
+            }
+            if (trimmed.isNotBlank()) listOf(trimmed) else emptyList()
+        } else {
+            nonBlankLines(source, lineStart, from, to)
+        }
+        return buildFormatState(
+            active = active,
+            nonBlankLines = lines,
+            inCodeBlock = inCodeBlock,
+        )
+    }
+
+    private fun buildFormatState(
+        active: Set<MarkdownInlineStyle>,
+        nonBlankLines: List<String>,
+        inCodeBlock: Boolean,
+    ): MarkdownFormatState {
+        val parsedLines = nonBlankLines.map(::parseLine)
         val first = parsedLines.firstOrNull()
         val firstBlock = first?.blockStyle() ?: MarkdownBlockStyle.Paragraph
         val uniformBlock = parsedLines.isNotEmpty() && parsedLines.all {
@@ -96,6 +164,56 @@ object MarkdownEditing {
             block = block,
             inCodeBlock = inCodeBlock,
         )
+    }
+
+    private fun findLineStart(source: MarkdownTextSource, position: Int): Int {
+        var cursor = position.coerceIn(0, source.length)
+        while (cursor > 0) {
+            val chunkStart = (cursor - LINE_SCAN_CHUNK_CHARS).coerceAtLeast(0)
+            val chunk = source.substring(chunkStart, cursor)
+            val nl = chunk.lastIndexOf('\n')
+            if (nl >= 0) return chunkStart + nl + 1
+            cursor = chunkStart
+        }
+        return 0
+    }
+
+    private fun findLineEnd(source: MarkdownTextSource, position: Int): Int {
+        val len = source.length
+        var cursor = position.coerceIn(0, len)
+        while (cursor < len) {
+            val chunkEnd = (cursor + LINE_SCAN_CHUNK_CHARS).coerceAtMost(len)
+            val chunk = source.substring(cursor, chunkEnd)
+            val nl = chunk.indexOf('\n')
+            if (nl >= 0) return cursor + nl
+            cursor = chunkEnd
+        }
+        return len
+    }
+
+    private fun nonBlankLines(
+        source: MarkdownTextSource,
+        firstStart: Int,
+        from: Int,
+        to: Int,
+    ): List<String> {
+        val lastPosition = if (to > from) (to - 1).coerceAtLeast(from) else to
+        val lastEnd = findLineEnd(source, lastPosition)
+        if (lastEnd <= firstStart) return emptyList()
+        val slice = source.substring(firstStart, lastEnd)
+        val result = mutableListOf<String>()
+        var start = 0
+        while (start <= slice.length) {
+            val rawEnd = slice.indexOf('\n', start).let { if (it < 0) slice.length else it }
+            val end = if (rawEnd > start && slice[rawEnd - 1] == '\r') rawEnd - 1 else rawEnd
+            if (end > start) {
+                val line = slice.substring(start, end)
+                if (line.isNotBlank()) result += line
+            }
+            if (rawEnd >= slice.length) break
+            start = rawEnd + 1
+        }
+        return result
     }
 
     private fun toggleInline(
@@ -658,6 +776,7 @@ object MarkdownEditing {
 
     private val HEADING = Regex("^(#{1,6})\\s+")
     private val LIST = Regex("^([-*+]\\s+\\[[ xX]]\\s+|[-*+]\\s+|\\d+[.)]\\s+)")
+    private const val LINE_SCAN_CHUNK_CHARS = 256
 }
 
 class FenceIndex {
@@ -665,10 +784,16 @@ class FenceIndex {
     private val starts = mutableListOf(0)
     private val states = mutableListOf<FenceMarker?>(null)
     private var previous: CharSequence = ""
+    private var trackedSource: Any? = null
+    private var trackedVersion: Long = -1L
 
     fun isInside(text: CharSequence, end: Int): Boolean = lock.withLock {
         if (end < 0 || text.isEmpty()) return@withLock false
         val clampedEnd = end.coerceAtMost(text.length)
+        if (trackedSource != null) {
+            resetTracked(null, -1L)
+            previous = ""
+        }
         if (text !== previous) {
             val limit = minOf(starts.last(), text.length, previous.length)
             val old = previous
@@ -706,6 +831,110 @@ class FenceIndex {
             }
         }
         fence != null
+    }
+
+    fun isInside(source: MarkdownTextSource, end: Int): Boolean = lock.withLock {
+        val totalLength = source.length
+        if (end < 0 || totalLength == 0) return@withLock false
+        val clampedEnd = end.coerceAtMost(totalLength)
+        if (source is VersionedMarkdownTextSource) {
+            val currentVersion = source.version
+            if (trackedSource !== source) {
+                resetTracked(source, currentVersion)
+            } else if (trackedVersion != currentVersion) {
+                val deltas = source.editRangesSince(trackedVersion)
+                if (deltas != null) {
+                    if (deltas.isNotEmpty()) {
+                        val minEditStart = deltas.minOf { it.start }
+                        val retained = starts.binarySearch(minEditStart)
+                            .let { if (it >= 0) it + 1 else -it - 1 }
+                            .coerceAtLeast(1)
+                        starts.subList(retained, starts.size).clear()
+                        states.subList(retained, states.size).clear()
+                    }
+                    trackedVersion = currentVersion
+                } else {
+                    resetTracked(source, currentVersion)
+                }
+            }
+            if (starts.last() > totalLength) {
+                resetTracked(source, currentVersion)
+            }
+        } else {
+            resetTracked(null, -1L)
+        }
+
+        val line = starts.binarySearch(clampedEnd).let { if (it >= 0) it else -it - 2 }
+        var start = starts[line]
+        var fence = states[line]
+        var chunkStart = -1
+        var chunk = ""
+        val scanLimit = minOf(totalLength, clampedEnd + 1)
+
+        while (start < clampedEnd) {
+            var newline = -1
+            var scanPos = start
+            var lineBuilder: StringBuilder? = null
+            while (scanPos < scanLimit) {
+                if (chunkStart < 0 || scanPos < chunkStart || scanPos >= chunkStart + chunk.length) {
+                    chunkStart = scanPos
+                    val chunkEnd = minOf(scanLimit, chunkStart + FENCE_SCAN_CHUNK_CHARS)
+                    chunk = source.substring(chunkStart, chunkEnd)
+                }
+                val localPos = scanPos - chunkStart
+                val localNl = chunk.indexOf('\n', localPos)
+                if (localNl >= 0) {
+                    newline = chunkStart + localNl
+                    val stop = minOf(newline, clampedEnd)
+                    if (lineBuilder != null) {
+                        val appendEnd = (stop - chunkStart).coerceAtLeast(localPos)
+                        lineBuilder.append(chunk, localPos, appendEnd)
+                    }
+                    break
+                }
+                val chunkEndAbs = chunkStart + chunk.length
+                val stopInChunk = minOf(chunkEndAbs, clampedEnd)
+                if (lineBuilder == null && chunkEndAbs < scanLimit) {
+                    lineBuilder = StringBuilder(stopInChunk - start + 64)
+                }
+                if (lineBuilder != null && stopInChunk > scanPos) {
+                    lineBuilder.append(chunk, localPos, stopInChunk - chunkStart)
+                }
+                scanPos = chunkEndAbs
+            }
+            val stop = if (newline < 0) clampedEnd else minOf(newline, clampedEnd)
+            val content: CharSequence = when {
+                lineBuilder != null -> lineBuilder
+                stop <= start -> ""
+                else -> chunk.subSequence(start - chunkStart, stop - chunkStart)
+            }
+            fence = when {
+                fence == null -> parseFenceOpening(content)
+                isFenceClosing(content, fence) -> null
+                else -> fence
+            }
+            if (newline < 0) break
+            start = newline + 1
+            if (start > starts.last()) {
+                starts.add(start)
+                states.add(fence)
+            }
+        }
+        fence != null
+    }
+
+    private fun resetTracked(source: Any?, version: Long) {
+        starts.clear()
+        starts.add(0)
+        states.clear()
+        states.add(null)
+        previous = ""
+        trackedSource = source
+        trackedVersion = version
+    }
+
+    companion object {
+        private const val FENCE_SCAN_CHUNK_CHARS = 4 * 1024
     }
 }
 
