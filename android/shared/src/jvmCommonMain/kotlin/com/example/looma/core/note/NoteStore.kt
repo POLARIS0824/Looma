@@ -230,7 +230,7 @@ class NoteStore(
             if (!parent.isDirectory && !parent.mkdirs()) throw VaultFileException(VaultFileFailure.IO)
         }
         writeBytesAtomically(target, bytes)
-        invalidateAttachmentIndex(rules.rootDir)
+        recordAttachment(rules.rootDir, target)
         target
     }
 
@@ -239,20 +239,25 @@ class NoteStore(
         bytes: ByteArray,
         selectTarget: (root: File) -> Pair<File, Boolean>,
         formatResult: (root: File, file: File) -> T,
-    ): T = write(vaultId) { vault, _ ->
-        val rules = VaultPathRules(File(vault.rootPath))
-        val root = rules.rootDir
-        val (target, needsWrite) = selectTarget(root)
-        val relativePath = target.canonicalFile.relativeTo(root).invariantSeparatorsPath
-        val validatedTarget = rules.attachmentFile(relativePath)
-        if (needsWrite) {
-            validatedTarget.parentFile?.let { parent ->
-                if (!parent.isDirectory && !parent.mkdirs()) throw VaultFileException(VaultFileFailure.IO)
+    ): T {
+        val (root, validatedTarget) = write(vaultId) { vault, _ ->
+            val rules = VaultPathRules(File(vault.rootPath))
+            val root = rules.rootDir
+            val (target, needsWrite) = selectTarget(root)
+            val relativePath = target.canonicalFile.relativeTo(root).invariantSeparatorsPath
+            val validatedTarget = rules.attachmentFile(relativePath)
+            if (needsWrite) {
+                validatedTarget.parentFile?.let { parent ->
+                    if (!parent.isDirectory && !parent.mkdirs()) throw VaultFileException(VaultFileFailure.IO)
+                }
+                writeBytesAtomically(validatedTarget, bytes)
             }
-            writeBytesAtomically(validatedTarget, bytes)
+            recordAttachment(root, validatedTarget)
+            root to validatedTarget
         }
-        invalidateAttachmentIndex(root)
-        formatResult(root, validatedTarget)
+        return withContext(Dispatchers.IO) {
+            formatResult(root, validatedTarget)
+        }
     }
 
     suspend fun applyExternalChanges(

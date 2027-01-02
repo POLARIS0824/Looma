@@ -7,11 +7,17 @@ import com.example.looma.core.model.NotePath
 import com.example.looma.core.model.NoteRevision
 import com.example.looma.core.model.Vault
 import com.example.looma.core.model.VaultId
+import com.example.looma.core.vault.VaultProvider
 import java.io.File
 import java.nio.file.FileSystemException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Instant
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -361,6 +367,211 @@ class NoteFileStoreAndRulesTest {
             resolveImageSource(root.absolutePath, note.absolutePath, "later.png"),
         )
     }
+
+    @Test
+    fun recordAttachmentUpdatesWarmIndexAndIgnoresColdHiddenNonImageAndDuplicates() {
+        val (root, _) = newVault()
+        val note = File(root, "notes/demo.md").apply {
+            parentFile?.mkdirs()
+            writeText("")
+        }
+        val preexisting = File(root, "existing/pre.png").apply {
+            parentFile?.mkdirs()
+            writeBytes(byteArrayOf(1))
+        }
+        val coldInserted = File(root, "assets/cold.png").apply {
+            parentFile?.mkdirs()
+            writeBytes(byteArrayOf(2))
+        }
+
+        recordAttachment(root, coldInserted)
+        assertEquals(
+            ImageSource.Local(preexisting.canonicalPath, null),
+            resolveImageSource(root.absolutePath, note.absolutePath, "pre.png"),
+        )
+        assertEquals(
+            ImageSource.Local(coldInserted.canonicalPath, null),
+            resolveImageSource(root.absolutePath, note.absolutePath, "cold.png"),
+        )
+
+        val warmAdded = File(root, "assets/warm.png").apply {
+            parentFile?.mkdirs()
+            writeBytes(byteArrayOf(3))
+        }
+        recordAttachment(root, warmAdded)
+        recordAttachment(root, warmAdded)
+        assertEquals(
+            ImageSource.Local(warmAdded.canonicalPath, null),
+            resolveImageSource(root.absolutePath, note.absolutePath, "warm.png"),
+        )
+        assertFalse(hasOtherAttachmentNamed(root, warmAdded))
+
+        val duplicateName = File(root, "other/warm.png").apply {
+            parentFile?.mkdirs()
+            writeBytes(byteArrayOf(4))
+        }
+        recordAttachment(root, duplicateName)
+        assertTrue(hasOtherAttachmentNamed(root, warmAdded))
+        assertTrue(hasOtherAttachmentNamed(root, duplicateName))
+
+        val hiddenTop = File(root, ".hidden/secret.png").apply {
+            parentFile?.mkdirs()
+            writeBytes(byteArrayOf(5))
+        }
+        val hiddenNested = File(root, "assets/.dot/secret2.png").apply {
+            parentFile?.mkdirs()
+            writeBytes(byteArrayOf(6))
+        }
+        val nonImage = File(root, "assets/readme.txt").apply {
+            writeText("hello")
+        }
+        val outside = File(tempFolder.root, "outside-recorded.png").apply {
+            writeBytes(byteArrayOf(7))
+        }
+        recordAttachment(root, hiddenTop)
+        recordAttachment(root, hiddenNested)
+        recordAttachment(root, nonImage)
+        recordAttachment(root, outside)
+
+        assertNull(resolveImageSource(root.absolutePath, note.absolutePath, "secret.png"))
+        assertNull(resolveImageSource(root.absolutePath, note.absolutePath, "secret2.png"))
+        assertNull(resolveImageSource(root.absolutePath, note.absolutePath, "readme.txt"))
+        assertNull(resolveImageSource(root.absolutePath, note.absolutePath, "outside-recorded.png"))
+        assertFalse(hasOtherAttachmentNamed(root, File(root, "assets/secret.png")))
+        assertFalse(hasOtherAttachmentNamed(root, File(root, "assets/secret2.png")))
+        assertFalse(hasOtherAttachmentNamed(root, File(root, "assets/outside-recorded.png")))
+    }
+
+    @Test
+    fun writeAttachmentRunsFormatResultOutsideVaultWriteMutex() = runBlocking {
+        val (root, vault) = newVault()
+        val store = newNoteStore(vault)
+        val enteredFormatResult = CountDownLatch(1)
+        val releaseFormatResult = CountDownLatch(1)
+
+        val attachmentJob = async(Dispatchers.IO) {
+            store.writeAttachment(
+                vaultId = vault.id,
+                bytes = byteArrayOf(1, 2, 3),
+                selectTarget = { vaultRoot -> File(vaultRoot, "assets/locked.png") to true },
+                formatResult = { _, file ->
+                    enteredFormatResult.countDown()
+                    assertTrue(releaseFormatResult.await(5, TimeUnit.SECONDS))
+                    file.name
+                },
+            )
+        }
+
+        try {
+            assertTrue(enteredFormatResult.await(5, TimeUnit.SECONDS))
+            val concurrentNote = store.create("Concurrent", FolderPath.Root, "body")
+            assertEquals(NotePath("Concurrent.md"), concurrentNote.id.path)
+        } finally {
+            releaseFormatResult.countDown()
+        }
+
+        assertEquals("locked.png", attachmentJob.await())
+        assertTrue(File(root, "assets/locked.png").isFile)
+    }
+
+    @Test
+    fun batchAttachmentWritesKeepIndexWarmWithoutRepeatedVaultScans() = runTest {
+        val (root, vault) = newVault()
+        val store = newNoteStore(vault)
+        val note = File(root, "notes/batch.md").apply {
+            parentFile?.mkdirs()
+            writeText("")
+        }
+        for (i in 0 until 250) {
+            val dir = File(root, "folder-${i % 10}").apply { mkdirs() }
+            File(dir, "note-$i.md").writeText("# Note $i")
+        }
+        File(root, "existing/shared.png").apply {
+            parentFile?.mkdirs()
+            writeBytes(byteArrayOf(9))
+        }
+
+        val firstFile = store.writeAttachment(
+            vaultId = vault.id,
+            bytes = byteArrayOf(10),
+            selectTarget = { vaultRoot -> File(vaultRoot, "assets/img-0.png") to true },
+            formatResult = { vaultRoot, file ->
+                assertFalse(hasOtherAttachmentNamed(vaultRoot, file))
+                file
+            },
+        )
+        assertEquals(
+            ImageSource.Local(firstFile.canonicalPath, null),
+            resolveImageSource(root.absolutePath, note.absolutePath, "img-0.png"),
+        )
+
+        val unindexedSentinel = File(root, "external/sentinel.png").apply {
+            parentFile?.mkdirs()
+            writeBytes(byteArrayOf(99))
+        }
+
+        for (i in 1..25) {
+            val name = "img-$i.png"
+            val written = store.writeAttachment(
+                vaultId = vault.id,
+                bytes = byteArrayOf(i.toByte()),
+                selectTarget = { vaultRoot -> File(vaultRoot, "assets/$name") to true },
+                formatResult = { vaultRoot, file ->
+                    assertFalse(hasOtherAttachmentNamed(vaultRoot, file))
+                    file
+                },
+            )
+            assertEquals(
+                ImageSource.Local(written.canonicalPath, null),
+                resolveImageSource(root.absolutePath, note.absolutePath, name),
+            )
+        }
+
+        val deduplicated = store.writeAttachment(
+            vaultId = vault.id,
+            bytes = byteArrayOf(1),
+            selectTarget = { vaultRoot -> File(vaultRoot, "assets/img-1.png") to false },
+            formatResult = { vaultRoot, file ->
+                assertFalse(hasOtherAttachmentNamed(vaultRoot, file))
+                file
+            },
+        )
+        assertEquals(File(root, "assets/img-1.png").canonicalFile, deduplicated.canonicalFile)
+
+        val duplicateInAssets = store.writeAttachment(
+            vaultId = vault.id,
+            bytes = byteArrayOf(11),
+            selectTarget = { vaultRoot -> File(vaultRoot, "assets/shared.png") to true },
+            formatResult = { vaultRoot, file ->
+                assertTrue(hasOtherAttachmentNamed(vaultRoot, file))
+                file
+            },
+        )
+        assertTrue(duplicateInAssets.isFile)
+
+        assertNull(resolveImageSource(root.absolutePath, note.absolutePath, "sentinel.png"))
+
+        store.applyExternalChanges(
+            vault = vault,
+            changed = emptyList(),
+            removed = emptyList(),
+            attachmentsChanged = true,
+        )
+        assertEquals(
+            ImageSource.Local(unindexedSentinel.canonicalPath, null),
+            resolveImageSource(root.absolutePath, note.absolutePath, "sentinel.png"),
+        )
+    }
+
+    private fun newNoteStore(vault: Vault): NoteStore = NoteStore(
+        vaults = object : VaultProvider {
+            override suspend fun requireCurrentVault(): Vault = vault
+        },
+        index = object : NoteIndexPort {
+            override suspend fun apply(change: NoteChange) = Unit
+            override suspend fun linkHints(vaultId: VaultId): Map<NotePath, LinkHint> = emptyMap()
+        },
+    )
 
     @Test
     fun crlfReadNormalizesToLfCheckedNoOpSkipsRewriteAndEditedSaveRestoresCrlf() = runTest {

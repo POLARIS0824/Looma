@@ -16,6 +16,7 @@ import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
 private val LOCAL_IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg", "webp", "gif", "bmp")
+private val ATTACHMENT_INDEX_TTL = 30.seconds
 
 fun resolveImageSource(
     vaultRoot: String,
@@ -72,6 +73,15 @@ internal fun invalidateAttachmentIndex(vaultRoot: File) {
     }
 }
 
+internal fun recordAttachment(vaultRoot: File, file: File) {
+    val root = runCatching { vaultRoot.canonicalFile }.getOrElse { return }
+    val index = synchronized(attachmentIndexes) {
+        attachmentIndexes[root]
+    } ?: return
+    val canonicalFile = runCatching { file.canonicalFile }.getOrElse { return }
+    index.record(canonicalFile)
+}
+
 fun encodeWikiImagePath(path: String): String = path.replace("%", "%25")
     .replace("#", "%23").replace("|", "%7C").replace("[", "%5B").replace("]", "%5D")
     .replace("\r", "%0D").replace("\n", "%0A")
@@ -93,20 +103,39 @@ private fun attachmentIndex(root: File): AttachmentIndex = synchronized(attachme
 }
 
 private class AttachmentIndex(private val root: File) {
-    private var filesByName: Map<String, List<File>> = emptyMap()
+    private var filesByName: MutableMap<String, List<File>> = TreeMap(String.CASE_INSENSITIVE_ORDER)
     private var scannedAt: TimeMark? = null
 
     @Synchronized
     fun find(name: String, refresh: Boolean): List<File> {
-        if (refresh || scannedAt?.elapsedNow()?.let { it < 30.seconds } != true) {
+        if (refresh || scannedAt?.elapsedNow()?.let { it < ATTACHMENT_INDEX_TTL } != true) {
             filesByName = scan()
             scannedAt = TimeSource.Monotonic.markNow()
         }
         return filesByName[name].orEmpty()
     }
 
-    private fun scan(): Map<String, List<File>> {
-        val result = TreeMap<String, MutableList<File>>(String.CASE_INSENSITIVE_ORDER)
+    @Synchronized
+    fun record(canonicalFile: File) {
+        val mark = scannedAt ?: return
+        if (mark.elapsedNow() >= ATTACHMENT_INDEX_TTL) return
+        if (!canonicalFile.isFile) return
+        if (canonicalFile.extension.lowercase() !in LOCAL_IMAGE_EXTENSIONS) return
+        val rootPath = root.toPath()
+        val filePath = canonicalFile.toPath()
+        if (!filePath.startsWith(rootPath) || filePath == rootPath) return
+        val relative = rootPath.relativize(filePath)
+        for (i in 0 until relative.nameCount - 1) {
+            if (relative.getName(i).toString().startsWith('.')) return
+        }
+        val key = canonicalFile.name
+        val existing = filesByName[key].orEmpty()
+        if (existing.any { runCatching { it.canonicalFile }.getOrNull() == canonicalFile }) return
+        filesByName[key] = existing + canonicalFile
+    }
+
+    private fun scan(): MutableMap<String, List<File>> {
+        val collected = TreeMap<String, MutableList<File>>(String.CASE_INSENSITIVE_ORDER)
         val rootPath = root.toPath()
         Files.walkFileTree(rootPath, object : SimpleFileVisitor<Path>() {
             override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult =
@@ -119,7 +148,7 @@ private class AttachmentIndex(private val root: File) {
             override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
                 val candidate = file.toFile()
                 if (candidate.extension.lowercase() in LOCAL_IMAGE_EXTENSIONS) {
-                    result.getOrPut(candidate.name) { mutableListOf() }.add(candidate)
+                    collected.getOrPut(candidate.name) { mutableListOf() }.add(candidate)
                 }
                 return FileVisitResult.CONTINUE
             }
@@ -127,6 +156,8 @@ private class AttachmentIndex(private val root: File) {
             override fun visitFileFailed(file: Path, exc: IOException): FileVisitResult =
                 FileVisitResult.CONTINUE
         })
-        return result
+        val snapshot = TreeMap<String, List<File>>(String.CASE_INSENSITIVE_ORDER)
+        collected.forEach { (name, files) -> snapshot[name] = files.toList() }
+        return snapshot
     }
 }
