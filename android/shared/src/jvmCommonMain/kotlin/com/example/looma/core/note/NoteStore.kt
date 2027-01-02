@@ -13,7 +13,11 @@ import com.example.looma.core.vault.VaultProvider
 import com.example.looma.core.vault.VaultWriteCoordinator
 import com.example.looma.core.markdown.MarkdownIndex
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -154,6 +158,33 @@ class NoteStore(
         val trashed = store.trash(id)
         index.apply(NoteChange(vault, removed = listOf(id.path)))
         trashed
+    }
+
+    suspend fun trashNotes(ids: List<NoteId>, vaultId: VaultId? = null): TrashNotesOutcome {
+        if (ids.isEmpty()) return TrashNotesOutcome(emptyList(), 0)
+        val callerContext = currentCoroutineContext()
+        callerContext.ensureActive()
+        return write(vaultId) { vault, store ->
+            val trashed = mutableListOf<TrashedNote>()
+            try {
+                val outcome = store.trashNotes(
+                    ids = ids,
+                    onTrashed = { trashed += it },
+                    ensureActive = { callerContext.ensureActive() },
+                )
+                if (outcome.trashed.isNotEmpty()) {
+                    index.apply(NoteChange(vault, removed = outcome.trashed.map { it.originalPath }))
+                }
+                outcome
+            } catch (e: CancellationException) {
+                if (trashed.isNotEmpty()) {
+                    withContext(NonCancellable) {
+                        index.apply(NoteChange(vault, removed = trashed.map { it.originalPath }))
+                    }
+                }
+                throw e
+            }
+        }
     }
 
     suspend fun trashed(): List<TrashedNote> {

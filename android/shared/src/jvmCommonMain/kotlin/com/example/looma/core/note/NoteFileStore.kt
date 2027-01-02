@@ -19,6 +19,8 @@ import java.time.Instant
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 internal data class StoredMarkdown(
@@ -177,6 +179,32 @@ internal class NoteFileStore(private val vault: Vault) {
         val rules = requireVault(id)
         val record = rules.trash(rules.noteFile(id.path))
         TrashedNote(record.trashId, record.originalPath, record.deletedAt)
+    }
+
+    suspend fun trashNotes(
+        ids: List<NoteId>,
+        onTrashed: (TrashedNote) -> Unit = {},
+        ensureActive: () -> Unit = {},
+    ): TrashNotesOutcome {
+        if (ids.isEmpty()) return TrashNotesOutcome(emptyList(), 0)
+        return withContext(Dispatchers.IO) {
+            val trashed = mutableListOf<TrashedNote>()
+            var failed = 0
+            for (id in ids) {
+                currentCoroutineContext().ensureActive()
+                ensureActive()
+                try {
+                    val rules = requireVault(id)
+                    val record = rules.trash(rules.noteFile(id.path))
+                    val note = TrashedNote(record.trashId, record.originalPath, record.deletedAt)
+                    trashed += note
+                    onTrashed(note)
+                } catch (_: IOException) {
+                    failed++
+                }
+            }
+            TrashNotesOutcome(trashed, failed)
+        }
     }
 
     suspend fun trashed(): List<TrashedNote> = withContext(Dispatchers.IO) {
