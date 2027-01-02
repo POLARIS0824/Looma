@@ -1,5 +1,6 @@
 package com.example.looma.desktop
 
+import com.example.looma.core.security.PosixOwnerOnlyFiles
 import java.awt.Frame
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -15,10 +16,7 @@ import java.nio.channels.FileLock
 import java.nio.channels.OverlappingFileLockException
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
-import java.nio.file.attribute.PosixFilePermissions
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
@@ -196,7 +194,7 @@ class DesktopSingleInstanceGuard private constructor(
             require(socketTimeoutMs in 1..DEFAULT_SOCKET_TIMEOUT_MS) {
                 "socketTimeoutMs must be between 1 and $DEFAULT_SOCKET_TIMEOUT_MS ms"
             }
-            baseDir.mkdirs()
+            PosixOwnerOnlyFiles.ensureOwnerOnlyDirectory(baseDir)
             val lockFile = File(baseDir, LOCK_FILE_NAME)
             val activationFile = File(baseDir, ACTIVATION_FILE_NAME)
 
@@ -395,32 +393,11 @@ class DesktopSingleInstanceGuard private constructor(
 
         private fun writeActivationEndpoint(activationFile: File, endpoint: ActivationEndpoint) {
             val payload = "port=${endpoint.port}\ntoken=${endpoint.token}\n"
-            val parent = activationFile.parentFile ?: File(".")
-            val tempFile = File(parent, "${activationFile.name}.tmp")
-            val writtenViaTemp = runCatching {
-                tempFile.writeText(payload, StandardCharsets.UTF_8)
-                restrictPosixPermissions(tempFile)
-                Files.move(
-                    tempFile.toPath(),
-                    activationFile.toPath(),
-                    StandardCopyOption.REPLACE_EXISTING,
-                )
-                true
-            }.getOrDefault(false)
-            if (!writtenViaTemp) {
-                runCatching { tempFile.delete() }
-                activationFile.writeText(payload, StandardCharsets.UTF_8)
-                restrictPosixPermissions(activationFile)
-            }
-        }
-
-        private fun restrictPosixPermissions(file: File) {
-            runCatching {
-                Files.setPosixFilePermissions(
-                    file.toPath(),
-                    PosixFilePermissions.fromString("rw-------"),
-                )
-            }
+            PosixOwnerOnlyFiles.writeAtomicallyOwnerOnly(
+                targetFile = activationFile,
+                bytes = payload.toByteArray(StandardCharsets.UTF_8),
+                tempPrefix = ".${activationFile.name}.",
+            )
         }
 
         private fun generateToken(): String {
