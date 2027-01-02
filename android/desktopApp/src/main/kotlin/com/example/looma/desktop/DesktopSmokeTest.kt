@@ -4,8 +4,22 @@ import com.example.looma.core.http.createLoomaHttpClient
 import com.example.looma.core.index.db.IndexDatabase
 import com.example.looma.core.index.db.IndexedNoteEntity
 import com.example.looma.core.localmodel.DesktopSystemMemoryMonitor
+import com.example.looma.core.localmodel.EmbeddingRuntime
+import com.example.looma.core.model.NoteId
+import com.example.looma.core.model.NotePath
+import com.example.looma.core.model.NoteRevision
+import com.example.looma.core.model.VaultId
+import com.example.looma.core.note.FileFingerprint
 import com.example.looma.core.security.CredentialCipher
 import com.example.looma.core.storage.AppPaths
+import com.example.looma.feature.agent.data.ClasspathSkillSource
+import com.example.looma.feature.agent.data.memory.SqliteMemoryService
+import com.example.looma.feature.search.data.semantic.PassageVectorStore
+import com.example.looma.feature.search.domain.SemanticChunk
+import com.google.adk.kt.memory.MemoryEntry
+import com.google.adk.kt.types.Content
+import com.google.adk.kt.types.Part
+import com.google.adk.kt.types.Role
 import java.io.File
 import java.nio.file.Files
 import java.security.KeyPairGenerator
@@ -18,6 +32,11 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
 import javax.net.ssl.SSLContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 
 internal data class SmokeTestOptions(
@@ -68,6 +87,10 @@ internal fun runDesktopSmokeTest(logFile: File? = null): Int {
         "room-sqlite-index-db" to ::verifyBundledRoomSqlite,
         "credential-cipher" to ::verifyCredentialCipherRoundTrip,
         "locale-data" to ::verifyLocaleData,
+        "bundled-skills" to ::verifyBundledSkills,
+        "sqlite-memory-fts5" to ::verifySqliteMemoryFts5,
+        "passage-vector-store" to ::verifyPassageVectorStore,
+        "desktop-app-graph" to ::verifyDesktopAppGraph,
     )
 
     var allPassed = true
@@ -200,5 +223,176 @@ private fun verifyLocaleData() {
         .format(Instant.ofEpochMilli(1_700_000_000_000L).atZone(ZoneOffset.UTC))
     check(formatted.contains('年') && formatted.contains('月') && formatted.contains('日')) {
         "Expected Simplified Chinese localized date formatting (jdk.localedata), got: $formatted"
+    }
+}
+
+private fun verifyBundledSkills() {
+    val source = ClasspathSkillSource()
+    runBlocking {
+        val frontmatters = source.listFrontmatters().getOrThrow()
+        check(frontmatters.isNotEmpty()) {
+            "Expected bundled skills from ClasspathSkillSource, found none"
+        }
+        val expectedNames = setOf("note-organizer", "vault-briefing", "wiki-linker")
+        val loadedNames = frontmatters.map { it.name }.toSet()
+        check(expectedNames.all { it in loadedNames }) {
+            "Missing expected bundled skills: expected $expectedNames, got $loadedNames"
+        }
+        for (frontmatter in frontmatters) {
+            check(frontmatter.description.isNotBlank()) {
+                "Bundled skill '${frontmatter.name}' has blank description"
+            }
+            val instructions = source.loadInstructions(frontmatter.name).getOrThrow()
+            check(instructions.isNotBlank()) {
+                "Bundled skill '${frontmatter.name}' has blank instructions"
+            }
+        }
+    }
+}
+
+private fun verifySqliteMemoryFts5() {
+    val tempDir = Files.createTempDirectory("looma-smoke-test-memory").toFile()
+    try {
+        val dbFile = File(tempDir, SqliteMemoryService.DATABASE_NAME)
+        val service = SqliteMemoryService(
+            databasePath = dbFile.absolutePath,
+            embeddingRuntime = null,
+        )
+        try {
+            runBlocking {
+                service.addMemory(
+                    appName = "looma-smoke",
+                    userId = "smoke-user",
+                    memories = listOf(
+                        MemoryEntry(
+                            content = Content(
+                                role = Role.USER,
+                                parts = listOf(
+                                    Part(text = "Looma desktop release smoke verification uses SQLite FTS5 indexing"),
+                                ),
+                            ),
+                            id = "smoke-mem-1",
+                            author = "user",
+                        ),
+                        MemoryEntry(
+                            content = Content(
+                                role = Role.USER,
+                                parts = listOf(
+                                    Part(text = "Unrelated archive note about gardening shears"),
+                                ),
+                            ),
+                            id = "smoke-mem-2",
+                            author = "user",
+                        ),
+                    ),
+                    customMetadata = null,
+                )
+                val response = service.searchMemory(
+                    appName = "looma-smoke",
+                    userId = "smoke-user",
+                    query = "FTS5 smoke",
+                )
+                check(response.memories.isNotEmpty()) {
+                    "SqliteMemoryService FTS5 search returned no matches"
+                }
+                check(response.memories.first().id == "smoke-mem-1") {
+                    "SqliteMemoryService FTS5 search top match mismatch: ${response.memories.map { it.id }}"
+                }
+                check(response.memories.none { it.id == "smoke-mem-2" }) {
+                    "SqliteMemoryService FTS5 search unexpectedly matched unrelated entry"
+                }
+            }
+        } finally {
+            service.close()
+        }
+    } finally {
+        tempDir.deleteRecursively()
+    }
+}
+
+private fun verifyPassageVectorStore() {
+    val tempDir = Files.createTempDirectory("looma-smoke-test-vectors").toFile()
+    try {
+        val store = PassageVectorStore(File(tempDir, "passages.db"))
+        try {
+            val vault = VaultId("smoke-vault")
+            val matchId = NoteId(vault, NotePath("notes/match.md"))
+            val otherId = NoteId(vault, NotePath("notes/other.md"))
+            val dims = EmbeddingRuntime.DIMENSIONS
+            val matchVector = FloatArray(dims).apply { this[0] = 1f }
+            val otherVector = FloatArray(dims).apply { this[1] = 1f }
+            runBlocking {
+                store.replace(
+                    id = matchId,
+                    revision = NoteRevision.Known("rev-match"),
+                    fingerprint = FileFingerprint(128L, 1_700_000_000_000L),
+                    chunks = listOf(SemanticChunk(start = 0, end = 48, section = "Match Section")),
+                    key = { "match-${it.start}" },
+                    vector = { _, _ -> matchVector },
+                    dimensions = dims,
+                )
+                store.replace(
+                    id = otherId,
+                    revision = NoteRevision.Known("rev-other"),
+                    fingerprint = FileFingerprint(128L, 1_700_000_000_000L),
+                    chunks = listOf(SemanticChunk(start = 0, end = 48, section = "Other Section")),
+                    key = { "other-${it.start}" },
+                    vector = { _, _ -> otherVector },
+                    dimensions = dims,
+                )
+            }
+            val ranked = store.rank(
+                vaultId = vault,
+                query = matchVector,
+                limit = 2,
+            )
+            check(ranked.isNotEmpty()) {
+                "PassageVectorStore.rank returned no results"
+            }
+            check(ranked.first().id == matchId) {
+                "PassageVectorStore.rank top result mismatch: expected $matchId, got ${ranked.first().id}"
+            }
+            check(ranked.first().score > 0.99) {
+                "PassageVectorStore.rank expected score > 0.99, got ${ranked.first().score}"
+            }
+            check(store.isCacheWarm(vault)) {
+                "Expected PassageVectorStore cache to be warm after rank"
+            }
+        } finally {
+            store.close()
+        }
+    } finally {
+        tempDir.deleteRecursively()
+    }
+}
+
+private fun verifyDesktopAppGraph() {
+    val tempDir = Files.createTempDirectory("looma-smoke-test-graph").toFile()
+    try {
+        val vaultDir = File(tempDir, "vault").apply { mkdirs() }
+        val appDataDir = File(tempDir, "appdata").apply { mkdirs() }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val desktopApp = createDesktopGraph(
+            vaultDirectory = vaultDir,
+            defaultVaultDirectory = vaultDir,
+            appScope = scope,
+            appPaths = AppPaths(baseDir = appDataDir),
+        )
+        try {
+            val graph = desktopApp.graph
+            checkNotNull(graph.keywordFtsStore) { "Expected keywordFtsStore to be wired" }
+            checkNotNull(graph.semanticSearch) { "Expected semanticSearch to be wired" }
+            checkNotNull(graph.syncRepository) { "Expected syncRepository to be wired" }
+            checkNotNull(graph.agentProviderRepository) { "Expected agentProviderRepository to be wired" }
+            checkNotNull(graph.agentRuntime) { "Expected agentRuntime to be wired" }
+            val skills = runBlocking { desktopApp.bindings.builtInSkills.listFrontmatters().getOrThrow() }
+            check(skills.isNotEmpty()) { "Expected DesktopPlatformBindings.builtInSkills to load bundled skills" }
+        } finally {
+            scope.cancel()
+            runBlocking { scope.coroutineContext[Job]?.join() }
+            desktopApp.close()
+        }
+    } finally {
+        tempDir.deleteRecursively()
     }
 }

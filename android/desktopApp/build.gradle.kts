@@ -53,6 +53,10 @@ compose.desktop {
             "-Dlooma.versionName=$loomaVersionName",
         )
 
+        buildTypes.release.proguard {
+            isEnabled.set(false)
+        }
+
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Exe)
             packageName = "Looma"

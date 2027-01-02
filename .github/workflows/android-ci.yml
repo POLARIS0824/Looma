@@ -142,7 +142,7 @@ jobs:
             throw "Embedded manifest in $exePath does not declare PerMonitorV2 dpiAwareness"
           }
 
-      - name: Smoke-test packaged Looma.exe (TLS, memory monitor, SQLite, DPAPI, locale data)
+      - name: Smoke-test packaged Looma.exe
         shell: pwsh
         run: |
           $exePath = Resolve-Path "desktopApp\build\compose\binaries\main\app\Looma\Looma.exe"
@@ -166,10 +166,23 @@ jobs:
             Write-Host "::error::$msg"
             throw $msg
           }
-          if ($logContent -notmatch '\[PASS\] locale-data') {
-            $msg = "Smoke-test log did not record [PASS] locale-data"
-            Write-Host "::error::$msg"
-            throw $msg
+          $requiredChecks = @(
+            'tls-and-ec',
+            'system-memory-monitor',
+            'room-sqlite-index-db',
+            'credential-cipher',
+            'locale-data',
+            'bundled-skills',
+            'sqlite-memory-fts5',
+            'passage-vector-store',
+            'desktop-app-graph'
+          )
+          foreach ($checkName in $requiredChecks) {
+            if ($logContent -notmatch "\[PASS\] $([regex]::Escape($checkName))\b") {
+              $msg = "Smoke-test log did not record [PASS] $checkName"
+              Write-Host "::error::$msg"
+              throw $msg
+            }
           }
 
       - name: Verify Windows MSI and EXE packaging
