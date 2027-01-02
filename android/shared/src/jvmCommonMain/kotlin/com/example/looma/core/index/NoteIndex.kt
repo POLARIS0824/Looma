@@ -9,8 +9,12 @@ import com.example.looma.core.note.NoteFiles
 import com.example.looma.core.note.NoteStore
 import com.example.looma.core.vault.VaultProvider
 import java.time.Instant
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -54,9 +58,14 @@ class NoteIndex(
     private val vaults: VaultProvider,
     private val notes: NoteStore,
     scope: CoroutineScope,
+    private val clockMillis: () -> Long = { System.nanoTime() / 1_000_000L },
 ) {
     private val scanner = VaultScanner(store, files)
+    private val refreshLock = Any()
     private val _listing = MutableStateFlow<NoteListing?>(null)
+    private var freshness: ScanFreshness? = null
+    private var inFlight: InFlightRefresh? = null
+    private var vaultGeneration: Long = 0L
     val listing: StateFlow<NoteListing?> = _listing.asStateFlow()
     val changes: SharedFlow<IndexChange> = store.changes
 
@@ -64,6 +73,20 @@ class NoteIndex(
         scope.launch {
             store.changes.collect { change ->
                 if (change is IndexChange.Updated) applyUpdate(change)
+            }
+        }
+        scope.launch {
+            var observedVault: Vault? = null
+            var hasObserved = false
+            vaults.currentVault.collect { current ->
+                if (hasObserved && current != observedVault) {
+                    synchronized(refreshLock) {
+                        vaultGeneration++
+                        freshness = null
+                    }
+                }
+                observedVault = current
+                hasObserved = true
             }
         }
     }
@@ -88,19 +111,105 @@ class NoteIndex(
 
     suspend fun refresh(force: Boolean = false): NoteListing {
         val vault = vaults.requireCurrentVault()
+        val startGeneration = synchronized(refreshLock) { vaultGeneration }
+        return performRefresh(vault = vault, force = force, startGeneration = startGeneration)
+    }
+
+    suspend fun refreshIfStale(maxAgeMillis: Long = DEFAULT_FRESHNESS_COOLDOWN_MILLIS): NoteListing {
+        while (true) {
+            coroutineContext.ensureActive()
+            val vault = vaults.requireCurrentVault()
+            var joinDeferred: CompletableDeferred<NoteListing>? = null
+            var ownRefresh: InFlightRefresh? = null
+            var startGeneration = 0L
+
+            val freshListing = synchronized(refreshLock) {
+                val currentListing = _listing.value
+                val currentFreshness = freshness
+                if (
+                    currentListing != null &&
+                    currentListing.vault == vault &&
+                    currentFreshness != null &&
+                    currentFreshness.vault == vault
+                ) {
+                    val elapsed = clockMillis() - currentFreshness.completedAtMillis
+                    if (elapsed in 0 until maxAgeMillis) {
+                        return@synchronized currentListing
+                    }
+                }
+                if (currentFreshness != null && currentFreshness.vault != vault) {
+                    freshness = null
+                }
+                val existing = inFlight
+                if (existing != null && existing.vault == vault) {
+                    joinDeferred = existing.deferred
+                } else {
+                    val created = InFlightRefresh(vault, CompletableDeferred())
+                    inFlight = created
+                    ownRefresh = created
+                    startGeneration = vaultGeneration
+                }
+                null
+            }
+            if (freshListing != null) return freshListing
+
+            val toJoin = joinDeferred
+            if (toJoin != null) {
+                try {
+                    return toJoin.await()
+                } catch (cancel: CancellationException) {
+                    coroutineContext.ensureActive()
+                    continue
+                }
+            }
+
+            val owned = ownRefresh!!
+            return try {
+                val listing = performRefresh(vault = vault, force = false, startGeneration = startGeneration)
+                owned.deferred.complete(listing)
+                listing
+            } catch (cancel: CancellationException) {
+                owned.deferred.cancel(cancel)
+                throw cancel
+            } catch (error: Throwable) {
+                owned.deferred.completeExceptionally(error)
+                throw error
+            } finally {
+                synchronized(refreshLock) {
+                    if (inFlight === owned) {
+                        inFlight = null
+                    }
+                }
+            }
+        }
+    }
+
+    suspend fun wikiContext(id: NoteId): WikiContext = store.wikiContext(id)
+
+    private suspend fun performRefresh(
+        vault: Vault,
+        force: Boolean,
+        startGeneration: Long,
+    ): NoteListing {
         notes.recoverPending(vault, retryStalled = true)
         val scan = scanner.scan(vault, force = force)
-        return NoteListing(
+        val listing = NoteListing(
             vault = vault,
             items = scan.notes.sortedByDescending { it.modifiedAt },
             folders = scan.folders,
             unreadableCount = scan.unreadableCount,
             complete = scan.complete,
             version = scan.version,
-        ).also { _listing.value = it }
+        )
+        val completedAt = clockMillis()
+        synchronized(refreshLock) {
+            if (vaultGeneration == startGeneration) {
+                _listing.value = listing
+                freshness = ScanFreshness(vault = vault, completedAtMillis = completedAt)
+            }
+        }
+        return listing
     }
-
-    suspend fun wikiContext(id: NoteId): WikiContext = store.wikiContext(id)
 
     private fun applyUpdate(change: IndexChange.Updated) {
         _listing.update { current ->
@@ -115,5 +224,19 @@ class NoteIndex(
                 version = change.version,
             )
         }
+    }
+
+    private data class ScanFreshness(
+        val vault: Vault,
+        val completedAtMillis: Long,
+    )
+
+    private class InFlightRefresh(
+        val vault: Vault,
+        val deferred: CompletableDeferred<NoteListing>,
+    )
+
+    companion object {
+        const val DEFAULT_FRESHNESS_COOLDOWN_MILLIS: Long = 30_000L
     }
 }

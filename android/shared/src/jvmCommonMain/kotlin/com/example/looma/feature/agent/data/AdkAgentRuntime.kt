@@ -45,7 +45,9 @@ import io.ktor.client.plugins.HttpRequestTimeoutException
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -169,85 +171,82 @@ class AdkAgentRuntime(
         val session = sessionFor(vault, connection, modelId, effort, prompt)
         val userId = userIdFor(vault.id)
 
-        try {
-            noteIndex.refresh()
-        } catch (cancel: CancellationException) {
-            throw cancel
-        } catch (error: Exception) {
-            onWarning("Failed to refresh note index before agent turn", error)
-        }
-
         val executeTurn: suspend () -> Unit = {
             var emittedText = false
             var emittedThinking = false
             var textBoundary = false
             var thinkingBoundary = false
             val newTurnEvents = mutableListOf<Event>()
+            val turnGate = session.turnRefresh.beginTurn()
 
-            session.runner.runAsync(
-                userId = userId,
-                sessionId = session.sessionId,
-                newMessage = userContent(prompt),
-                runConfig = RunConfig(
-                    streamingMode = StreamingMode.SSE,
-                    maxLlmCalls = if (isLocal) MAX_LOCAL_LLM_CALLS else MAX_LLM_CALLS,
-                    toolExecutionMode = ToolExecutionMode.SEQUENTIAL,
-                ),
-            ).collect { event ->
-                event.errorMessage?.let {
-                    val reason = event.finishReason
-                    if (reason != FinishReason.MAX_TOKENS && reason != FinishReason.STOP) {
-                        throw AgentOperationException(
-                            if (isLocal) AgentFailure.LOCAL_MODEL_ERROR else AgentFailure.PROVIDER_ERROR,
-                        )
+            try {
+                session.runner.runAsync(
+                    userId = userId,
+                    sessionId = session.sessionId,
+                    newMessage = userContent(prompt),
+                    runConfig = RunConfig(
+                        streamingMode = StreamingMode.SSE,
+                        maxLlmCalls = if (isLocal) MAX_LOCAL_LLM_CALLS else MAX_LLM_CALLS,
+                        toolExecutionMode = ToolExecutionMode.SEQUENTIAL,
+                    ),
+                ).collect { event ->
+                    event.errorMessage?.let {
+                        val reason = event.finishReason
+                        if (reason != FinishReason.MAX_TOKENS && reason != FinishReason.STOP) {
+                            throw AgentOperationException(
+                                if (isLocal) AgentFailure.LOCAL_MODEL_ERROR else AgentFailure.PROVIDER_ERROR,
+                            )
+                        }
                     }
-                }
-                if (!event.partial) {
-                    newTurnEvents += event
-                }
-                if (event.author != AGENT_NAME) return@collect
-                if (event.partial) {
-                    val thinking = event.thoughtText()
-                    if (thinking.isNotEmpty()) {
-                        val prefix = if (thinkingBoundary && emittedThinking) "\n\n" else ""
-                        onUpdate(AgentRunUpdate.Thinking(prefix + thinking))
-                        emittedThinking = true
-                        thinkingBoundary = false
+                    if (!event.partial) {
+                        newTurnEvents += event
                     }
-                    val text = event.visibleText()
-                    if (text.isNotEmpty()) {
-                        val prefix = if (textBoundary && emittedText) "\n\n" else ""
-                        onUpdate(AgentRunUpdate.Text(prefix + text))
-                        emittedText = true
-                        textBoundary = false
+                    if (event.author != AGENT_NAME) return@collect
+                    if (event.partial) {
+                        val thinking = event.thoughtText()
+                        if (thinking.isNotEmpty()) {
+                            val prefix = if (thinkingBoundary && emittedThinking) "\n\n" else ""
+                            onUpdate(AgentRunUpdate.Thinking(prefix + thinking))
+                            emittedThinking = true
+                            thinkingBoundary = false
+                        }
+                        val text = event.visibleText()
+                        if (text.isNotEmpty()) {
+                            val prefix = if (textBoundary && emittedText) "\n\n" else ""
+                            onUpdate(AgentRunUpdate.Text(prefix + text))
+                            emittedText = true
+                            textBoundary = false
+                        }
+                        return@collect
                     }
-                    return@collect
-                }
-                event.functionCalls().forEachIndexed { index, call ->
-                    if (call.name.isNotBlank()) {
-                        val id = call.id?.takeIf { it.isNotBlank() } ?: "${event.id}:call:$index"
+                    event.functionCalls().forEachIndexed { index, call ->
+                        if (call.name.isNotBlank()) {
+                            val id = call.id?.takeIf { it.isNotBlank() } ?: "${event.id}:call:$index"
+                            onUpdate(
+                                AgentRunUpdate.ToolStarted(
+                                    id = id,
+                                    name = call.name,
+                                    argumentsJson = call.args.toJsonValue().toString(),
+                                ),
+                            )
+                        }
+                    }
+                    event.functionResponses().forEach { response ->
+                        val error = response.response["error"]
                         onUpdate(
-                            AgentRunUpdate.ToolStarted(
-                                id = id,
-                                name = call.name,
-                                argumentsJson = call.args.toJsonValue().toString(),
+                            AgentRunUpdate.ToolFinished(
+                                id = response.id,
+                                name = response.name,
+                                output = response.response.toJsonValue().toString(),
+                                failed = error != null && error.toString().isNotBlank(),
                             ),
                         )
                     }
+                    textBoundary = true
+                    thinkingBoundary = true
                 }
-                event.functionResponses().forEach { response ->
-                    val error = response.response["error"]
-                    onUpdate(
-                        AgentRunUpdate.ToolFinished(
-                            id = response.id,
-                            name = response.name,
-                            output = response.response.toJsonValue().toString(),
-                            failed = error != null && error.toString().isNotBlank(),
-                        ),
-                    )
-                }
-                textBoundary = true
-                thinkingBoundary = true
+            } finally {
+                session.turnRefresh.endTurn(turnGate)
             }
 
             if (newTurnEvents.isNotEmpty()) {
@@ -422,11 +421,21 @@ class AdkAgentRuntime(
         ensurePersistedSession(vault.id, sessionId, initialPrompt)
 
         val adkModel = models.create { activeTarget }
+        val turnRefresh = TurnRefreshHolder {
+            try {
+                noteIndex.refreshIfStale()
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                onWarning("Failed to refresh note index before search tool", error)
+            }
+        }
         val baseTools = loomaAgentTools(
             vaultId = vault.id,
             notes = notes,
             vaults = vaults,
             search = search,
+            beforeSearch = turnRefresh::ensureRefreshed,
         ) + LoadMemoryTool()
         val toolsets = if (enabledSkillNames.isNotEmpty()) listOf(SkillToolset(skillSource)) else emptyList()
         val isLocal = connection == null
@@ -461,6 +470,7 @@ class AdkAgentRuntime(
             sessionId = sessionId,
             vaultId = vault.id,
             key = key,
+            turnRefresh = turnRefresh,
         )
         val discard = synchronized(sessionLock) {
             if (closed) {
@@ -564,7 +574,82 @@ class AdkAgentRuntime(
         val sessionId: String,
         val vaultId: VaultId,
         val key: SessionKeySpec,
+        val turnRefresh: TurnRefreshHolder,
     )
+
+    private class TurnRefreshHolder(
+        private val refresh: suspend () -> Unit,
+    ) {
+        private val activeGate = AtomicReference<TurnRefreshGate?>(null)
+
+        fun beginTurn(): TurnRefreshGate {
+            val gate = TurnRefreshGate(refresh)
+            activeGate.set(gate)
+            return gate
+        }
+
+        fun endTurn(gate: TurnRefreshGate) {
+            activeGate.compareAndSet(gate, null)
+        }
+
+        suspend fun ensureRefreshed() {
+            val gate = activeGate.get()
+            if (gate != null) {
+                gate.ensureRefreshed()
+            } else {
+                refresh()
+            }
+        }
+    }
+
+    private class TurnRefreshGate(
+        private val action: suspend () -> Unit,
+    ) {
+        private val lock = Any()
+        private var inFlight: CompletableDeferred<Unit>? = null
+
+        @Volatile
+        private var completed = false
+
+        suspend fun ensureRefreshed() {
+            if (completed) return
+            var joinDeferred: CompletableDeferred<Unit>? = null
+            var ownDeferred: CompletableDeferred<Unit>? = null
+            synchronized(lock) {
+                if (completed) return
+                val existing = inFlight
+                if (existing != null) {
+                    joinDeferred = existing
+                } else {
+                    val created = CompletableDeferred<Unit>()
+                    inFlight = created
+                    ownDeferred = created
+                }
+            }
+            if (joinDeferred != null) {
+                joinDeferred!!.await()
+                return
+            }
+            val owned = ownDeferred!!
+            try {
+                action()
+                completed = true
+                owned.complete(Unit)
+            } catch (cancel: CancellationException) {
+                synchronized(lock) {
+                    if (inFlight === owned) inFlight = null
+                }
+                owned.cancel(cancel)
+                throw cancel
+            } catch (error: Throwable) {
+                synchronized(lock) {
+                    if (inFlight === owned) inFlight = null
+                }
+                owned.completeExceptionally(error)
+                throw error
+            }
+        }
+    }
 
     private class LazyCloseable<T>(
         private val ioDispatcher: CoroutineDispatcher,
