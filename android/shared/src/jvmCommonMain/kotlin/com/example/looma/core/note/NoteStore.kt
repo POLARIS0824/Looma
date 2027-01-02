@@ -284,19 +284,19 @@ class NoteStore(
 
     suspend fun moveNotes(ids: List<NoteId>, target: FolderPath): Map<NoteId, NotePath> {
         val vaultId = ids.firstOrNull()?.vaultId ?: return emptyMap()
-        return write(vaultId) { vault, _ -> runRelocation(vault) { it.moveNotes(ids, target) }.path }
+        return write(vaultId, recoverBeforeWrite = false) { vault, _ -> runRelocation(vault) { it.moveNotes(ids, target) }.path }
     }
 
     suspend fun restoreLocations(originals: Map<NoteId, NotePath>): Int {
         val vaultId = originals.keys.firstOrNull()?.vaultId ?: return 0
-        return write(vaultId) { vault, _ -> runRelocation(vault) { it.restoreLocations(originals) }.path }
+        return write(vaultId, recoverBeforeWrite = false) { vault, _ -> runRelocation(vault) { it.restoreLocations(originals) }.path }
     }
 
-    suspend fun renameFolder(path: FolderPath, newName: String): VaultFolder = write(null) { vault, _ ->
+    suspend fun renameFolder(path: FolderPath, newName: String): VaultFolder = write(null, recoverBeforeWrite = false) { vault, _ ->
         VaultFolder(vault.id, runRelocation(vault) { it.renameFolder(path, newName) }.path)
     }
 
-    suspend fun moveFolder(path: FolderPath, destination: FolderPath): VaultFolder = write(null) { vault, _ ->
+    suspend fun moveFolder(path: FolderPath, destination: FolderPath): VaultFolder = write(null, recoverBeforeWrite = false) { vault, _ ->
         VaultFolder(vault.id, runRelocation(vault) { it.moveFolder(path, destination) }.path)
     }
 
@@ -316,7 +316,7 @@ class NoteStore(
     private suspend fun relocate(
         id: NoteId,
         operation: (VaultRelocation) -> RelocationResult<NotePath>,
-    ): RelocationOutcome = write(id.vaultId) { vault, store ->
+    ): RelocationOutcome = write(id.vaultId, recoverBeforeWrite = false) { vault, store ->
         val result = runRelocation(vault, operation)
         val note = store.read(NoteId(vault.id, result.path), requireUtf8 = false).toNote()
         RelocationOutcome(
@@ -333,7 +333,7 @@ class NoteStore(
         recoverPendingLocked(vault, retryStalled = true)?.let { throw RelocationStalledException(it) }
         val hints = index.linkHints(vault.id)
         val result = try {
-            operation(VaultRelocation(vault, linkHints = hints))
+            operation(VaultRelocation(vault, linkHints = hints, recoverBeforeRelocate = false))
         } catch (error: RelocationStalledException) {
             updateStalled(vault.id, error.stalled)
             throw error
@@ -374,10 +374,14 @@ class NoteStore(
         _stalledRelocation.value = stalled
     }
 
-    private suspend fun <T> write(expected: VaultId?, block: suspend (Vault, NoteFileStore) -> T): T {
+    private suspend fun <T> write(
+        expected: VaultId?,
+        recoverBeforeWrite: Boolean = true,
+        block: suspend (Vault, NoteFileStore) -> T,
+    ): T {
         val vault = currentVault(expected)
         return VaultWriteCoordinator.write(vault) {
-            recoverPendingLocked(vault, retryStalled = false)
+            if (recoverBeforeWrite) recoverPendingLocked(vault, retryStalled = false)
             block(vault, NoteFileStore(vault))
         }
     }

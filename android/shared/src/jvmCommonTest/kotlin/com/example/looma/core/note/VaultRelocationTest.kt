@@ -6,8 +6,10 @@ import com.example.looma.core.model.NoteId
 import com.example.looma.core.model.NotePath
 import com.example.looma.core.model.Vault
 import com.example.looma.core.model.VaultId
+import com.example.looma.core.vault.VaultProvider
 import java.io.File
 import java.io.IOException
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -188,5 +190,185 @@ class VaultRelocationTest {
         val moved = VaultRelocation(vault, linkHints = hints).renameFolder(FolderPath("media"), "media2")
         assertEquals(FolderPath("media2"), moved.path)
         assertTrue(refFile.readText().contains("media2/pic.png"))
+    }
+
+    @Test
+    fun inProcessRelocationHashesMovedFilesOnceAndSkipsJournalRehash() {
+        val (root, vault) = newVault()
+        writeFile(root, "proj/note1.md", "# Note 1")
+        writeFile(root, "proj/note2.md", "# Note 2")
+        writeFile(root, "proj/sub/note3.md", "# Note 3")
+        File(root, "proj/assets/img1.png").apply {
+            parentFile?.mkdirs()
+            writeBytes(ByteArray(16 * 1024) { it.toByte() })
+        }
+        File(root, "proj/assets/img2.png").apply {
+            parentFile?.mkdirs()
+            writeBytes(ByteArray(16 * 1024) { (it * 3).toByte() })
+        }
+        val ref1 = writeFile(root, "ref1.md", "See [[proj/note1]] and [n2](proj/note2.md)")
+        val ref2 = writeFile(root, "ref2.md", "![img](proj/assets/img1.png)")
+
+        val hashesByPath = mutableMapOf<String, Int>()
+        val relocation = VaultRelocation(vault).apply {
+            onFileHash = { path -> hashesByPath[path] = (hashesByPath[path] ?: 0) + 1 }
+        }
+
+        val moved = relocation.renameFolder(FolderPath("proj"), "proj-renamed")
+        assertEquals(FolderPath("proj-renamed"), moved.path)
+        assertTrue(ref1.readText().contains("proj-renamed/note2.md"))
+        assertTrue(ref2.readText().contains("proj-renamed/assets/img1.png"))
+
+        val movedFiles = listOf(
+            "proj/note1.md",
+            "proj/note2.md",
+            "proj/sub/note3.md",
+            "proj/assets/img1.png",
+            "proj/assets/img2.png",
+        )
+        for (path in movedFiles) {
+            assertEquals("Expected $path to be hashed once", 1, hashesByPath[path])
+        }
+        assertTrue((hashesByPath["ref1.md"] ?: 0) <= 1)
+        assertTrue((hashesByPath["ref2.md"] ?: 0) <= 1)
+        assertTrue(hashesByPath.keys.none { it.startsWith(".looma/operations/") })
+    }
+
+    @Test
+    fun noteStoreRelocationRunsRecoverPendingOnlyOnce() = runBlocking {
+        val (root, vault) = newVault()
+        writeFile(root, "dir/a.md", "# A")
+        writeFile(root, "dir/b.md", "# B")
+        writeFile(root, "standalone.md", "# Standalone")
+        writeFile(root, "dest/.keep", "")
+        val store = NoteStore(
+            vaults = object : VaultProvider {
+                override suspend fun requireCurrentVault(): Vault = vault
+            },
+            index = object : NoteIndexPort {
+                override suspend fun apply(change: NoteChange) = Unit
+                override suspend fun linkHints(vaultId: VaultId): Map<NotePath, LinkHint> = emptyMap()
+            },
+        )
+
+        var recoverCalls = 0
+        VaultRelocation.onRecoverPending = { recoverCalls++ }
+        try {
+            recoverCalls = 0
+            store.renameFolder(FolderPath("dir"), "dir2")
+            assertEquals(1, recoverCalls)
+
+            recoverCalls = 0
+            store.moveFolder(FolderPath("dir2"), FolderPath("dest"))
+            assertEquals(1, recoverCalls)
+
+            recoverCalls = 0
+            store.renameNote(NoteId(vault.id, NotePath("standalone.md")), "renamed")
+            assertEquals(1, recoverCalls)
+
+            recoverCalls = 0
+            store.moveNote(NoteId(vault.id, NotePath("renamed.md")), FolderPath("dest"))
+            assertEquals(1, recoverCalls)
+
+            recoverCalls = 0
+            store.moveNotes(listOf(NoteId(vault.id, NotePath("dest/renamed.md"))), FolderPath.Root)
+            assertEquals(1, recoverCalls)
+
+            recoverCalls = 0
+            store.restoreLocations(mapOf(NoteId(vault.id, NotePath("renamed.md")) to NotePath("dest/renamed.md")))
+            assertEquals(1, recoverCalls)
+        } finally {
+            VaultRelocation.onRecoverPending = null
+        }
+    }
+
+    @Test
+    fun inProcessReferrerTamperingStallsWithoutOverwriting() {
+        val (root, vault) = newVault()
+        writeFile(root, "old.md", "# Old")
+        val ref = writeFile(root, "ref.md", "Link [[old]]")
+
+        val relocation = VaultRelocation(vault).apply {
+            afterIo = { point ->
+                if (point == "move") {
+                    ref.writeText("externally modified")
+                }
+            }
+        }
+        try {
+            relocation.renameNote(NoteId(vault.id, NotePath("old.md")), "new")
+            fail("Expected RelocationStalledException when referrer changed before replace")
+        } catch (_: RelocationStalledException) {
+        }
+        assertEquals("externally modified", ref.readText())
+    }
+
+    @Test
+    fun folderRelocationBenchmarkShowsReducedHashingAndLatency() {
+        fun populateVault(root: File) {
+            for (i in 0 until 40) {
+                writeFile(root, "bundle/sub${i % 4}/note-$i.md", "# Note $i\nBody content for note $i.")
+            }
+            val payload = ByteArray(128 * 1024) { it.toByte() }
+            for (i in 0 until 15) {
+                File(root, "bundle/media/blob-$i.png").apply {
+                    parentFile?.mkdirs()
+                    writeBytes(payload)
+                }
+            }
+            for (i in 0 until 10) {
+                writeFile(
+                    root,
+                    "refs/ref-$i.md",
+                    "See [n](../bundle/sub${i % 4}/note-$i.md) and ![b](../bundle/media/blob-$i.png)",
+                )
+            }
+        }
+
+        val (rootWarm, vaultWarm) = newVault()
+        writeFile(rootWarm, "warm/a.md", "# Warm")
+        VaultRelocation(vaultWarm).renameFolder(FolderPath("warm"), "warm-moved")
+
+        val (rootFast, vaultFast) = newVault()
+        populateVault(rootFast)
+        var fastHashes = 0
+        val fastStart = System.nanoTime()
+        VaultRelocation(vaultFast).apply {
+            onFileHash = { fastHashes++ }
+        }.renameFolder(FolderPath("bundle"), "bundle-moved")
+        val fastElapsedMs = (System.nanoTime() - fastStart) / 1_000_000.0
+
+        val (rootCold, vaultCold) = newVault()
+        populateVault(rootCold)
+        var coldHashes = 0
+        val coldStart = System.nanoTime()
+        try {
+            VaultRelocation(vaultCold).apply {
+                onFileHash = { coldHashes++ }
+                afterIo = { point -> if (point == "intent") throw IOException("simulated crash") }
+            }.renameFolder(FolderPath("bundle"), "bundle-moved")
+            fail("Expected RelocationStalledException")
+        } catch (_: RelocationStalledException) {
+        }
+        val report = VaultRelocation(vaultCold).apply {
+            onFileHash = { coldHashes++ }
+        }.recoverPending()
+        val coldElapsedMs = (System.nanoTime() - coldStart) / 1_000_000.0
+
+        assertNull(report.stalled)
+        assertTrue(File(rootFast, "bundle-moved/media/blob-0.png").isFile)
+        assertTrue(File(rootCold, "bundle-moved/media/blob-0.png").isFile)
+        assertEquals(
+            File(rootFast, "refs/ref-0.md").readText(),
+            File(rootCold, "refs/ref-0.md").readText(),
+        )
+        assertTrue(
+            "Expected in-process hashes ($fastHashes) to be much lower than full replay ($coldHashes)",
+            fastHashes * 4 < coldHashes,
+        )
+        println(
+            "VaultRelocation benchmark: inProcess=$fastHashes hashes (${"%.2f".format(fastElapsedMs)} ms), " +
+                "coldReplay=$coldHashes hashes (${"%.2f".format(coldElapsedMs)} ms)",
+        )
     }
 }
