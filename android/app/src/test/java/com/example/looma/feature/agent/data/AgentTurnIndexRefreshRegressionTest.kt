@@ -66,6 +66,8 @@ import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -84,6 +86,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -113,6 +116,8 @@ class AgentTurnIndexRefreshRegressionTest {
     private lateinit var server: ScriptedToolAnthropicServer
     private lateinit var client: HttpClient
     private lateinit var runtime: AdkAgentRuntime
+    private lateinit var clockMillis: AtomicLong
+    private val warnings = CopyOnWriteArrayList<String>()
     private val executedSql = CopyOnWriteArrayList<String>()
 
     @Before
@@ -148,11 +153,13 @@ class AgentTurnIndexRefreshRegressionTest {
         runBlocking {
             assertNull(vaults.connect(vaultDir))
         }
+        clockMillis = AtomicLong(1_000L)
+        warnings.clear()
         indexFiles = ControllableNoteFiles()
         semanticFiles = ControllableNoteFiles()
         indexStore = IndexStore(db, indexFiles)
         noteStore = NoteStore(vaults, indexStore)
-        noteIndex = NoteIndex(indexStore, indexFiles, vaults, noteStore, scope)
+        noteIndex = NoteIndex(indexStore, indexFiles, vaults, noteStore, scope, clockMillis = { clockMillis.get() })
         semantic = SemanticSearchRepository(
             context = app,
             vaults = vaults,
@@ -184,8 +191,9 @@ class AgentTurnIndexRefreshRegressionTest {
             localRuntime = localEngine,
             builtInSkills = ClasspathSkillSource(),
             disabledSkills = { emptySet() },
-            sessionService = InMemorySessionService(),
-            memoryService = InMemoryMemoryService(),
+            sessionServiceFactory = { InMemorySessionService() },
+            memoryServiceFactory = { InMemoryMemoryService() },
+            onWarning = { message, _ -> warnings += message },
         )
     }
 
@@ -251,13 +259,119 @@ class AgentTurnIndexRefreshRegressionTest {
     }
 
     @Test
+    fun conversationalTurnWithNoToolsSkipsVaultScanAndListingLoad() = runBlocking {
+        withTimeout(15_000) {
+            val vault = vaults.requireCurrentVault()
+            seedNotesWithSemanticIndex(vault, count = 5)
+
+            server.enqueueTextResponse("Hello! I can help without scanning your vault.")
+
+            indexFiles.reset()
+            executedSql.clear()
+
+            val updates = mutableListOf<AgentRunUpdate>()
+            runtime.run("What is 2 + 2?", connection(), SONNET_MODEL, ThinkingEffort.OFF) {
+                updates += it
+            }
+
+            assertEquals(0, indexFiles.scanCalls.get())
+            assertEquals(0, roomLoadListingCount())
+            assertEquals(
+                "Hello! I can help without scanning your vault.",
+                updates.filterIsInstance<AgentRunUpdate.Text>().joinToString("") { it.text },
+            )
+        }
+    }
+
+    @Test
+    fun readNoteOnlyTurnSkipsVaultScanAndListingLoad() = runBlocking {
+        withTimeout(15_000) {
+            val vault = vaults.requireCurrentVault()
+            seedNotesWithSemanticIndex(vault, count = 5)
+
+            server.enqueueToolCalls(
+                listOf(
+                    ToolCallSpec("call_1", AgentToolNames.READ_NOTE, mapOf("path" to "note_00.md")),
+                ),
+            )
+            server.enqueueTextResponse("Read note 0 directly.")
+
+            indexFiles.reset()
+            executedSql.clear()
+
+            val updates = mutableListOf<AgentRunUpdate>()
+            runtime.run("Read note_00.md", connection(), SONNET_MODEL, ThinkingEffort.OFF) {
+                updates += it
+            }
+
+            val finishedTools = updates.filterIsInstance<AgentRunUpdate.ToolFinished>()
+            assertEquals(listOf(AgentToolNames.READ_NOTE), finishedTools.map { it.name })
+            assertTrue(finishedTools.none { it.failed })
+            assertEquals(0, indexFiles.scanCalls.get())
+            assertEquals(0, roomLoadListingCount())
+            assertEquals(
+                "Read note 0 directly.",
+                updates.filterIsInstance<AgentRunUpdate.Text>().joinToString("") { it.text },
+            )
+        }
+    }
+
+    @Test
+    fun multiToolTurnWithinCooldownSkipsVaultScanAndListingLoad() = runBlocking {
+        withTimeout(15_000) {
+            val vault = vaults.requireCurrentVault()
+            seedNotesWithSemanticIndex(vault, count = 6)
+
+            server.enqueueToolCalls(
+                listOf(
+                    ToolCallSpec("call_1", AgentToolNames.SEARCH_NOTES, mapOf("query" to "architecture", "limit" to 5)),
+                    ToolCallSpec("call_2", AgentToolNames.SEMANTIC_SEARCH, mapOf("query" to "architecture", "limit" to 4)),
+                ),
+            )
+            server.enqueueTextResponse("First stale search completed.")
+
+            indexFiles.reset()
+            executedSql.clear()
+
+            runtime.run("Find architecture notes", connection(), SONNET_MODEL, ThinkingEffort.OFF) {}
+            assertEquals(1, indexFiles.scanCalls.get())
+            assertEquals(1, roomLoadListingCount())
+
+            clockMillis.addAndGet(5_000L)
+            indexFiles.reset()
+            executedSql.clear()
+
+            server.enqueueToolCalls(
+                listOf(
+                    ToolCallSpec("call_3", AgentToolNames.SEARCH_NOTES, mapOf("query" to "architecture", "limit" to 5)),
+                    ToolCallSpec("call_4", AgentToolNames.SEMANTIC_SEARCH, mapOf("query" to "architecture", "limit" to 4)),
+                ),
+            )
+            server.enqueueTextResponse("Warm cooldown search completed.")
+
+            val warmUpdates = mutableListOf<AgentRunUpdate>()
+            runtime.run("Search again", connection(), SONNET_MODEL, ThinkingEffort.OFF) {
+                warmUpdates += it
+            }
+
+            val finishedTools = warmUpdates.filterIsInstance<AgentRunUpdate.ToolFinished>()
+            assertEquals(listOf(AgentToolNames.SEARCH_NOTES, AgentToolNames.SEMANTIC_SEARCH), finishedTools.map { it.name })
+            assertTrue(finishedTools.none { it.failed })
+            assertEquals(0, indexFiles.scanCalls.get())
+            assertEquals(0, roomLoadListingCount())
+        }
+    }
+
+    @Test
     fun turnProceedsWhenTurnStartRefreshThrowsNonCancellationException() = runBlocking {
         withTimeout(15_000) {
             val vault = vaults.requireCurrentVault()
             seedNotesWithSemanticIndex(vault, count = 3)
             noteIndex.refresh()
 
+            clockMillis.addAndGet(NoteIndex.DEFAULT_FRESHNESS_COOLDOWN_MILLIS + 1_000L)
             indexFiles.reset()
+            warnings.clear()
             indexFiles.failNextScan = IOException("transient disk failure")
 
             server.enqueueToolCalls(
@@ -277,10 +391,71 @@ class AgentTurnIndexRefreshRegressionTest {
             assertEquals(2, finishedTools.size)
             assertTrue(finishedTools.none { it.failed })
             assertEquals(1, indexFiles.scanCalls.get())
+            assertTrue(warnings.isNotEmpty())
             assertEquals(
                 "Recovered using cached listing and direct read.",
                 updates.filterIsInstance<AgentRunUpdate.Text>().joinToString("") { it.text },
             )
+        }
+    }
+
+    @Test
+    fun cancellationExceptionDuringSearchToolRefreshPropagates() = runBlocking {
+        withTimeout(15_000) {
+            val vault = vaults.requireCurrentVault()
+            seedNotesWithSemanticIndex(vault, count = 2)
+
+            indexFiles.reset()
+            indexFiles.failNextScan = CancellationException("cancelled search refresh")
+
+            server.enqueueToolCalls(
+                listOf(
+                    ToolCallSpec("call_1", AgentToolNames.SEARCH_NOTES, mapOf("query" to "architecture", "limit" to 3)),
+                ),
+            )
+
+            try {
+                runtime.run("Search architecture", connection(), SONNET_MODEL, ThinkingEffort.OFF) {}
+                fail("Expected CancellationException to propagate")
+            } catch (cancel: CancellationException) {
+                assertEquals("cancelled search refresh", cancel.message)
+            }
+            assertEquals(1, indexFiles.scanCalls.get())
+        }
+    }
+
+    @Test
+    fun switchingVaultsInvalidatesFreshnessAndRefreshesOnFirstSearch() = runBlocking {
+        withTimeout(15_000) {
+            val vault = vaults.requireCurrentVault()
+            seedNotesWithSemanticIndex(vault, count = 2)
+            noteIndex.refresh()
+
+            File(secondVaultDir, "second.md").writeText("# Second Vault Note\nUnique secondvaultterm content.")
+            assertNull(vaults.connect(secondVaultDir))
+
+            clockMillis.addAndGet(1_000L)
+            indexFiles.reset()
+            executedSql.clear()
+
+            server.enqueueToolCalls(
+                listOf(
+                    ToolCallSpec("call_1", AgentToolNames.SEARCH_NOTES, mapOf("query" to "secondvaultterm", "limit" to 5)),
+                ),
+            )
+            server.enqueueTextResponse("Found second vault note.")
+
+            val updates = mutableListOf<AgentRunUpdate>()
+            runtime.run("Find secondvaultterm", connection(), SONNET_MODEL, ThinkingEffort.OFF) {
+                updates += it
+            }
+
+            val finished = updates.filterIsInstance<AgentRunUpdate.ToolFinished>()
+            assertEquals(1, finished.size)
+            assertFalse(finished.single().failed)
+            assertTrue(finished.single().output.contains("second.md"))
+            assertEquals(1, indexFiles.scanCalls.get())
+            assertEquals(1, roomLoadListingCount())
         }
     }
 
@@ -430,7 +605,7 @@ class AgentTurnIndexRefreshRegressionTest {
     private class ControllableNoteFiles : NoteFiles() {
         val scanCalls = AtomicInteger(0)
         val readStableCalls = AtomicInteger(0)
-        @Volatile var failNextScan: IOException? = null
+        @Volatile var failNextScan: Throwable? = null
 
         fun reset() {
             scanCalls.set(0)

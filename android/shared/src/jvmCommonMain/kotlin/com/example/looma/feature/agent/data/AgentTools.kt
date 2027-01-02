@@ -25,16 +25,18 @@ fun loomaAgentTools(
     notes: NoteStore,
     vaults: VaultProvider,
     search: NoteSearch,
+    beforeSearch: suspend () -> Unit = {},
 ): List<BaseTool> = listOf(
-    SearchNotesTool(vaultId, vaults, search),
+    SearchNotesTool(vaultId, vaults, search, beforeSearch),
     ReadNoteTool(vaultId, notes, vaults),
-    SemanticSearchTool(vaultId, vaults, search),
+    SemanticSearchTool(vaultId, vaults, search, beforeSearch),
 )
 
 private class SearchNotesTool(
     private val vaultId: VaultId,
     private val vaults: VaultProvider,
     private val search: NoteSearch,
+    private val beforeSearch: suspend () -> Unit,
 ) : BaseTool(
     name = AgentToolNames.SEARCH_NOTES,
     description = "Search notes in the current vault by keyword or phrase across titles, tags, and body text. " +
@@ -55,6 +57,8 @@ private class SearchNotesTool(
     override suspend fun run(context: ToolContext, args: Map<String, Any?>): Any {
         val query = queryArgument(args) ?: return invalidQuery()
         val limit = intArgument(args, "limit", default = 5, min = 1, max = 10)
+        if (!vaults.isCurrent(vaultId)) return vaultChanged()
+        beforeSearch()
         if (!vaults.isCurrent(vaultId)) return vaultChanged()
         return when (val outcome = search.keyword(query, limit)) {
             is NoteSearchOutcome.Found -> mapOf(
@@ -135,6 +139,7 @@ private class SemanticSearchTool(
     private val vaultId: VaultId,
     private val vaults: VaultProvider,
     private val search: NoteSearch,
+    private val beforeSearch: suspend () -> Unit,
 ) : BaseTool(
     name = AgentToolNames.SEMANTIC_SEARCH,
     description = "Search indexed notes in the current vault by meaning using the on-device semantic index. " +
@@ -156,6 +161,8 @@ private class SemanticSearchTool(
     override suspend fun run(context: ToolContext, args: Map<String, Any?>): Any {
         val query = queryArgument(args) ?: return invalidQuery()
         val limit = intArgument(args, "limit", default = 4, min = 1, max = 5)
+        if (!vaults.isCurrent(vaultId)) return vaultChanged()
+        beforeSearch()
         if (!vaults.isCurrent(vaultId)) return vaultChanged()
         return when (val outcome = search.semantic(query, limit)) {
             is NoteSearchOutcome.Found -> mapOf(
