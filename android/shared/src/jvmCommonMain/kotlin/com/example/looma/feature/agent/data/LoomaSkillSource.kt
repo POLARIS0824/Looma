@@ -137,7 +137,7 @@ class LoomaSkillSource(
         }.getOrNull()
     }
 
-    private class VaultConfinedSkillSource(
+    internal class VaultConfinedSkillSource(
         private val vaultRoot: Path,
         private val skillsRoot: Path,
         private val delegate: SkillSource,
@@ -188,20 +188,19 @@ class LoomaSkillSource(
                 val resources = mutableListOf<String>()
                 for (dir in SkillSource.VALID_RESOURCE_DIRS) {
                     val candidateDir = validateRelativePath(skillDir, dir, expectDirectory = true) ?: continue
-                    if (!candidateDir.startsWith(skillDir)) continue
-                    val listed = delegate.listResources(skillName, dir).getOrElse { continue }
-                    listed.filterTo(resources) { isSafeResourceFile(skillDir, it) }
+                    if (!candidateDir.realPath.startsWith(skillDir)) continue
+                    val listed = delegate.listResources(skillName, candidateDir.canonicalPath).getOrElse { continue }
+                    listed.mapNotNullTo(resources) { validatedResourcePath(skillDir, it) }
                 }
                 return Result.success(resources)
             }
 
-            if (validateRelativePath(skillDir, resourceDirectoryPath, expectDirectory = true) == null) {
-                return Result.failure(
+            val validatedDir = validateRelativePath(skillDir, resourceDirectoryPath, expectDirectory = true)
+                ?: return Result.failure(
                     SkillSourceException("Resource directory '$resourceDirectoryPath' is not allowed"),
                 )
-            }
-            return delegate.listResources(skillName, resourceDirectoryPath).map { paths ->
-                paths.filter { isSafeResourceFile(skillDir, it) }
+            return delegate.listResources(skillName, validatedDir.canonicalPath).map { paths ->
+                paths.mapNotNull { validatedResourcePath(skillDir, it) }
             }
         }
 
@@ -210,10 +209,9 @@ class LoomaSkillSource(
                 ?: return Result.failure(SkillSourceException("Vault skills directory is unavailable"))
             val skillDir = validateSkillDir(validatedRoot, skillName)
                 ?: return Result.failure(SkillSourceException("Skill '$skillName' is not available in vault"))
-            if (!isSafeResourceFile(skillDir, resourcePath)) {
-                return Result.failure(SkillSourceException("Resource '$resourcePath' is not allowed"))
-            }
-            return delegate.loadResource(skillName, resourcePath)
+            val canonicalPath = validatedResourcePath(skillDir, resourcePath)
+                ?: return Result.failure(SkillSourceException("Resource '$resourcePath' is not allowed"))
+            return delegate.loadResource(skillName, canonicalPath)
         }
 
         private fun validateRoot(): Path? {
@@ -242,27 +240,40 @@ class LoomaSkillSource(
             }.getOrNull()
         }
 
-        private fun isSafeResourceFile(skillDir: Path, resourcePath: String): Boolean =
-            validateRelativePath(skillDir, resourcePath, expectDirectory = false) != null
+        private fun validatedResourcePath(skillDir: Path, resourcePath: String): String? =
+            validateRelativePath(skillDir, resourcePath, expectDirectory = false)?.canonicalPath
+
+        private fun normalizeRelativePath(
+            relativePath: String,
+            expectDirectory: Boolean,
+        ): String? {
+            if (relativePath.isEmpty() || '\u0000' in relativePath) return null
+            if (relativePath.startsWith('/') || relativePath.startsWith('\\')) return null
+            if (hasWindowsDrivePrefix(relativePath)) return null
+            val unified = relativePath.replace('\\', '/')
+            val normalizedInput = if (expectDirectory && unified.endsWith('/')) {
+                unified.dropLast(1)
+            } else {
+                unified
+            }
+            if (normalizedInput.isEmpty() || normalizedInput.endsWith('/')) return null
+            val segments = normalizedInput.split('/')
+            if (segments.any { !isSafeSegment(it) }) return null
+            return normalizedInput
+        }
+
+        private fun hasWindowsDrivePrefix(path: String): Boolean =
+            path.length >= 2 && path[0].isLetter() && path[1] == ':'
 
         private fun validateRelativePath(
             baseDir: Path,
             relativePath: String,
             expectDirectory: Boolean,
-        ): Path? {
-            if (relativePath.isEmpty() || relativePath.startsWith('/') || '\\' in relativePath || '\u0000' in relativePath) {
-                return null
-            }
-            val normalizedInput = if (expectDirectory && relativePath.endsWith('/')) {
-                relativePath.dropLast(1)
-            } else {
-                relativePath
-            }
-            if (normalizedInput.isEmpty()) return null
-            val segments = normalizedInput.split('/')
-            if (segments.any { !isSafeSegment(it) }) return null
+        ): ValidatedRelativePath? {
+            val canonicalPath = normalizeRelativePath(relativePath, expectDirectory) ?: return null
+            val segments = canonicalPath.split('/')
 
-            return runCatching {
+            val realPath = runCatching {
                 var current = baseDir
                 for (segment in segments) {
                     current = current.resolve(segment)
@@ -277,7 +288,8 @@ class LoomaSkillSource(
                 val real = current.toRealPath()
                 if (!real.startsWith(baseDir) || real == baseDir) return@runCatching null
                 real
-            }.getOrNull()
+            }.getOrNull() ?: return null
+            return ValidatedRelativePath(canonicalPath = canonicalPath, realPath = realPath)
         }
 
         private fun isSafeSegment(segment: String): Boolean =
@@ -287,5 +299,10 @@ class LoomaSkillSource(
                 '/' !in segment &&
                 '\\' !in segment &&
                 '\u0000' !in segment
+
+        private data class ValidatedRelativePath(
+            val canonicalPath: String,
+            val realPath: Path,
+        )
     }
 }

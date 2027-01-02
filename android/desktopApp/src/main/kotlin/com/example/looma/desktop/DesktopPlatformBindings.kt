@@ -21,6 +21,7 @@ import com.example.looma.core.s3.S3Client
 import com.example.looma.core.s3.S3ErrorKind
 import com.example.looma.core.s3.S3Exception
 import com.example.looma.core.storage.AppPaths
+import com.example.looma.core.storage.checkpointAndCloseBestEffort
 import com.example.looma.core.vault.DesktopVaultWatcher
 import com.example.looma.core.vault.VaultProvider
 import com.example.looma.core.vault.VaultStorageAccess
@@ -87,6 +88,9 @@ class DesktopPlatformBindings(
         scope = appScope,
     ),
     val httpClient: HttpClient = createLoomaHttpClient(),
+    val localAiHttpClient: HttpClient = createLoomaHttpClient(
+        readTimeoutSeconds = LOCAL_AI_READ_TIMEOUT_SECONDS,
+    ),
     val localInferenceConfig: () -> DesktopLocalInferenceConfig? = {
         localAiPreferences.currentSettings().toLocalInferenceConfig()
     },
@@ -111,14 +115,14 @@ class DesktopPlatformBindings(
     val builtInSkills: SkillSource by lazy { createBundledSkillSource(appPaths) }
 
     val embeddingRuntime: EmbeddingRuntime = DesktopEmbeddingRuntime(
-        httpClient = httpClient,
+        httpClient = localAiHttpClient,
         configProvider = localEmbeddingConfig,
         delegate = localEmbeddingDelegate,
     )
 
     val localInferenceRuntime: LocalInferenceRuntime = DesktopLocalInferenceRuntime(
         session = localModelSession,
-        httpClient = httpClient,
+        httpClient = localAiHttpClient,
         configProvider = localInferenceConfig,
         delegate = localInferenceDelegate,
     )
@@ -126,7 +130,7 @@ class DesktopPlatformBindings(
     private val indexDatabaseLazy = lazy {
         IndexDatabase.build(appPaths).also { db ->
             appScope.coroutineContext[Job]?.invokeOnCompletion {
-                runCatching { db.close() }
+                db.checkpointAndCloseBestEffort()
             }
         }
     }
@@ -137,7 +141,7 @@ class DesktopPlatformBindings(
     private val syncDatabaseLazy = lazy {
         SyncDatabase.build(appPaths).also { db ->
             appScope.coroutineContext[Job]?.invokeOnCompletion {
-                runCatching { db.close() }
+                db.checkpointAndCloseBestEffort()
             }
         }
     }
@@ -145,7 +149,7 @@ class DesktopPlatformBindings(
     private val agentSessionDatabaseLazy = lazy {
         AgentSessionDatabase.build(appPaths).also { db ->
             appScope.coroutineContext[Job]?.invokeOnCompletion {
-                runCatching { db.close() }
+                db.checkpointAndCloseBestEffort()
             }
         }
     }
@@ -222,9 +226,16 @@ class DesktopPlatformBindings(
         val workPort = DesktopSyncWorkPort(
             runner = workRunner,
             runSync = { target, onProgress ->
-                repository.runSync(target, onProgress)
+                repository.runSync(
+                    target = target,
+                    onProgress = onProgress,
+                    recordFailureOnException = false,
+                )
             },
             intentStore = workIntentStore,
+            onTerminalFailure = { target, error ->
+                repository.recordSyncFailure(target, error)
+            },
         )
         repository = SyncRepository(
             work = workPort,
@@ -383,17 +394,24 @@ class DesktopPlatformBindings(
             runCatching { sqliteMemoryServiceLazy.value.close() }
         }
         if (agentSessionDatabaseLazy.isInitialized()) {
-            runCatching { agentSessionDatabaseLazy.value.close() }
+            agentSessionDatabaseLazy.value.checkpointAndCloseBestEffort()
         }
         if (syncDatabaseLazy.isInitialized()) {
-            runCatching { syncDatabaseLazy.value.close() }
+            syncDatabaseLazy.value.checkpointAndCloseBestEffort()
         }
         if (indexDatabaseLazy.isInitialized()) {
-            runCatching { indexDatabaseLazy.value.close() }
+            indexDatabaseLazy.value.checkpointAndCloseBestEffort()
         }
         runCatching { embeddingRuntime.close() }
+        if (localAiHttpClient !== httpClient) {
+            runCatching { localAiHttpClient.close() }
+        }
         runCatching { httpClient.close() }
         runCatching { systemMemoryMonitor.close() }
+    }
+
+    companion object {
+        const val LOCAL_AI_READ_TIMEOUT_SECONDS: Long = 300L
     }
 }
 
@@ -413,6 +431,9 @@ fun createDesktopGraph(
     appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     appPaths: AppPaths = AppPaths(),
     httpClient: HttpClient = createLoomaHttpClient(),
+    localAiHttpClient: HttpClient = createLoomaHttpClient(
+        readTimeoutSeconds = DesktopPlatformBindings.LOCAL_AI_READ_TIMEOUT_SECONDS,
+    ),
 ): DesktopAppGraph {
     val storage = VaultStorageAccess()
     val provider = DesktopVaultProvider(
@@ -428,6 +449,7 @@ fun createDesktopGraph(
         vaultStorage = storage,
         vaultProvider = provider,
         httpClient = httpClient,
+        localAiHttpClient = localAiHttpClient,
     )
     val graph = LoomaGraph.create(bindings)
     bindings.restorePendingWork(graph)

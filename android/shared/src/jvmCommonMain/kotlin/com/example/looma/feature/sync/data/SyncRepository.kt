@@ -177,6 +177,7 @@ class SyncRepository(
     suspend fun runSync(
         target: SyncVaultTarget,
         onProgress: suspend (SyncPhase, Int, Int) -> Unit,
+        recordFailureOnException: Boolean = true,
     ) = withContext(Dispatchers.IO) {
         var resolvedTargetKey: String? = null
         try {
@@ -237,16 +238,30 @@ class SyncRepository(
             }
             throw e
         } catch (e: Exception) {
-            withContext(NonCancellable) {
-                recordTerminalState(
-                    vaultId = target.id,
-                    targetKey = resolvedTargetKey,
-                    outcome = SyncRunOutcome.FAILED,
-                    errorMessage = mapErrorMessage(e),
-                )
+            if (recordFailureOnException) {
+                withContext(NonCancellable) {
+                    recordTerminalState(
+                        vaultId = target.id,
+                        targetKey = resolvedTargetKey,
+                        outcome = SyncRunOutcome.FAILED,
+                        errorMessage = mapErrorMessage(e),
+                    )
+                }
             }
             throw e
         }
+    }
+
+    suspend fun recordSyncFailure(
+        target: SyncVaultTarget,
+        error: Throwable,
+    ) = withContext(Dispatchers.IO + NonCancellable) {
+        recordTerminalState(
+            vaultId = target.id,
+            targetKey = null,
+            outcome = SyncRunOutcome.FAILED,
+            errorMessage = mapErrorMessage(error),
+        )
     }
 
     private suspend fun recordTerminalState(

@@ -10,6 +10,7 @@ import com.example.looma.core.note.NoteFiles
 import com.example.looma.core.note.NoteStore
 import com.example.looma.core.s3.S3Client
 import com.example.looma.core.storage.AppPaths
+import com.example.looma.core.storage.checkpointAndCloseBestEffort
 import com.example.looma.core.vault.VaultProvider
 import com.example.looma.feature.agent.data.AgentProviderRepository
 import com.example.looma.feature.agent.data.AgentProviderStore
@@ -226,7 +227,7 @@ class LoomaGraph(
             runCatching { keywordFtsStoreLazy.value?.close() }
         }
         if (searchDatabaseLazy.isInitialized()) {
-            runCatching { searchDatabaseLazy.value?.close() }
+            searchDatabaseLazy.value?.checkpointAndCloseBestEffort()
         }
         if (httpClientLazy.isInitialized()) {
             runCatching { httpClientLazy.value.close() }

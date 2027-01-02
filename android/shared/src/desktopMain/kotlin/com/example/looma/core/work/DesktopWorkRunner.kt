@@ -108,6 +108,7 @@ class DesktopWorkRunner(
         kind: BackgroundWorkKind = BackgroundWorkKind.Sync,
         title: String = key,
         requiresNetwork: Boolean = false,
+        onTerminalFailure: (suspend (Throwable) -> Unit)? = null,
         block: suspend (WorkProgressReporter) -> Unit,
     ): Boolean {
         val toCancel: List<Job>
@@ -130,7 +131,7 @@ class DesktopWorkRunner(
             slot.title = title
             lateinit var launched: Job
             launched = scope.launch(start = CoroutineStart.LAZY) {
-                executeJob(slot, launched, generation, requiresNetwork, block)
+                executeJob(slot, launched, generation, requiresNetwork, onTerminalFailure, block)
             }
             job = launched
             slot.entries.addLast(JobEntry(job, generation))
@@ -201,6 +202,7 @@ class DesktopWorkRunner(
         currentJob: Job,
         generation: Long,
         requiresNetwork: Boolean,
+        onTerminalFailure: (suspend (Throwable) -> Unit)?,
         block: suspend (WorkProgressReporter) -> Unit,
     ) {
         try {
@@ -261,19 +263,30 @@ class DesktopWorkRunner(
                     } catch (error: Throwable) {
                         coroutineContext.ensureActive()
                         if (requiresNetwork && retryClassifier(error)) {
-                            synchronized(slotsLock) {
-                                if (slot.generation == generation) {
-                                    slot.state.value = DesktopWorkState.Queued
-                                    refreshActiveWorkLocked()
-                                }
+                            val connected = withContext(ioDispatcher) {
+                                connectivityMonitor.isConnected()
                             }
-                            if (!connectivityMonitor.isConnected()) {
+                            if (!connected) {
+                                synchronized(slotsLock) {
+                                    if (slot.generation == generation) {
+                                        slot.state.value = DesktopWorkState.Queued
+                                        refreshActiveWorkLocked()
+                                    }
+                                }
                                 attempt = 0
                                 awaitConnectivity(slot, generation)
-                            } else {
+                            } else if (attempt < maxRetries) {
+                                synchronized(slotsLock) {
+                                    if (slot.generation == generation) {
+                                        slot.state.value = DesktopWorkState.Queued
+                                        refreshActiveWorkLocked()
+                                    }
+                                }
                                 val backoff = backoffFor(attempt)
-                                attempt = (attempt + 1).coerceAtMost(MAX_BACKOFF_EXPONENT)
+                                attempt++
                                 awaitDelayOrSignal(backoff, epochBeforeAttempt)
+                            } else {
+                                throw error
                             }
                         } else if (!requiresNetwork && retryClassifier(error) && attempt < maxRetries) {
                             val backoff = backoffFor(attempt)
@@ -310,6 +323,21 @@ class DesktopWorkRunner(
             }
             throw error
         } catch (error: Throwable) {
+            if (error !is VaultChangedWorkException && onTerminalFailure != null) {
+                val shouldNotify = synchronized(slotsLock) {
+                    slot.generation == generation
+                }
+                if (shouldNotify) {
+                    try {
+                        withContext(NonCancellable) {
+                            onTerminalFailure(error)
+                        }
+                    } catch (cancellation: CancellationException) {
+                        throw cancellation
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
             removePersistedIntentIfFinal(slot, currentJob, generation)
             synchronized(slotsLock) {
                 slot.entries.removeAll { it.job === currentJob }
@@ -331,7 +359,10 @@ class DesktopWorkRunner(
         while (true) {
             coroutineContext.ensureActive()
             val epochBefore = reevaluationEpoch.value
-            if (connectivityMonitor.isConnected()) {
+            val connected = withContext(ioDispatcher) {
+                connectivityMonitor.isConnected()
+            }
+            if (connected) {
                 return waited
             }
             waited = true

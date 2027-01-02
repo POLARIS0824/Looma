@@ -2,17 +2,37 @@ package com.example.looma.core.work
 
 import com.example.looma.core.localmodel.DesktopModelDownloadWorkPort
 import com.example.looma.core.localmodel.ModelDownloadWorkState
+import com.example.looma.core.model.NotePath
 import com.example.looma.core.model.Vault
 import com.example.looma.core.model.VaultId
+import com.example.looma.core.note.LinkHint
+import com.example.looma.core.note.NoteChange
+import com.example.looma.core.note.NoteIndexPort
+import com.example.looma.core.note.NoteStore
+import com.example.looma.core.s3.S3Client
+import com.example.looma.core.storage.AppPaths
+import com.example.looma.core.vault.VaultProvider
 import com.example.looma.feature.search.data.semantic.DesktopSemanticWorkPort
 import com.example.looma.feature.search.data.semantic.PassageVectorStore
 import com.example.looma.feature.search.data.semantic.SemanticWorkState
 import com.example.looma.feature.sync.data.DesktopSyncWorkPort
 import com.example.looma.feature.sync.data.SyncActiveWork
+import com.example.looma.feature.sync.data.SyncDatabase
+import com.example.looma.feature.sync.data.SyncEntryEntity
+import com.example.looma.feature.sync.data.SyncPreferences
+import com.example.looma.feature.sync.data.SyncRepository
+import com.example.looma.feature.sync.data.SyncStateDao
+import com.example.looma.feature.sync.data.SyncVaultStateEntity
+import com.example.looma.feature.sync.domain.S3SyncConfig
 import com.example.looma.feature.sync.domain.SyncPhase
+import com.example.looma.feature.sync.domain.SyncRunOutcome
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
 import kotlinx.coroutines.CompletableDeferred
@@ -21,6 +41,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -352,6 +373,120 @@ class DesktopWorkPortsTest {
             release.complete(Unit)
             runner.close()
             store.close()
+            scope.cancel()
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun desktopSyncWorkPortRecordsTerminalFailureOnceInSyncDatabaseAfterRetriesExhaust() = runBlocking {
+        val tempDir = Files.createTempDirectory("looma-sync-terminal-fail-").toFile()
+        val vaultDir = File(tempDir, "vault").apply { mkdirs() }
+        val appDataDir = File(tempDir, "appdata").apply { mkdirs() }
+        val appPaths = AppPaths(appDataDir)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val vault = Vault(VaultId("v-terminal-fail"), vaultDir.absolutePath)
+        val vaultFlow = MutableStateFlow<Vault?>(vault)
+        val vaults = object : VaultProvider {
+            override val currentVault: Flow<Vault?> = vaultFlow
+            override suspend fun requireCurrentVault(): Vault = vault
+        }
+        val noteIndex = object : NoteIndexPort {
+            override suspend fun apply(change: NoteChange) = Unit
+            override suspend fun linkHints(vaultId: VaultId): Map<NotePath, LinkHint> = emptyMap()
+        }
+        val notes = NoteStore(vaults = vaults, index = noteIndex)
+        val db = SyncDatabase.build(appPaths)
+        val realDao = db.syncStateDao()
+        val recordedStates = CopyOnWriteArrayList<SyncVaultStateEntity>()
+        val recordingDao = object : SyncStateDao {
+            override suspend fun entriesFor(vaultId: String, targetKey: String): List<SyncEntryEntity> =
+                realDao.entriesFor(vaultId, targetKey)
+
+            override suspend fun upsertEntry(entry: SyncEntryEntity) = realDao.upsertEntry(entry)
+
+            override suspend fun upsertEntries(entries: List<SyncEntryEntity>) = realDao.upsertEntries(entries)
+
+            override suspend fun deleteEntry(vaultId: String, targetKey: String, path: String) =
+                realDao.deleteEntry(vaultId, targetKey, path)
+
+            override suspend fun deleteEntries(vaultId: String, targetKey: String, paths: List<String>) =
+                realDao.deleteEntries(vaultId, targetKey, paths)
+
+            override fun observeVaultState(vaultId: String, targetKey: String): Flow<SyncVaultStateEntity?> =
+                realDao.observeVaultState(vaultId, targetKey)
+
+            override suspend fun getVaultState(vaultId: String, targetKey: String): SyncVaultStateEntity? =
+                realDao.getVaultState(vaultId, targetKey)
+
+            override suspend fun upsertVaultState(state: SyncVaultStateEntity) {
+                recordedStates.add(state)
+                realDao.upsertVaultState(state)
+            }
+        }
+        val httpClient = HttpClient(MockEngine { throw IOException("s3 endpoint unreachable") })
+        val s3Client = S3Client(httpClient).apply { retrySleeper = {} }
+        val monitor = object : DesktopConnectivityMonitor {
+            override fun isConnected(): Boolean = true
+        }
+        val runner = DesktopWorkRunner(
+            parentScope = scope,
+            maxRetries = 2,
+            delayFn = {},
+            connectivityMonitor = monitor,
+        )
+        val preferences = SyncPreferences(appPaths)
+        val attempts = AtomicInteger(0)
+        try {
+            lateinit var repository: SyncRepository
+            val port = DesktopSyncWorkPort(
+                runner = runner,
+                runSync = { target, onProgress ->
+                    attempts.incrementAndGet()
+                    repository.runSync(
+                        target = target,
+                        onProgress = onProgress,
+                        recordFailureOnException = false,
+                    )
+                },
+                onTerminalFailure = { target, error ->
+                    repository.recordSyncFailure(target, error)
+                },
+            )
+            repository = SyncRepository(
+                work = port,
+                vaults = vaults,
+                preferences = preferences,
+                notes = notes,
+                syncStateDao = recordingDao,
+                s3Client = s3Client,
+            )
+            val config = S3SyncConfig(
+                endpoint = "https://example.invalid",
+                region = "auto",
+                bucket = "vault-bucket",
+                accessKey = "test-access",
+                secretKey = "test-secret",
+                remotePrefix = "notes/",
+                pathStyle = true,
+            )
+            repository.saveConfig(config)
+
+            repository.enqueueSync()
+            withTimeout(5_000) {
+                runner.observe("vault-sync-${vault.id.value}").first { it is DesktopWorkState.Failed }
+            }
+
+            assertEquals(3, attempts.get())
+            assertEquals(1, recordedStates.size)
+            assertEquals(SyncRunOutcome.FAILED.name, recordedStates.single().lastOutcome)
+            val stored = realDao.getVaultState(vault.id.value, recordedStates.single().targetKey)
+            assertEquals(SyncRunOutcome.FAILED.name, stored?.lastOutcome)
+            assertEquals(1, stored?.lastFailed)
+        } finally {
+            runner.close()
+            httpClient.close()
+            db.close()
             scope.cancel()
             tempDir.deleteRecursively()
         }

@@ -10,6 +10,7 @@ import androidx.room.RoomDatabaseConstructor
 import androidx.room.Upsert
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import com.example.looma.core.storage.AppPaths
+import com.example.looma.core.storage.sqliteBusyTimeoutCallback
 import com.example.looma.core.storage.storageIoDispatcher
 
 @Entity(tableName = "agent_sessions", primaryKeys = ["appName", "userId", "sessionId"])
@@ -123,6 +124,7 @@ abstract class AgentSessionDatabase : RoomDatabase() {
             createAgentSessionDatabaseBuilder(appPaths)
                 .setDriver(BundledSQLiteDriver())
                 .setQueryCoroutineContext(storageIoDispatcher)
+                .addCallback(sqliteBusyTimeoutCallback())
                 .build()
     }
 }
