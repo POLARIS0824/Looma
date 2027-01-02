@@ -39,6 +39,7 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation("org.jetbrains.compose.ui:ui-test-junit4:${libs.versions.composeMultiplatform.get()}")
 }
 
 val loomaVersionName = providers.gradleProperty("looma.versionName").get()

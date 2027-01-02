@@ -269,7 +269,18 @@ fun main(args: Array<String>) {
             exitApplication = { exitApplication() },
         )
     }
-    val quitApplication: () -> Unit = shutdownCoordinator::quit
+    val requestQuit: () -> Unit = {
+        val actions = hostActions
+        if (actions != null) {
+            actions.onRequestQuit()
+        } else {
+            shutdownCoordinator.quit()
+        }
+    }
+    val hideWindowToTray: () -> Unit = {
+        hostActions?.onWindowBackground?.invoke()
+        windowVisible = false
+    }
 
     val applyZoom: (Float) -> Unit = { target ->
         val coerced = coerceZoomScale(target)
@@ -328,7 +339,7 @@ fun main(args: Array<String>) {
                     text = if (windowVisible) trayHideLabel else trayShowLabel,
                     onClick = {
                         if (windowVisible) {
-                            windowVisible = false
+                            hideWindowToTray()
                         } else {
                             restoreWindow()
                         }
@@ -344,13 +355,13 @@ fun main(args: Array<String>) {
                 Separator()
                 Item(
                     text = trayQuitLabel,
-                    onClick = quitApplication,
+                    onClick = requestQuit,
                 )
             }
         }
 
         Window(
-            onCloseRequest = quitApplication,
+            onCloseRequest = requestQuit,
             visible = windowVisible,
             state = windowState,
             title = appName,
@@ -411,7 +422,9 @@ fun main(args: Array<String>) {
                         hostActions?.onWindowFocusGained?.invoke()
                     }
 
-                    override fun windowLostFocus(e: WindowEvent?) = Unit
+                    override fun windowLostFocus(e: WindowEvent?) {
+                        hostActions?.onWindowFocusLost?.invoke()
+                    }
                 }
                 window.addWindowFocusListener(focusListener)
                 onDispose {
@@ -446,13 +459,13 @@ fun main(args: Array<String>) {
                     if (isTraySupported) {
                         Item(
                             text = menuMinimizeToTrayLabel,
-                            onClick = { windowVisible = false },
+                            onClick = hideWindowToTray,
                         )
                     }
                     Item(
                         text = menuExitLabel,
                         shortcut = KeyShortcut(Key.Q, ctrl = true),
-                        onClick = quitApplication,
+                        onClick = requestQuit,
                     )
                 }
                 Menu(menuViewLabel, mnemonic = 'V') {
@@ -514,7 +527,8 @@ fun main(args: Array<String>) {
                         onZoomIn = { applyZoom(zoomInScale(zoomScale)) },
                         onZoomOut = { applyZoom(zoomOutScale(zoomScale)) },
                         onZoomReset = { applyZoom(DefaultZoomScale) },
-                        onQuit = quitApplication,
+                        onRestoreWindow = restoreWindow,
+                        onQuit = shutdownCoordinator::quit,
                         onBindActions = { hostActions = it },
                     )
                 }

@@ -26,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,6 +83,9 @@ class DesktopHostActions(
     val onDropFiles: (ClassifiedDroppedFiles) -> Unit,
     val onUnsupportedDrop: (List<File>) -> Unit = {},
     val onWindowFocusGained: () -> Unit = {},
+    val onWindowFocusLost: () -> Unit = {},
+    val onWindowBackground: () -> Unit = {},
+    val onRequestQuit: () -> Unit = {},
 )
 
 @Composable
@@ -94,6 +98,7 @@ fun DesktopNavHost(
     onZoomIn: () -> Unit = {},
     onZoomOut: () -> Unit = {},
     onZoomReset: () -> Unit = {},
+    onRestoreWindow: () -> Unit = {},
     onQuit: () -> Unit = {},
     onBindActions: (DesktopHostActions) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -105,6 +110,28 @@ fun DesktopNavHost(
     val editorFocusHost = remember { DesktopEditorFocusHost() }
     val noteMediaDropHost = remember { DesktopNoteMediaDropHost() }
     var showShortcutsDialog by remember { mutableStateOf(false) }
+    val latestOnQuit by rememberUpdatedState(onQuit)
+    val latestOnRestoreWindow by rememberUpdatedState(onRestoreWindow)
+    val quitCoordinator = remember(navController) {
+        DesktopQuitCoordinator(
+            activeNoteGuard = { navController.activeNoteGuard },
+            restoreWindow = { latestOnRestoreWindow() },
+            completeShutdown = { latestOnQuit() },
+        )
+    }
+
+    DisposableEffect(navController, quitCoordinator) {
+        navController.onActiveNoteLeaveStateChanged = quitCoordinator::onActiveNoteLeaveStateChanged
+        navController.onActiveNoteLeft = quitCoordinator::onActiveNoteLeft
+        onDispose {
+            if (navController.onActiveNoteLeaveStateChanged == quitCoordinator::onActiveNoteLeaveStateChanged) {
+                navController.onActiveNoteLeaveStateChanged = null
+            }
+            if (navController.onActiveNoteLeft == quitCoordinator::onActiveNoteLeft) {
+                navController.onActiveNoteLeft = null
+            }
+        }
+    }
 
     val vaultStatus by desktopApp.vaultProvider.status.collectAsState()
     val syncController = remember(desktopApp, navController) {
@@ -247,7 +274,7 @@ fun DesktopNavHost(
         }
     }
 
-    val hostActions = remember(desktopApp, navController, syncController, noteMediaDropHost) {
+    val hostActions = remember(desktopApp, navController, syncController, noteMediaDropHost, quitCoordinator) {
         DesktopHostActions(
             onNewNote = createNote,
             onOpenVault = navController::openVaultSetup,
@@ -262,6 +289,9 @@ fun DesktopNavHost(
                     syncController.onWindowFocusGained(desktopApp.vaultProvider.status.value)
                 }
             },
+            onWindowFocusLost = navController::flushActiveNoteToBackground,
+            onWindowBackground = navController::flushActiveNoteToBackground,
+            onRequestQuit = quitCoordinator::requestQuit,
         )
     }
 
@@ -307,7 +337,7 @@ fun DesktopNavHost(
                             true
                         }
                         DesktopShortcut.Quit -> {
-                            onQuit()
+                            quitCoordinator.requestQuit()
                             true
                         }
                         else -> false

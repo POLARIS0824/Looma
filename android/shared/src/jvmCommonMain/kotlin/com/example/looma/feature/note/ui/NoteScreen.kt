@@ -137,6 +137,7 @@ fun NoteRoute(
     onOpenNote: (NoteId) -> Unit,
     modifier: Modifier = Modifier,
     weave: @Composable (NoteWeaveHost) -> Unit = {},
+    onBindLifecycleGuard: ((ActiveNoteLifecycleGuard?) -> Unit)? = null,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val navigateUp by rememberUpdatedState(onNavigateUp)
@@ -160,6 +161,42 @@ fun NoteRoute(
     val titleBuffer = rememberSaveable(saver = TextFieldState.Saver) { TextFieldState() }
     val buffer = viewModel.buffer
     val controller = remember(buffer) { NoteEditorController(buffer) }
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val requestGuardedLeave = {
+        viewModel.requestLeave(
+            clearFocus = {
+                focusManager.clearFocus(force = true)
+                controller.clearFocus()
+                keyboard?.hide()
+            },
+            onLeft = latestHandleNavigateUp,
+        )
+    }
+    val latestRequestGuardedLeave by rememberUpdatedState(requestGuardedLeave)
+
+    if (onBindLifecycleGuard != null) {
+        val guard = remember(viewModel) {
+            object : ActiveNoteLifecycleGuard {
+                override val leaveState: NoteLeave
+                    get() = viewModel.uiState.value.leave
+
+                override fun requestLeave() {
+                    latestRequestGuardedLeave()
+                }
+
+                override fun onBackground() {
+                    viewModel.onBackground()
+                }
+            }
+        }
+        DisposableEffect(guard, onBindLifecycleGuard) {
+            onBindLifecycleGuard(guard)
+            onDispose {
+                onBindLifecycleGuard(null)
+            }
+        }
+    }
 
     val navTransition = LocalNavAnimatedContentScope.current.transition
     val editorActive = !navTransition.isRunning && navTransition.currentState == EnterExitState.Visible

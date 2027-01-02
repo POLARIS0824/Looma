@@ -19,6 +19,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -63,6 +64,7 @@ import com.example.looma.feature.agent.ui.providers.ModelProvidersRoute
 import com.example.looma.feature.home.HomeRoute
 import com.example.looma.feature.home.trash.TrashRoute
 import com.example.looma.feature.imagebed.ui.ImageBedSettingsRoute
+import com.example.looma.feature.note.ui.ActiveNoteLifecycleGuard
 import com.example.looma.feature.note.ui.NoteLeave
 import com.example.looma.feature.note.ui.NoteRoute
 import com.example.looma.feature.note.ui.NoteViewModel
@@ -93,6 +95,11 @@ class LoomaNavController {
     internal var externalNoteRefreshTick by mutableIntStateOf(0)
         private set
 
+    var activeNoteGuard: ActiveNoteLifecycleGuard? = null
+        private set
+    var onActiveNoteLeaveStateChanged: ((NoteLeave) -> Unit)? = null
+    var onActiveNoteLeft: (() -> Boolean)? = null
+
     fun openNote(noteId: NoteId, isNew: Boolean = false, passage: PassageAnchor? = null) {
         onOpenNote?.invoke(noteId, isNew, passage)
     }
@@ -112,6 +119,26 @@ class LoomaNavController {
     fun notifyActiveNoteExternalChange() {
         externalNoteRefreshTick++
     }
+
+    fun flushActiveNoteToBackground() {
+        activeNoteGuard?.onBackground()
+    }
+
+    internal fun setActiveNoteGuard(guard: ActiveNoteLifecycleGuard) {
+        activeNoteGuard = guard
+    }
+
+    internal fun clearActiveNoteGuard(guard: ActiveNoteLifecycleGuard) {
+        if (activeNoteGuard === guard) {
+            activeNoteGuard = null
+        }
+    }
+
+    internal fun notifyActiveNoteLeaveState(leave: NoteLeave) {
+        onActiveNoteLeaveStateChanged?.invoke(leave)
+    }
+
+    internal fun consumeActiveNoteLeft(): Boolean = onActiveNoteLeft?.invoke() == true
 }
 
 @Composable
@@ -189,6 +216,8 @@ fun LoomaNavGraph(
         noteMetadata + ListDetailSceneStrategy.detailPane()
     }
 
+    var activeNoteGuard by remember { mutableStateOf<ActiveNoteLifecycleGuard?>(null) }
+
     val pushRoute: (LoomaRoute) -> Unit = { target ->
         if (backStack.lastOrNull() != target) {
             backStack.add(target)
@@ -199,13 +228,23 @@ fun LoomaNavGraph(
             backStack.removeLastOrNull()
         }
     }
+    val guardedNavigateUp: () -> Unit = {
+        if (backStack.size > 1) {
+            val guard = activeNoteGuard
+            if (backStack.lastOrNull() is LoomaRoute.Note && guard != null) {
+                guard.requestLeave()
+            } else {
+                navigateUp()
+            }
+        }
+    }
 
     if (navController != null) {
         DisposableEffect(navController, backStack) {
             navController.onOpenNote = { noteId, isNew, passage ->
                 backStack.add(LoomaRoute.Note.from(noteId, isNew = isNew, passage = passage))
             }
-            navController.onNavigateUp = navigateUp
+            navController.onNavigateUp = guardedNavigateUp
             navController.onPushRoute = pushRoute
             onDispose {
                 navController.onOpenNote = null
@@ -411,10 +450,45 @@ fun LoomaNavGraph(
                     }
                 }
                 val noteNavigateUp = {
-                    if (isActive() && backStack.size > 1) {
-                        backStack.removeLastOrNull()
+                    if (isActive()) {
+                        if (navController?.consumeActiveNoteLeft() != true && backStack.size > 1) {
+                            backStack.removeLastOrNull()
+                        }
                     }
                     Unit
+                }
+                val bindGuard: ((ActiveNoteLifecycleGuard?) -> Unit)? = if (active) {
+                    remember(route.visitId, navController) {
+                        var registered: ActiveNoteLifecycleGuard? = null
+                        { guard: ActiveNoteLifecycleGuard? ->
+                            if (guard != null) {
+                                registered = guard
+                                activeNoteGuard = guard
+                                navController?.setActiveNoteGuard(guard)
+                            } else {
+                                val previous = registered
+                                if (previous != null) {
+                                    if (activeNoteGuard === previous) {
+                                        activeNoteGuard = null
+                                    }
+                                    navController?.clearActiveNoteGuard(previous)
+                                    registered = null
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    null
+                }
+                if (active && navController != null) {
+                    LaunchedEffect(noteViewModel, navController) {
+                        noteViewModel.uiState
+                            .map { it.leave }
+                            .distinctUntilChanged()
+                            .collect { leave ->
+                                navController.notifyActiveNoteLeaveState(leave)
+                            }
+                    }
                 }
                 if (active) {
                     NoteBackHandler(
@@ -438,6 +512,7 @@ fun LoomaNavGraph(
                             onOpenSemanticSettings = { pushRoute(LoomaRoute.SemanticSearchSettings) },
                         )
                     },
+                    onBindLifecycleGuard = bindGuard,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -518,7 +593,7 @@ fun LoomaNavGraph(
         },
         modifier = modifier.desktopShortcuts { shortcut ->
             if (shortcut == DesktopShortcut.NavigateBack && backStack.size > 1) {
-                navigateUp()
+                guardedNavigateUp()
                 true
             } else {
                 false
