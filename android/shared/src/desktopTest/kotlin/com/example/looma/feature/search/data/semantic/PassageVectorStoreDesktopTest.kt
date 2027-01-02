@@ -10,6 +10,9 @@ import com.example.looma.core.note.FileFingerprint
 import com.example.looma.feature.search.domain.SemanticChunk
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -200,6 +203,44 @@ class PassageVectorStoreDesktopTest {
             }
         } finally {
             store.close()
+        }
+    }
+
+    @Test
+    fun concurrentOpenOnFreshDatabaseInitializesWithoutBusyOrDuplicateSchemaError() {
+        val executor = Executors.newFixedThreadPool(2)
+        try {
+            repeat(10) { attempt ->
+                val dbFile = File(tempDir, "concurrent/passages-$attempt.db")
+                val vault = VaultId("v-concurrent-$attempt")
+                val storeA = PassageVectorStore(dbFile)
+                val storeB = PassageVectorStore(dbFile)
+                val ready = CountDownLatch(2)
+                val go = CountDownLatch(1)
+                try {
+                    val futureA = executor.submit {
+                        ready.countDown()
+                        assertTrue(go.await(5, TimeUnit.SECONDS))
+                        storeA.enabled(vault)
+                    }
+                    val futureB = executor.submit {
+                        ready.countDown()
+                        assertTrue(go.await(5, TimeUnit.SECONDS))
+                        storeB.complete(vault)
+                        storeB.enable(vault)
+                    }
+                    assertTrue(ready.await(5, TimeUnit.SECONDS))
+                    go.countDown()
+                    futureA.get(10, TimeUnit.SECONDS)
+                    futureB.get(10, TimeUnit.SECONDS)
+                    assertTrue(storeA.enabled(vault))
+                } finally {
+                    storeA.close()
+                    storeB.close()
+                }
+            }
+        } finally {
+            executor.shutdownNow()
         }
     }
 
