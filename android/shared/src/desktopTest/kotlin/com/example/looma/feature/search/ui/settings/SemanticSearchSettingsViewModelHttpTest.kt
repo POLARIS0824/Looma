@@ -360,7 +360,6 @@ class SemanticSearchSettingsViewModelHttpTest {
         )
         val fakePort = FakeLocalHttpAiSettingsPort(testEmbeddingHandler)
         val embeddingRuntime = DesktopEmbeddingRuntime(
-            session = session,
             httpClient = httpClient,
             configProvider = {
                 val cfg = fakePort.currentSettings().embedding

@@ -364,7 +364,7 @@ class DesktopWorkRunnerTest {
         }
         val runner = DesktopWorkRunner(
             parentScope = scope,
-            maxRetries = 2,
+            maxRetries = 4,
             initialBackoff = 1.seconds,
             backoffMultiplier = 2.0,
             maxBackoff = 4.seconds,
@@ -390,6 +390,110 @@ class DesktopWorkRunnerTest {
                 listOf(1.seconds, 2.seconds, 4.seconds, 4.seconds),
                 recordedDelays.toList(),
             )
+        } finally {
+            runner.close()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun networkJobFailsAfterMaxRetriesConsecutiveRetryableErrorsWhileOnline() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val recordedDelays = CopyOnWriteArrayList<Duration>()
+        val terminalFailures = CopyOnWriteArrayList<Throwable>()
+        val monitor = object : DesktopConnectivityMonitor {
+            override fun isConnected(): Boolean = true
+        }
+        val runner = DesktopWorkRunner(
+            parentScope = scope,
+            maxRetries = 2,
+            initialBackoff = 1.seconds,
+            backoffMultiplier = 2.0,
+            maxBackoff = 60.seconds,
+            delayFn = { recordedDelays.add(it) },
+            connectivityMonitor = monitor,
+        )
+        try {
+            val attempts = AtomicInteger(0)
+            runner.enqueue(
+                key = "net-exhaust",
+                policy = UniqueWorkPolicy.REPLACE,
+                requiresNetwork = true,
+                onTerminalFailure = { error -> terminalFailures.add(error) },
+            ) {
+                attempts.incrementAndGet()
+                throw S3Exception(kind = S3ErrorKind.Network, message = "unreachable")
+            }
+            val finalState = withTimeout(5_000) {
+                runner.observe("net-exhaust").first { it is DesktopWorkState.Failed }
+            }
+            assertTrue(finalState is DesktopWorkState.Failed)
+            assertEquals(3, attempts.get())
+            assertEquals(listOf(1.seconds, 2.seconds), recordedDelays.toList())
+            assertEquals(1, terminalFailures.size)
+        } finally {
+            runner.close()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun networkJobPausesInQueuedWhenOfflineAndResetsRetriesOnReconnect() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val online = AtomicBoolean(true)
+        val connectivityFlow = MutableSharedFlow<Boolean>(extraBufferCapacity = 4)
+        val recordedDelays = CopyOnWriteArrayList<Duration>()
+        val pausedOffline = CompletableDeferred<Unit>()
+        val monitor = object : DesktopConnectivityMonitor {
+            override fun isConnected(): Boolean = online.get()
+            override val connectivityChanges: Flow<Boolean> = connectivityFlow
+        }
+        val runner = DesktopWorkRunner(
+            parentScope = scope,
+            maxRetries = 2,
+            initialBackoff = 1.seconds,
+            backoffMultiplier = 2.0,
+            maxBackoff = 60.seconds,
+            offlinePollInterval = 1.hours,
+            delayFn = { duration ->
+                if (duration == 1.hours) {
+                    pausedOffline.complete(Unit)
+                    delay(duration)
+                } else {
+                    recordedDelays.add(duration)
+                }
+            },
+            connectivityMonitor = monitor,
+        )
+        try {
+            val attempts = AtomicInteger(0)
+            runner.enqueue("net-offline-reset", UniqueWorkPolicy.REPLACE, requiresNetwork = true) {
+                when (attempts.incrementAndGet()) {
+                    1 -> throw IOException("first transient error while online")
+                    2 -> {
+                        online.set(false)
+                        throw IOException("went offline mid-request")
+                    }
+                    3 -> throw IOException("first error after reconnect")
+                    4 -> throw IOException("second error after reconnect")
+                    else -> Unit
+                }
+            }
+            withTimeout(5_000) { pausedOffline.await() }
+            assertEquals(DesktopWorkState.Queued, runner.observe("net-offline-reset").value)
+            assertEquals(2, attempts.get())
+
+            delay(50)
+            assertEquals(DesktopWorkState.Queued, runner.observe("net-offline-reset").value)
+            assertEquals(2, attempts.get())
+
+            online.set(true)
+            connectivityFlow.emit(true)
+            withTimeout(5_000) {
+                runner.observe("net-offline-reset").first { it == DesktopWorkState.Succeeded }
+            }
+            assertEquals(5, attempts.get())
+            assertEquals(listOf(1.seconds, 1.seconds, 2.seconds), recordedDelays.toList())
         } finally {
             runner.close()
             scope.cancel()
