@@ -1,5 +1,6 @@
 package com.example.looma.core.ui.input
 
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -27,6 +28,33 @@ enum class DesktopShortcut {
     ToggleLayout,
     Quit,
 }
+
+fun interface DesktopShortcutHandler {
+    fun handle(shortcut: DesktopShortcut): Boolean
+}
+
+class DesktopShortcutRegistry {
+    private val handlers = mutableListOf<DesktopShortcutHandler>()
+
+    fun register(handler: DesktopShortcutHandler) {
+        handlers.removeAll { it === handler }
+        handlers.add(handler)
+    }
+
+    fun unregister(handler: DesktopShortcutHandler) {
+        handlers.removeAll { it === handler }
+    }
+
+    fun dispatch(shortcut: DesktopShortcut): Boolean {
+        val snapshot = handlers.asReversed().toList()
+        for (handler in snapshot) {
+            if (handler.handle(shortcut)) return true
+        }
+        return false
+    }
+}
+
+val LocalDesktopShortcutRegistry = compositionLocalOf<DesktopShortcutRegistry?> { null }
 
 fun matchDesktopShortcut(
     key: Key,

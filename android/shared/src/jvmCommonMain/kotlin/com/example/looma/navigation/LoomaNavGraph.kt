@@ -50,6 +50,7 @@ import com.example.looma.core.ui.components.LoadingPage
 import com.example.looma.core.ui.components.isCompactWindow
 import com.example.looma.core.ui.components.isExpandedWindow
 import com.example.looma.core.ui.input.DesktopShortcut
+import com.example.looma.core.ui.input.LocalDesktopShortcutRegistry
 import com.example.looma.core.ui.input.desktopShortcuts
 import com.example.looma.core.ui.navigation.ListDetailScene
 import com.example.looma.core.ui.navigation.ListDetailSceneStrategy
@@ -85,7 +86,7 @@ import kotlinx.coroutines.launch
 
 class LoomaNavController {
     internal var onOpenNote: ((NoteId, Boolean, PassageAnchor?) -> Unit)? = null
-    internal var onNavigateUp: (() -> Unit)? = null
+    internal var onNavigateUp: (() -> Boolean)? = null
     internal var onPushRoute: ((LoomaRoute) -> Unit)? = null
     internal var externalNoteRefreshTick by mutableIntStateOf(0)
         private set
@@ -102,6 +103,8 @@ class LoomaNavController {
     fun navigateUp() {
         onNavigateUp?.invoke()
     }
+
+    fun tryNavigateUp(): Boolean = onNavigateUp?.invoke() == true
 
     fun openSettings() {
         onPushRoute?.invoke(LoomaRoute.Settings)
@@ -255,7 +258,7 @@ fun LoomaNavGraph(
             backStack.removeLastOrNull()
         }
     }
-    val guardedNavigateUp: () -> Unit = {
+    val guardedNavigateUp: () -> Boolean = {
         if (backStack.size > 1) {
             leaveCoordinator.cancelPendingAction()
             val guard = activeNoteGuard
@@ -264,6 +267,9 @@ fun LoomaNavGraph(
             } else {
                 navigateUp()
             }
+            true
+        } else {
+            false
         }
     }
 
@@ -594,6 +600,8 @@ fun LoomaNavGraph(
         },
     )
 
+    val hasDesktopShortcutRegistry = LocalDesktopShortcutRegistry.current != null
+
     LoomaNavigationRail(
         state = railState,
         compact = compact,
@@ -614,10 +622,9 @@ fun LoomaNavGraph(
                 navigate()
             }
         },
-        modifier = modifier.desktopShortcuts { shortcut ->
-            if (shortcut == DesktopShortcut.NavigateBack && backStack.size > 1) {
+        modifier = modifier.desktopShortcuts(enabled = !hasDesktopShortcutRegistry) { shortcut ->
+            if (shortcut == DesktopShortcut.NavigateBack) {
                 guardedNavigateUp()
-                true
             } else {
                 false
             }

@@ -37,6 +37,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.SearchBarState
+import androidx.compose.material3.SearchBarValue
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.SnackbarDuration
@@ -53,6 +54,7 @@ import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.rememberSearchBarState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -138,6 +140,9 @@ import com.example.looma.core.ui.components.ErrorBannerAction
 import com.example.looma.core.ui.components.LoadingPage
 import com.example.looma.core.ui.components.MessagePage
 import com.example.looma.core.ui.components.rememberDelayedVisibility
+import com.example.looma.core.ui.input.DesktopShortcut
+import com.example.looma.core.ui.input.DesktopShortcutHandler
+import com.example.looma.core.ui.input.LocalDesktopShortcutRegistry
 import com.example.looma.core.ui.notecard.NoteGridDefaults
 import com.example.looma.core.ui.theme.LoomaTokens
 import com.example.looma.core.vault.VaultStorageAccess
@@ -174,6 +179,7 @@ data class HomeBrowseActions(
 @Immutable
 data class HomeSelectionActions(
     val onClearSelection: () -> Unit = {},
+    val onSelectAllNotes: () -> Unit = {},
     val onRenameClick: () -> Unit = {},
     val onRenameFolderClick: () -> Unit = {},
     val onMoveClick: () -> Unit = {},
@@ -261,6 +267,7 @@ fun HomeRoute(
             ),
             selection = HomeSelectionActions(
                 onClearSelection = viewModel::clearSelection,
+                onSelectAllNotes = viewModel::selectAllVisibleNotes,
                 onRenameClick = viewModel::startRename,
                 onRenameFolderClick = viewModel::startFolderRename,
                 onMoveClick = pickMoveTarget,
@@ -335,7 +342,69 @@ fun HomeScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val pullToRefreshState = rememberPullToRefreshState()
     val undoLabel = stringResource(Res.string.action_undo)
+    val scope = rememberCoroutineScope()
+    val shortcutRegistry = LocalDesktopShortcutRegistry.current
     val currentBrowseActions by rememberUpdatedState(actions.browse)
+    val currentSelectionActions by rememberUpdatedState(actions.selection)
+    val latestState by rememberUpdatedState(state)
+    val latestSortSheetVisible by rememberUpdatedState(sortSheetVisible)
+    val shortcutHandler = remember(scope, searchBarState) {
+        DesktopShortcutHandler { shortcut ->
+            val isSearchOpen =
+                searchBarState.currentValue == SearchBarValue.Expanded ||
+                    searchBarState.targetValue == SearchBarValue.Expanded
+            when (shortcut) {
+                DesktopShortcut.Search -> {
+                    if (!isSearchOpen) {
+                        scope.launch { searchBarState.animateToExpanded() }
+                    }
+                    true
+                }
+                DesktopShortcut.SelectAll -> {
+                    if (isSearchOpen || latestState.dialog != null || latestSortSheetVisible) {
+                        false
+                    } else if (latestState.files.notes.isNotEmpty()) {
+                        currentSelectionActions.onSelectAllNotes()
+                        true
+                    } else {
+                        false
+                    }
+                }
+                DesktopShortcut.ToggleLayout -> {
+                    currentBrowseActions.onToggleLayout()
+                    true
+                }
+                DesktopShortcut.NavigateBack -> when {
+                    isSearchOpen -> {
+                        scope.launch { searchBarState.animateToCollapsed() }
+                        true
+                    }
+                    latestSortSheetVisible -> {
+                        sortSheetVisible = false
+                        true
+                    }
+                    latestState.isSelecting -> {
+                        currentSelectionActions.onClearSelection()
+                        true
+                    }
+                    !latestState.files.isAtRoot -> {
+                        currentBrowseActions.onNavigateUp()
+                        true
+                    }
+                    else -> false
+                }
+                else -> false
+            }
+        }
+    }
+    DisposableEffect(shortcutRegistry, shortcutHandler, homeVisible) {
+        if (shortcutRegistry != null && homeVisible) {
+            shortcutRegistry.register(shortcutHandler)
+        }
+        onDispose {
+            shortcutRegistry?.unregister(shortcutHandler)
+        }
+    }
     state.message?.let { message ->
         val text = homeNoticeText(message.notice)
         LaunchedEffect(message) {

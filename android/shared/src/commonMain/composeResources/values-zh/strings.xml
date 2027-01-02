@@ -719,9 +719,11 @@
     <string name="desktop_shortcut_toggle_mode">Ctrl+E：切换编辑 / 阅读模式</string>
     <string name="desktop_shortcut_select_all">Ctrl+A：全选笔记</string>
     <string name="desktop_shortcut_multi_select">Ctrl+点击 / Shift+点击：切换或连续选择</string>
+    <string name="desktop_shortcut_toggle_layout">Ctrl+Shift+L：切换网格 / 列表视图</string>
     <string name="desktop_shortcut_zoom">Ctrl+= / Ctrl+- / Ctrl+0：放大 / 缩小 / 重置</string>
     <string name="desktop_shortcut_back">Alt+左方向键 / Esc：返回或取消选择</string>
     <string name="desktop_shortcut_refresh">F5 / Ctrl+R：刷新笔记库</string>
+    <string name="desktop_shortcut_quit">Ctrl+Q：退出</string>
     <string name="desktop_work_queued">排队中</string>
     <string name="desktop_work_running">运行中</string>
 

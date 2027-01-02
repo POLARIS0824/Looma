@@ -5,6 +5,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,13 +29,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.looma.LaunchGate
 import com.example.looma.core.ui.components.LocalDesktopNoticeHandler
 import com.example.looma.core.ui.input.DesktopShortcut
+import com.example.looma.core.ui.input.DesktopShortcutRegistry
+import com.example.looma.core.ui.input.LocalDesktopShortcutRegistry
 import com.example.looma.core.ui.input.desktopShortcuts
 import com.example.looma.core.vault.VaultStatus
 import com.example.looma.feature.note.ui.editor.DesktopEditorFocusHost
@@ -58,9 +65,11 @@ import com.example.looma.shared.resources.desktop_shortcut_filter_notes
 import com.example.looma.shared.resources.desktop_shortcut_multi_select
 import com.example.looma.shared.resources.desktop_shortcut_new_note
 import com.example.looma.shared.resources.desktop_shortcut_open_vault
+import com.example.looma.shared.resources.desktop_shortcut_quit
 import com.example.looma.shared.resources.desktop_shortcut_refresh
 import com.example.looma.shared.resources.desktop_shortcut_save_note
 import com.example.looma.shared.resources.desktop_shortcut_select_all
+import com.example.looma.shared.resources.desktop_shortcut_toggle_layout
 import com.example.looma.shared.resources.desktop_shortcut_toggle_mode
 import com.example.looma.shared.resources.desktop_shortcut_zoom
 import com.example.looma.shared.resources.desktop_status_imported_files
@@ -109,6 +118,9 @@ fun DesktopNavHost(
     val snackbarHostState = remember { SnackbarHostState() }
     val editorFocusHost = remember { DesktopEditorFocusHost() }
     val noteMediaDropHost = remember { DesktopNoteMediaDropHost() }
+    val shortcutRegistry = remember { DesktopShortcutRegistry() }
+    val rootFocusRequester = remember { FocusRequester() }
+    var rootHasFocus by remember { mutableStateOf(false) }
     var showShortcutsDialog by remember { mutableStateOf(false) }
     val latestOnQuit by rememberUpdatedState(onQuit)
     val latestOnRestoreWindow by rememberUpdatedState(onRestoreWindow)
@@ -274,12 +286,34 @@ fun DesktopNavHost(
         }
     }
 
-    val hostActions = remember(desktopApp, navController, syncController, noteMediaDropHost, quitCoordinator) {
+    val hostActions = remember(
+        desktopApp,
+        navController,
+        syncController,
+        editorFocusHost,
+        noteMediaDropHost,
+        shortcutRegistry,
+        quitCoordinator,
+    ) {
         DesktopHostActions(
             onNewNote = createNote,
             onOpenVault = navController::openVaultSetup,
             onRefresh = refreshVault,
-            onNavigateBack = navController::navigateUp,
+            onNavigateBack = {
+                dispatchDesktopShortcut(
+                    shortcut = DesktopShortcut.NavigateBack,
+                    editorFocusHost = editorFocusHost,
+                    shortcutRegistry = shortcutRegistry,
+                    onNavigateBack = navController::tryNavigateUp,
+                    onNewNote = createNote,
+                    onOpenVault = navController::openVaultSetup,
+                    onRefresh = refreshVault,
+                    onZoomIn = onZoomIn,
+                    onZoomOut = onZoomOut,
+                    onZoomReset = onZoomReset,
+                    onQuit = quitCoordinator::requestQuit,
+                )
+            },
             onOpenSettings = navController::openSettings,
             onShowShortcuts = { showShortcutsDialog = true },
             onDropFiles = handleDroppedFiles,
@@ -300,48 +334,41 @@ fun DesktopNavHost(
         onDispose {}
     }
 
+    LaunchedEffect(rootHasFocus) {
+        if (!rootHasFocus) {
+            withFrameNanos { }
+            runCatching { rootFocusRequester.requestFocus() }
+        }
+    }
+
     CompositionLocalProvider(
         LocalDesktopNoticeHandler provides { message ->
             scope.launch { snackbarHostState.showSnackbar(message) }
         },
         LocalDesktopEditorFocusHost provides editorFocusHost,
         LocalDesktopNoteMediaDropHost provides noteMediaDropHost,
+        LocalDesktopShortcutRegistry provides shortcutRegistry,
     ) {
         Box(
             modifier = modifier
                 .fillMaxSize()
+                .focusRequester(rootFocusRequester)
+                .onFocusChanged { rootHasFocus = it.hasFocus }
+                .focusable()
                 .desktopShortcuts { shortcut ->
-                    when (shortcut) {
-                        DesktopShortcut.NewNote -> {
-                            createNote()
-                            true
-                        }
-                        DesktopShortcut.OpenVault -> {
-                            navController.openVaultSetup()
-                            true
-                        }
-                        DesktopShortcut.Refresh -> {
-                            refreshVault()
-                            true
-                        }
-                        DesktopShortcut.ZoomIn -> {
-                            onZoomIn()
-                            true
-                        }
-                        DesktopShortcut.ZoomOut -> {
-                            onZoomOut()
-                            true
-                        }
-                        DesktopShortcut.ZoomReset -> {
-                            onZoomReset()
-                            true
-                        }
-                        DesktopShortcut.Quit -> {
-                            quitCoordinator.requestQuit()
-                            true
-                        }
-                        else -> false
-                    }
+                    dispatchDesktopShortcut(
+                        shortcut = shortcut,
+                        editorFocusHost = editorFocusHost,
+                        shortcutRegistry = shortcutRegistry,
+                        onNavigateBack = navController::tryNavigateUp,
+                        onNewNote = createNote,
+                        onOpenVault = navController::openVaultSetup,
+                        onRefresh = refreshVault,
+                        onZoomIn = onZoomIn,
+                        onZoomOut = onZoomOut,
+                        onZoomReset = onZoomReset,
+                        onQuit = quitCoordinator::requestQuit,
+                    )
                 },
         ) {
             LoomaNavGraph(
@@ -437,7 +464,7 @@ internal fun DesktopDropOverlay(
 }
 
 @Composable
-private fun DesktopShortcutsDialog(onDismiss: () -> Unit) {
+internal fun DesktopShortcutsDialog(onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(Res.string.desktop_menu_keyboard_shortcuts)) },
@@ -450,9 +477,11 @@ private fun DesktopShortcutsDialog(onDismiss: () -> Unit) {
                 Text(stringResource(Res.string.desktop_shortcut_filter_notes), style = MaterialTheme.typography.bodyMedium)
                 Text(stringResource(Res.string.desktop_shortcut_select_all), style = MaterialTheme.typography.bodyMedium)
                 Text(stringResource(Res.string.desktop_shortcut_multi_select), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(Res.string.desktop_shortcut_toggle_layout), style = MaterialTheme.typography.bodyMedium)
                 Text(stringResource(Res.string.desktop_shortcut_zoom), style = MaterialTheme.typography.bodyMedium)
                 Text(stringResource(Res.string.desktop_shortcut_back), style = MaterialTheme.typography.bodyMedium)
                 Text(stringResource(Res.string.desktop_shortcut_refresh), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(Res.string.desktop_shortcut_quit), style = MaterialTheme.typography.bodyMedium)
             }
         },
         confirmButton = {
@@ -461,4 +490,68 @@ private fun DesktopShortcutsDialog(onDismiss: () -> Unit) {
             }
         },
     )
+}
+
+internal fun dispatchDesktopShortcut(
+    shortcut: DesktopShortcut,
+    editorFocusHost: DesktopEditorFocusHost,
+    shortcutRegistry: DesktopShortcutRegistry,
+    onNavigateBack: () -> Boolean,
+    onNewNote: () -> Unit,
+    onOpenVault: () -> Unit,
+    onRefresh: () -> Unit,
+    onZoomIn: () -> Unit,
+    onZoomOut: () -> Unit,
+    onZoomReset: () -> Unit,
+    onQuit: () -> Unit,
+): Boolean {
+    when (shortcut) {
+        DesktopShortcut.SelectAll -> if (editorFocusHost.selectAll()) return true
+        DesktopShortcut.NavigateBack -> if (editorFocusHost.escape()) return true
+        else -> Unit
+    }
+
+    if (shortcutRegistry.dispatch(shortcut)) return true
+
+    if (shortcut == DesktopShortcut.NavigateBack) {
+        return onNavigateBack()
+    }
+
+    return when (shortcut) {
+        DesktopShortcut.NewNote -> {
+            onNewNote()
+            true
+        }
+        DesktopShortcut.OpenVault -> {
+            onOpenVault()
+            true
+        }
+        DesktopShortcut.Refresh -> {
+            onRefresh()
+            true
+        }
+        DesktopShortcut.ZoomIn -> {
+            onZoomIn()
+            true
+        }
+        DesktopShortcut.ZoomOut -> {
+            onZoomOut()
+            true
+        }
+        DesktopShortcut.ZoomReset -> {
+            onZoomReset()
+            true
+        }
+        DesktopShortcut.Quit -> {
+            onQuit()
+            true
+        }
+        DesktopShortcut.Search,
+        DesktopShortcut.Save,
+        DesktopShortcut.ToggleEditMode,
+        DesktopShortcut.SelectAll,
+        DesktopShortcut.ToggleLayout,
+        DesktopShortcut.NavigateBack,
+        -> false
+    }
 }

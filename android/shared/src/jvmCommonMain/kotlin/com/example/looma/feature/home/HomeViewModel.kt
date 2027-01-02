@@ -196,6 +196,19 @@ class HomeViewModel(
         it.copy(selection = HomeSelection.None, dialog = null)
     }
 
+    fun selectAllVisibleNotes() {
+        val current = currentState()
+        if (current.isBusy) return
+        val visibleIds = current.files.notes.mapTo(LinkedHashSet()) { it.id }
+        if (visibleIds.isEmpty()) return
+        local.update {
+            it.copy(
+                selection = HomeSelection.Notes.of(visibleIds),
+                dialog = null,
+            )
+        }
+    }
+
     fun startRename() {
         val current = currentState()
         if (current.isBusy) return
