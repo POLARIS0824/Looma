@@ -15,6 +15,7 @@ import com.example.looma.feature.search.data.semantic.SemanticIndexMissingExcept
 import com.example.looma.feature.search.data.semantic.SemanticModelMissingException
 import com.example.looma.feature.search.data.semantic.SemanticSearchPort
 import com.example.looma.feature.search.data.semantic.SemanticWorkState
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -165,19 +166,47 @@ suspend fun computeWeaveSuggestions(
     return withContext(Dispatchers.Default) {
         val semanticById = semanticHits.associateBy { it.id }
         val sourceTerms = extractTerms(bodyText)
+        val loweredSourceTerms = sourceTerms.map { it to it.lowercase(Locale.ROOT) }
         val sourceTags = sourceEntry?.tags.orEmpty()
         val candidatePaths = candidates.mapTo(HashSet(candidates.size)) { it.id.path }
 
+        val loweredTitles = Array(candidates.size) { candidates[it].title.lowercase(Locale.ROOT) }
+        val patternIds = HashMap<String, Int>(candidates.size)
+        val candidatePatternIds = IntArray(candidates.size) { -1 }
+        for (i in candidates.indices) {
+            if (candidates[i].title.isNotBlank()) {
+                val loweredTitle = loweredTitles[i]
+                candidatePatternIds[i] = patternIds.getOrPut(loweredTitle) { patternIds.size }
+            }
+        }
+        val matchedPatterns = if (patternIds.isNotEmpty() && bodyText.isNotEmpty()) {
+            TitleAutomaton.build(patternIds).matchAll(bodyText.lowercase(Locale.ROOT))
+        } else {
+            BooleanArray(0)
+        }
+
         val scored = mutableListOf<ScoredWeaveSuggestion>()
-        for (entry in candidates) {
+        for (i in candidates.indices) {
+            val entry = candidates[i]
             val alreadyLinked = entry.id in linkedTargets
             val sem = semanticById[entry.id]
             val sharedTags = if (sourceTags.isNotEmpty()) entry.tags.intersect(sourceTags) else emptySet()
-            val titleMatched = entry.title.isNotBlank() && bodyText.contains(entry.title, ignoreCase = true)
-            val matchedKeywords = sourceTerms.filter { term ->
-                entry.title.contains(term, ignoreCase = true) ||
-                    entry.markdownSnippet.contains(term, ignoreCase = true)
-            }.take(3)
+            val patternId = candidatePatternIds[i]
+            val titleMatched = patternId >= 0 && patternId < matchedPatterns.size && matchedPatterns[patternId]
+            val matchedKeywords = if (loweredSourceTerms.isEmpty()) {
+                emptyList()
+            } else {
+                val loweredTitle = loweredTitles[i]
+                val loweredSnippet = entry.markdownSnippet.lowercase(Locale.ROOT)
+                loweredSourceTerms
+                    .asSequence()
+                    .filter { (_, loweredTerm) ->
+                        loweredTitle.contains(loweredTerm) || loweredSnippet.contains(loweredTerm)
+                    }
+                    .map { (originalTerm, _) -> originalTerm }
+                    .take(3)
+                    .toList()
+            }
             val lexicalScore = sharedTags.size * 2.0 +
                 (if (titleMatched) 3.0 else 0.0) +
                 matchedKeywords.size * 1.2
@@ -216,6 +245,197 @@ suspend fun computeWeaveSuggestions(
             candidatePaths = candidatePaths,
             semanticStatus = semanticStatus,
         )
+    }
+}
+
+private class CharIntMap(initialCapacity: Int = 4) {
+    private var keys = CharArray(initialCapacity)
+    private var values = IntArray(initialCapacity) { -1 }
+    private var size = 0
+
+    operator fun get(key: Char): Int {
+        val mask = keys.size - 1
+        var slot = mix(key) and mask
+        while (true) {
+            val value = values[slot]
+            if (value == -1) return -1
+            if (keys[slot] == key) return value
+            slot = (slot + 1) and mask
+        }
+    }
+
+    fun put(key: Char, value: Int) {
+        if ((size + 1) * 4 >= keys.size * 3) {
+            rehash(keys.size * 2)
+        }
+        if (insertInto(keys, values, key, value)) {
+            size++
+        }
+    }
+
+    inline fun forEach(action: (Char, Int) -> Unit) {
+        for (i in values.indices) {
+            val value = values[i]
+            if (value != -1) {
+                action(keys[i], value)
+            }
+        }
+    }
+
+    private fun rehash(newCapacity: Int) {
+        val newKeys = CharArray(newCapacity)
+        val newValues = IntArray(newCapacity) { -1 }
+        for (i in values.indices) {
+            val value = values[i]
+            if (value != -1) {
+                insertInto(newKeys, newValues, keys[i], value)
+            }
+        }
+        keys = newKeys
+        values = newValues
+    }
+
+    private fun insertInto(targetKeys: CharArray, targetValues: IntArray, key: Char, value: Int): Boolean {
+        val mask = targetKeys.size - 1
+        var slot = mix(key) and mask
+        while (targetValues[slot] != -1) {
+            if (targetKeys[slot] == key) {
+                targetValues[slot] = value
+                return false
+            }
+            slot = (slot + 1) and mask
+        }
+        targetKeys[slot] = key
+        targetValues[slot] = value
+        return true
+    }
+
+    private fun mix(c: Char): Int {
+        var h = c.code
+        h = h xor (h ushr 7)
+        return h xor (h ushr 4)
+    }
+}
+
+private class TitleAutomaton private constructor(
+    private val transitions: Array<CharIntMap?>,
+    private val rootAscii: IntArray,
+    private val fail: IntArray,
+    private val dictLink: IntArray,
+    private val outputPattern: IntArray,
+    private val patternCount: Int,
+) {
+    fun matchAll(loweredText: String): BooleanArray {
+        val matched = BooleanArray(patternCount)
+        if (patternCount == 0 || loweredText.isEmpty()) return matched
+
+        var state = 0
+        for (i in 0 until loweredText.length) {
+            val ch = loweredText[i]
+            while (state != 0) {
+                val next = transitions[state]?.get(ch) ?: -1
+                if (next != -1) {
+                    state = next
+                    break
+                }
+                state = fail[state]
+            }
+            if (state == 0) {
+                val next = rootTransition(ch)
+                if (next != -1) state = next
+            }
+            var out = if (outputPattern[state] != -1) state else dictLink[state]
+            while (out != -1) {
+                val pat = outputPattern[out]
+                if (matched[pat]) break
+                matched[pat] = true
+                out = dictLink[out]
+            }
+        }
+        return matched
+    }
+
+    private fun rootTransition(ch: Char): Int {
+        val code = ch.code
+        return if (code < 128) rootAscii[code] else transitions[0]?.get(ch) ?: -1
+    }
+
+    companion object {
+        fun build(patterns: Map<String, Int>): TitleAutomaton {
+            val transitionsList = ArrayList<CharIntMap?>(patterns.size * 4 + 1)
+            val outputList = ArrayList<Int>(patterns.size * 4 + 1)
+            transitionsList.add(null)
+            outputList.add(-1)
+
+            for ((pattern, patternId) in patterns) {
+                if (pattern.isEmpty()) continue
+                var state = 0
+                for (i in 0 until pattern.length) {
+                    val ch = pattern[i]
+                    var map = transitionsList[state]
+                    if (map == null) {
+                        map = CharIntMap()
+                        transitionsList[state] = map
+                    }
+                    var next = map[ch]
+                    if (next == -1) {
+                        next = transitionsList.size
+                        transitionsList.add(null)
+                        outputList.add(-1)
+                        map.put(ch, next)
+                    }
+                    state = next
+                }
+                outputList[state] = patternId
+            }
+
+            val nodeCount = transitionsList.size
+            val transitions = transitionsList.toTypedArray()
+            val outputPattern = IntArray(nodeCount) { outputList[it] }
+            val fail = IntArray(nodeCount)
+            val dictLink = IntArray(nodeCount) { -1 }
+            val rootAscii = IntArray(128) { -1 }
+
+            val queue = IntArray(nodeCount)
+            var head = 0
+            var tail = 0
+
+            transitions[0]?.forEach { ch, next ->
+                if (ch.code < 128) rootAscii[ch.code] = next
+                fail[next] = 0
+                dictLink[next] = -1
+                queue[tail++] = next
+            }
+
+            while (head < tail) {
+                val u = queue[head++]
+                transitions[u]?.forEach { ch, v ->
+                    var f = fail[u]
+                    var nextF = -1
+                    while (f != 0) {
+                        nextF = transitions[f]?.get(ch) ?: -1
+                        if (nextF != -1) break
+                        f = fail[f]
+                    }
+                    if (nextF == -1) {
+                        nextF = if (ch.code < 128) rootAscii[ch.code] else transitions[0]?.get(ch) ?: -1
+                    }
+                    val resolvedFail = if (nextF != -1) nextF else 0
+                    fail[v] = resolvedFail
+                    dictLink[v] = if (outputPattern[resolvedFail] != -1) resolvedFail else dictLink[resolvedFail]
+                    queue[tail++] = v
+                }
+            }
+
+            return TitleAutomaton(
+                transitions = transitions,
+                rootAscii = rootAscii,
+                fail = fail,
+                dictLink = dictLink,
+                outputPattern = outputPattern,
+                patternCount = patterns.size,
+            )
+        }
     }
 }
 
