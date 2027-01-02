@@ -122,6 +122,16 @@ class SemanticSearchSettingsViewModel(
         viewModelScope.launch {
             try {
                 val result = port.testEmbedding(draft)
+                result.onSuccess { check ->
+                    if (
+                        check.dimensions > 0 &&
+                        embeddingBaseUrl.text.toString().trim() == draft.baseUrl &&
+                        embeddingModelId.text.toString().trim() == draft.modelId
+                    ) {
+                        hydratedHttpEmbedding = true
+                        embeddingDimensions.setTextAndPlaceCursorAtEnd(check.dimensions.toString())
+                    }
+                }
                 _httpEmbedding.update { state ->
                     result.fold(
                         onSuccess = { check ->
