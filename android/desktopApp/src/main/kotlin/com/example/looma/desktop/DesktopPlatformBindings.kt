@@ -111,7 +111,6 @@ class DesktopPlatformBindings(
     val builtInSkills: SkillSource by lazy { createBundledSkillSource(appPaths) }
 
     val embeddingRuntime: EmbeddingRuntime = DesktopEmbeddingRuntime(
-        session = localModelSession,
         httpClient = httpClient,
         configProvider = localEmbeddingConfig,
         delegate = localEmbeddingDelegate,
