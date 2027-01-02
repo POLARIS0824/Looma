@@ -18,7 +18,6 @@ import com.example.looma.core.note.RelocationStalledException
 import com.example.looma.core.note.StalledRelocation
 import com.example.looma.core.note.VaultFileException
 import com.example.looma.core.note.VaultFileFailure
-import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -441,9 +440,17 @@ class HomeViewModel(
     fun deleteSelected() {
         val state = currentState()
         val vaultId = state.vault?.id ?: return
-        if (state.selectedNotes.isEmpty()) return
+        val selected = state.selectedNotes
+        if (selected.isEmpty()) return
         runBusyAction {
-            val result = processNotes(state.selectedNotes) { note -> notes.trash(note.id).trashId }
+            val result = try {
+                val outcome = notes.trashNotes(selected.map { it.id }, vaultId)
+                NoteBatchResult(outcome.trashed.map { it.trashId }, outcome.failed, null)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                NoteBatchResult(emptyList(), selected.size, error)
+            }
             val count = result.completed.size
             val notice = when {
                 count == 0 -> HomeNotice.ActionFailed
@@ -576,27 +583,6 @@ class HomeViewModel(
             return
         }
         finishAction(message, refreshIndex = false)
-    }
-
-    private suspend fun <I, T> processNotes(items: List<I>, operation: suspend (I) -> T): NoteBatchResult<T> {
-        val completed = mutableListOf<T>()
-        var failure: Exception? = null
-        for (item in items) {
-            try {
-                completed += operation(item)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: RelocationStalledException) {
-                failure = e
-                break
-            } catch (e: IOException) {
-                if (failure == null) failure = e
-            } catch (e: Exception) {
-                failure = e
-                break
-            }
-        }
-        return NoteBatchResult(completed, items.size - completed.size, failure)
     }
 
     private data class NoteBatchResult<T>(val completed: List<T>, val failed: Int, val failure: Exception?)

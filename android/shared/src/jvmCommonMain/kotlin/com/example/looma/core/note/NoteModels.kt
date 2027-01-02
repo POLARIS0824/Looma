@@ -95,6 +95,11 @@ data class TrashRestoreOutcome(
     val outcome: TrashBulkOutcome,
 )
 
+data class TrashNotesOutcome(
+    val trashed: List<TrashedNote>,
+    val failed: Int,
+)
+
 /** 删除文件夹后的结果 */
 data class FolderDeleteOutcome(
     val trashIds: List<String>,

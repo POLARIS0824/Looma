@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Environment
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.example.looma.core.index.IndexChange
 import com.example.looma.core.index.IndexStore
 import com.example.looma.core.index.NoteIndex
 import com.example.looma.core.index.NoteSort
@@ -55,6 +56,7 @@ class HomeViewModelTest {
     private lateinit var scope: CoroutineScope
     private lateinit var vaultDir: File
     private lateinit var vaults: VaultRepository
+    private lateinit var indexStore: IndexStore
     private lateinit var noteStore: NoteStore
     private lateinit var noteIndex: NoteIndex
 
@@ -78,7 +80,7 @@ class HomeViewModelTest {
             assertNull(vaults.connect(vaultDir))
         }
         val files = NoteFiles()
-        val indexStore = IndexStore(db, files)
+        indexStore = IndexStore(db, files)
         noteStore = NoteStore(vaults, indexStore)
         noteIndex = NoteIndex(indexStore, files, vaults, noteStore, scope)
     }
@@ -757,6 +759,86 @@ class HomeViewModelTest {
                 vm.uiState.first {
                     it.selection == HomeSelection.None && it.topBarMode == HomeTopBarMode.Root
                 }
+            }
+        }
+    }
+
+    @Test
+    fun deleteSelectedEmitsSingleIndexUpdateForMultipleNotesAndHandlesPartialFailure() = runBlocking {
+        val one = noteStore.create("One", FolderPath.Root, "# One")
+        val two = noteStore.create("Two", FolderPath.Root, "# Two")
+        val three = noteStore.create("Three", FolderPath.Root, "# Three")
+
+        withViewModel { vm ->
+            vm.refresh()
+            withTimeout(5_000) {
+                vm.uiState.first {
+                    it.files.notes.map { n -> n.id }.toSet() == setOf(one.id, two.id, three.id)
+                }
+            }
+
+            selectNote(vm, one.id)
+            assertNull(vm.onNoteClick(two.id))
+            assertNull(vm.onNoteClick(three.id))
+            withTimeout(5_000) {
+                vm.uiState.first {
+                    it.selectedNotes.map { n -> n.id }.toSet() == setOf(one.id, two.id, three.id)
+                }
+            }
+
+            val updates = mutableListOf<IndexChange.Updated>()
+            val changeCollector = scope.launch {
+                indexStore.changes.collect { change ->
+                    if (change is IndexChange.Updated) updates += change
+                }
+            }
+            try {
+                vm.deleteSelected()
+                val deleted = withTimeout(5_000) {
+                    vm.uiState.first {
+                        it.message?.notice == HomeNotice.Deleted(3) &&
+                            it.files.notes.isEmpty()
+                    }
+                }
+                assertEquals(1, updates.size)
+                assertEquals(
+                    setOf(one.id.path, two.id.path, three.id.path),
+                    updates.single().removed.toSet(),
+                )
+                val undo = deleted.message?.undo as HomeUndo.RestoreNotes
+                assertEquals(3, undo.trashIds.size)
+
+                vm.undo(undo)
+                withTimeout(5_000) {
+                    vm.uiState.first {
+                        it.message?.notice == HomeNotice.Undone &&
+                            it.files.notes.size == 3
+                    }
+                }
+
+                assertTrue(File(vaultDir, two.id.path.relativePath).delete())
+                selectNote(vm, one.id)
+                assertNull(vm.onNoteClick(two.id))
+                withTimeout(5_000) {
+                    vm.uiState.first {
+                        it.selectedNotes.map { n -> n.id }.toSet() == setOf(one.id, two.id)
+                    }
+                }
+
+                updates.clear()
+                vm.deleteSelected()
+                val partial = withTimeout(5_000) {
+                    vm.uiState.first {
+                        it.message?.notice == HomeNotice.DeletePartial(1, 1) &&
+                            it.files.notes.none { n -> n.id == one.id }
+                    }
+                }
+                assertEquals(1, updates.size)
+                assertEquals(listOf(one.id.path), updates.single().removed)
+                val partialUndo = partial.message?.undo as HomeUndo.RestoreNotes
+                assertEquals(1, partialUndo.trashIds.size)
+            } finally {
+                changeCollector.cancel()
             }
         }
     }
